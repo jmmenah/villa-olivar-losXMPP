@@ -1,0 +1,89 @@
+# =============================================================================
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 1)
+# =============================================================================
+# Este fichero centraliza toda la configuración del proyecto.
+# NUNCA se deben escribir directamente en el código URLs, puertos,
+# credenciales ni nombres de servidor: siempre leer de aquí.
+
+# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
+# y "servidor" para ejecución en el laboratorio con el servidor del grupo
+# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
+perfiles_xmpp:
+  local:
+    servidor: "localhost"
+    puerto: 5222
+    registro_automatico: true
+    verificar_seguridad: false
+  servidor:
+    servidor: "sinbad2.ujaen.es"
+    puerto: 8022
+    registro_automatico: true
+    verificar_seguridad: false
+
+# Perfil activo (cambiar según el entorno de ejecución)
+perfil_xmpp_activo: "local"
+
+# ─── Agentes del sistema ─────────────────────────────────────────────────────
+#
+# ¡¡ IMPORTANTE — LEER ANTES DE DESCOMENTAR !!
+#
+# Cada grupo DEBE personalizar los nombres de usuario de sus agentes
+# añadiendo un SUFIJO con la denominación que el grupo elija, para
+# evitar colisiones con los agentes de otros grupos cuando se trabaje
+# en el servidor compartido (sinbad2.ujaen.es). Todos los grupos
+# comparten el mismo servidor XMPP, así que si dos grupos usan
+# "centralita" como usuario, sus agentes entrarán en conflicto.
+#
+# Formato obligatorio:  <rol>_<denominacion_del_grupo>
+#
+# La denominación debe ser breve, sin espacios ni caracteres especiales,
+# en minúsculas. Puede ser un nombre, un acrónimo o cualquier
+# identificador que el grupo acuerde.
+#
+# Ejemplos para un grupo que se denomine "fenix":
+#   centralita_fenix, bomberos_fenix, sanitario_fenix, policia_fenix, municipal_fenix
+#
+# Ejemplos para un grupo que se denomine "olivar42":
+#   centralita_olivar42, bomberos_olivar42, sanitario_olivar42, ...
+#
+# El JID completo se construirá automáticamente como:
+#   centralita_fenix@localhost           (perfil local)
+#   centralita_fenix@sinbad2.ujaen.es   (perfil servidor)
+#
+# Para activar los agentes: descomentar las líneas eliminando el "#"
+# y sustituir "MIGRUPO" por la denominación elegida por vuestro grupo.
+#
+# ─── Descomentar y personalizar a partir de aquí ─────────────────────────────
+
+#agentes:
+#  centralita:
+#    usuario: "centralita_MIGRUPO"
+#    contrasena: "centralita_MIGRUPO_pass"
+#    modulo: "agentes.agente_centralita"
+#    clase: "AgenteCentralita"
+#    activo: true
+#  bomberos:
+#    usuario: "bomberos_MIGRUPO"
+#    contrasena: "bomberos_MIGRUPO_pass"
+#    modulo: "agentes.agente_bomberos"
+#    clase: "AgenteBomberos"
+#    activo: true
+#  sanitario:
+#    usuario: "sanitario_MIGRUPO"
+#    contrasena: "sanitario_MIGRUPO_pass"
+#    modulo: "agentes.agente_sanitario"
+#    clase: "AgenteSanitario"
+#    activo: true
+#  policia:
+#    usuario: "policia_MIGRUPO"
+#    contrasena: "policia_MIGRUPO_pass"
+#    modulo: "agentes.agente_policia"
+#    clase: "AgentePolicia"
+#    activo: true
+#  municipal:
+#    usuario: "municipal_MIGRUPO"
+#    contrasena: "municipal_MIGRUPO_pass"
+#    modulo: "agentes.agente_municipal"
+#    clase: "AgenteMunicipal"
+#    activo: true
