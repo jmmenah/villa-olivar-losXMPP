@@ -8,6 +8,7 @@
 **Nivel:** 1 — Agentes FIPA con SPADE  
 **Modalidad:** Grupal (2 a 4 personas) · Voluntaria
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 ---
 
 ## 1. Descripción general
