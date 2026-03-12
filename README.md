@@ -192,6 +192,10 @@ villa-olivar-nivel1/
 ├── README.md ······························ Este fichero
 ├── config.yaml ···························· Perfiles XMPP (local / servidor)
 ├── main.py ································ Lanzador: lee config.yaml, arranca agentes
+├── utils.py ······························· Funciones factoría y utilidades comunes
+│
+├── docs/
+│   └── guia_utils_y_test_conexion.md ····· Guía detallada de utils.py y test de conexión
 │
 ├── ontologia/
 │   └── esquema_emergencias.json ··········· Esquema JSON de la ontología (esqueleto mínimo)
@@ -493,11 +497,29 @@ La configuración centralizada está en [`config.yaml`](config.yaml). Contiene l
 
 Cada grupo elige libremente su denominación: un nombre, un acrónimo o cualquier identificador breve, en minúsculas y sin espacios ni caracteres especiales. Este paso es obligatorio porque todos los grupos comparten el mismo servidor XMPP del laboratorio (`sinbad2.ujaen.es`). Si dos grupos usasen el mismo nombre de usuario, sus agentes entrarían en conflicto. El formato de nombrado es `<rol>_<denominacion>`, de modo que un grupo que se llame «fenix» tendría `centralita_fenix`, `bomberos_fenix`, etc. y sus JID completos serían `centralita_fenix@sinbad2.ujaen.es` en el servidor o `centralita_fenix@localhost` en local.
 
-### 11.2. Lanzador principal
+### 11.2. Módulo de utilidades (`utils.py`)
 
-El fichero [`main.py`](main.py) es el lanzador del sistema. Lee la configuración, importa dinámicamente las clases de los agentes y los arranca en el servidor XMPP. El orden de arranque es aleatorio de forma deliberada (mediante `random.shuffle()`): esto fuerza a que el sistema sea tolerante a la ausencia temporal de cualquier agente. El grupo debe completar la sección marcada con `TODO` para inyectar la emergencia inicial en el sistema.
+El fichero [`utils.py`](utils.py) centraliza las funciones comunes que usan tanto `main.py` como los tests: carga de configuración, construcción de JID y funciones factoría para crear y arrancar agentes SPADE de forma correcta. En SPADE 4.x, los parámetros de conexión se reparten entre el constructor del agente (`port`, `verify_security`) y el método `start()` (`auto_register`); las funciones factoría encapsulan esta separación para evitar errores. Consultar la [guía detallada de `utils.py` y el test de conexión](docs/guia_utils_y_test_conexion.md) para más información.
 
-### 11.3. Arranque del sistema
+### 11.3. Lanzador principal
+
+El fichero [`main.py`](main.py) es el lanzador del sistema. Lee la configuración, importa dinámicamente las clases de los agentes y los arranca en el servidor XMPP mediante las funciones factoría de `utils.py`. El orden de arranque es aleatorio de forma deliberada (mediante `random.shuffle()`): esto fuerza a que el sistema sea tolerante a la ausencia temporal de cualquier agente. El grupo debe completar la sección marcada con `TODO` para inyectar la emergencia inicial en el sistema.
+
+### 11.4. Test de conexión XMPP
+
+Antes de desarrollar los agentes, se recomienda ejecutar el test de conexión para verificar que el servidor XMPP es alcanzable y que un agente puede registrarse correctamente:
+
+```bash
+# Probar contra el servidor de la asignatura
+python -m tests.test_conexion_xmpp servidor
+
+# Probar contra localhost (requiere 'spade run' en otra terminal)
+python -m tests.test_conexion_xmpp local
+```
+
+Consultar la [guía detallada](docs/guia_utils_y_test_conexion.md) para la interpretación de resultados y las opciones disponibles.
+
+### 11.5. Arranque del sistema
 
 ```bash
 # Terminal 1: Arrancar el servidor XMPP integrado de SPADE
@@ -508,7 +530,7 @@ cd villa-olivar-nivel1/
 python main.py
 ```
 
-### 11.4. Ejecución de las pruebas
+### 11.6. Ejecución de las pruebas
 
 ```bash
 # Ejecutar todas las pruebas
