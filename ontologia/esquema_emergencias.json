@@ -128,6 +128,35 @@
         "marca_temporal": { "type": "string", "format": "date-time" }
       },
       "required": ["tipo_mensaje", "id_emergencia", "solicitante_original", "accion_solicitada", "aceptada", "marca_temporal"]
+    },
+
+    "evaluacion_riesgo": {
+      "description": "Mensaje de Bomberos a Sanitario indicando si es seguro entrar a la zona.",
+      "type": "object",
+      "properties": {
+        "tipo_mensaje": { "const": "evaluacion_riesgo" },
+        "id_emergencia": { "type": "string" },
+        "zona_segura": { "type": "boolean" },
+        "nivel_riesgo": { "type": "string" },
+        "marca_temporal": {
+          "type": "string",
+          "format": "date-time" }
+      },
+      "required": ["tipo_mensaje", "id_emergencia", "zona_segura", "nivel_riesgo", "marca_temporal"]
+    },
+
+    "cierre_emergencia": {
+      "description": "Mensaje de Centralita informando a los cuerpos que la emergencia se da por terminada.",
+      "type": "object",
+      "properties": {
+        "tipo_mensaje": { "const": "cierre_emergencia" },
+        "id_emergencia": { "type": "string" },
+        "motivo_cierre": { "type": "string" },
+        "marca_temporal": {
+          "type": "string",
+          "format": "date-time" }
+      },
+      "required": ["tipo_mensaje", "id_emergencia", "motivo_cierre", "marca_temporal"]
     }
   }
 }
