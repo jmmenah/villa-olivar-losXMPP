@@ -1,0 +1,48 @@
+# =============================================================================
+# Docker Compose — Ollama local para Villa Olivar (Nivel 2)
+# =============================================================================
+# Este fichero levanta un contenedor Docker con Ollama para desarrollo local.
+# La conexión con el servidor de la asignatura (sinbad2ia.ujaen.es) solo es
+# posible desde la red del laboratorio, por lo que para trabajar fuera del
+# laboratorio es OBLIGATORIO usar este contenedor.
+#
+# Uso:
+#   docker compose up -d          # Arrancar el contenedor en segundo plano
+#   docker compose exec ollama ollama pull llama3.2:3b   # Descargar modelo
+#   docker compose logs -f        # Ver logs del contenedor
+#   docker compose down           # Detener y eliminar el contenedor
+#
+# Verificación:
+#   curl http://localhost:11434/api/tags   # Listar modelos disponibles
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-villa-olivar
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    # ── GPU NVIDIA (opcional) ──────────────────────────────────────────────
+    # Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM
+    # (solo Linux y Windows con WSL2):
+    #   1. Instala el NVIDIA Container Toolkit:
+    #      https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
+    #   2. Descomenta las líneas siguientes.
+    #   3. Reinicia: docker compose down && docker compose up -d
+    #   4. Verifica: docker exec ollama-villa-olivar ollama list
+    #
+    # macOS con Apple Silicon (M1/M2/M3/M4): estas GPU no usan CUDA.
+    # Considera instalar Ollama nativo (https://ollama.com/download/mac)
+    # para aprovechar Metal en lugar de la versión Docker.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  ollama_data:

@@ -1,5 +1,5 @@
 # =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 1)
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 2)
 # =============================================================================
 # Este fichero centraliza toda la configuración del proyecto.
 # NUNCA se deben escribir directamente en el código URLs, puertos,
@@ -87,3 +87,20 @@ perfil_xmpp_activo: "local"
 #    modulo: "agentes.agente_municipal"
 #    clase: "AgenteMunicipal"
 #    activo: true
+
+# ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo con Ollama en Docker y
+# "servidor" para ejecución en el laboratorio con el servidor de la asignatura.
+# IMPORTANTE: el perfil "servidor" solo es accesible desde la red del laboratorio.
+# Para desarrollo fuera del laboratorio, usar SIEMPRE el perfil "local" con
+# Ollama en un contenedor Docker (ver docker-compose.yml).
+perfiles_llm:
+  local:
+    url_base: "http://localhost:11434"
+    modelo: "ollama/llama3.2:3b"
+  servidor:
+    url_base: "http://sinbad2ia.ujaen.es:8050"
+    modelo: "ollama/llama3:8b"
+
+# Perfil LLM activo (cambiar según el entorno de ejecución)
+perfil_llm_activo: "local"
