@@ -1,21 +1,53 @@
 # =============================================================================
-# Docker Compose — Ollama local para Villa Olivar (Nivel 2)
+# Docker Compose — Servicios locales para Villa Olivar (Nivel 2)
 # =============================================================================
-# Este fichero levanta un contenedor Docker con Ollama para desarrollo local.
-# La conexión con el servidor de la asignatura (sinbad2ia.ujaen.es) solo es
-# posible desde la red del laboratorio, por lo que para trabajar fuera del
-# laboratorio es OBLIGATORIO usar este contenedor.
+# Este fichero levanta dos contenedores para desarrollo local:
+#
+#   1. prosody  — Servidor XMPP con soporte MUC y registro automático.
+#                 Sustituye a «spade run» y permite trabajar sin conexión
+#                 al servidor de la asignatura (sinbad2.ujaen.es).
+#
+#   2. ollama   — Servidor LLM local. Sustituye la conexión al servidor
+#                 LLM de la asignatura (sinbad2ia.ujaen.es:8050), que solo
+#                 es accesible desde la red del laboratorio.
 #
 # Uso:
-#   docker compose up -d          # Arrancar el contenedor en segundo plano
-#   docker compose exec ollama ollama pull llama3.2:3b   # Descargar modelo
-#   docker compose logs -f        # Ver logs del contenedor
-#   docker compose down           # Detener y eliminar el contenedor
+#   docker compose up -d                                   # Arrancar todo
+#   docker compose exec ollama ollama pull llama3.2:3b     # Descargar modelo
+#   docker compose logs -f                                 # Ver logs
+#   docker compose down                                    # Detener todo
 #
 # Verificación:
-#   curl http://localhost:11434/api/tags   # Listar modelos disponibles
+#   curl http://localhost:11434/api/tags      # Modelos LLM disponibles
+#   nmap -p 5222 localhost                    # Puerto XMPP abierto
+#   python -c "import spade; print('OK')"    # Conexión SPADE
 
 services:
+  # ── Servidor XMPP (Prosody) ────────────────────────────────────────────────
+  # Proporciona la infraestructura XMPP para los agentes SPADE:
+  #   - Registro automático de cuentas (in-band registration): los agentes
+  #     crean su cuenta al conectarse por primera vez.
+  #   - Salas MUC en conference.localhost: permiten el descubrimiento entre
+  #     agentes mediante salas compartidas por rol (centralitas, bomberos, etc.).
+  #   - Sin cifrado TLS obligatorio (desarrollo local).
+  #
+  # La configuración completa está en xmpp/prosody.cfg.lua.
+  prosody:
+    image: prosody/prosody:latest
+    container_name: prosody-villa-olivar
+    ports:
+      - "5222:5222"     # Cliente-a-servidor (c2s) — conexión de los agentes
+      - "5269:5269"     # Servidor-a-servidor (s2s) — federación (no usado)
+      - "5347:5347"     # Componentes externos (no usado)
+    volumes:
+      - ./xmpp/prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro
+      - prosody_data:/var/lib/prosody
+    restart: unless-stopped
+
+  # ── Servidor LLM (Ollama) ──────────────────────────────────────────────────
+  # Proporciona el modelo de lenguaje grande (LLM) para los agentes SPADE-LLM.
+  # Tras el primer arranque es necesario descargar al menos un modelo:
+  #   docker compose exec ollama ollama pull llama3.2:3b
   ollama:
     image: ollama/ollama:latest
     container_name: ollama-villa-olivar
@@ -24,7 +56,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     restart: unless-stopped
-    # ── GPU NVIDIA (opcional) ──────────────────────────────────────────────
+    # ── GPU NVIDIA (opcional) ────────────────────────────────────────────────
     # Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM
     # (solo Linux y Windows con WSL2):
     #   1. Instala el NVIDIA Container Toolkit:
@@ -45,4 +77,5 @@ services:
     #           capabilities: [gpu]
 
 volumes:
+  prosody_data:
   ollama_data:

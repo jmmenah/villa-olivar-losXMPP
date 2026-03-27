@@ -106,7 +106,7 @@ villa-olivar/
 │
 ├── README.md ······························ Este fichero
 ├── config.yaml ···························· Perfiles XMPP + perfiles LLM (extendido)
-├── docker-compose.yml ····················· Contenedor Docker para Ollama local
+├── docker-compose.yml ····················· Contenedores Docker (Prosody + Ollama)
 ├── main.py ································ Lanzador adaptado con inyección de config LLM
 ├── utils.py ······························· Funciones factoría (preservado)
 ├── requirements.txt ······················· Dependencias del Nivel 2
@@ -164,6 +164,9 @@ villa-olivar/
 │   ├── test_descubrimiento.py
 │   └── test_integracion.py ················ Pruebas del sistema completo (ampliado)
 │
+├── xmpp/
+│   └── prosody.cfg.lua ···················· Configuración Prosody para Docker
+│
 └── ejemplos/
     └── traza_ejecucion_nivel2.txt ········· Salida de consola esperada (orientativa)
 ```
@@ -175,6 +178,7 @@ villa-olivar/
 - `prompts/` → Nuevo en el Nivel 2. Un fichero de texto plano por cada rol con el prompt de sistema.
 - `herramientas/` → Nuevo en el Nivel 2. Un módulo por cada agente que envuelve las funciones de `logica/` como `FunctionTool` de ADK.
 - `ontologia/modelos_compartidos.py` → Proporcionado por el profesor (solo lectura). Contiene los modelos Pydantic `DatosEmergencia`, `RespuestaAgente`, `InformeResolucion`, `ConsultaEstado` y `EstadoAgente`.
+- `xmpp/prosody.cfg.lua` → Proporcionado por el profesor. Configuración del servidor XMPP local para Docker con registro automático y soporte MUC.
 
 ---
 
@@ -189,9 +193,14 @@ El fichero `config.yaml` ya incluye la sección de perfiles LLM. Los perfiles XM
 
 El lanzador `main.py` debe leer el perfil LLM activo e inyectarlo a cada agente como parámetro `config_llm` del constructor.
 
-### 6.2. Contenedor Docker para Ollama (desarrollo local)
+### 6.2. Contenedores Docker para desarrollo local (Prosody + Ollama)
 
-La conexión con el servidor LLM de la asignatura (`sinbad2ia.ujaen.es:8050`) **solo es posible desde la red del laboratorio**. Para desarrollar fuera del laboratorio, cada grupo debe utilizar Ollama en un contenedor Docker local. El fichero `docker-compose.yml` incluido en el repositorio levanta el contenedor necesario.
+El servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es **accesible desde cualquier punto en Internet**, por lo que se puede usar tanto en el laboratorio como desde casa. No obstante, el proyecto incluye un **respaldo local** en forma de contenedor Docker (Prosody) para situaciones sin conectividad o para pruebas aisladas. El servidor LLM (`sinbad2ia.ujaen.es`) **solo es accesible desde la red del laboratorio**; para trabajar fuera del laboratorio es obligatorio usar el contenedor Docker de Ollama. El fichero `docker-compose.yml` incluido en el repositorio levanta **dos servicios**:
+
+- **Prosody** (servidor XMPP) — escucha en `localhost:5222`. Incluye registro automático de cuentas y soporte MUC con dominio de conferencia `conference.localhost`. Los agentes SPADE pueden crear cuentas y salas de descubrimiento al conectarse por primera vez, sin necesidad de ejecutar `spade run`.
+- **Ollama** (servidor LLM) — escucha en `localhost:11434`. Permite ejecutar modelos de lenguaje localmente.
+
+La configuración del servidor Prosody está en `xmpp/prosody.cfg.lua` y se monta automáticamente en el contenedor.
 
 **Requisitos previos:**
 
@@ -205,20 +214,25 @@ docker --version
 docker compose version
 ```
 
-**Puesta en marcha del contenedor:**
+**Puesta en marcha de los contenedores:**
 
 ```bash
-# 1. Arrancar el contenedor (desde la raíz del proyecto)
+# 1. Arrancar ambos contenedores (desde la raíz del proyecto)
 docker compose up -d
 
 # Salida esperada:
-# [+] Running 2/2
-#  ✔ Network villaolivar_default       Created    0.1s
-#  ✔ Container ollama-villa-olivar     Started    0.8s
+# [+] Running 3/3
+#  ✔ Network villaolivar_default         Created    0.1s
+#  ✔ Container prosody-villa-olivar      Started    0.5s
+#  ✔ Container ollama-villa-olivar       Started    0.8s
 
-# 2. Comprobar que responde
+# 2. Comprobar que Ollama responde
 curl http://localhost:11434
 # Salida esperada: Ollama is running
+
+# 3. Comprobar que Prosody responde
+nc -zv localhost 5222
+# Salida esperada: Connection to localhost port 5222 [tcp/*] succeeded!
 ```
 
 **Descarga de modelos:**
@@ -268,15 +282,17 @@ Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con
 
 | Acción | Comando |
 |---|---|
-| Arrancar | `docker compose up -d` |
-| Parar (conserva modelos) | `docker compose down` |
-| Ver logs | `docker compose logs -f` |
+| Arrancar todo | `docker compose up -d` |
+| Parar todo (conserva datos) | `docker compose down` |
+| Ver logs de ambos servicios | `docker compose logs -f` |
+| Ver logs solo de Prosody | `docker compose logs -f prosody` |
+| Ver logs solo de Ollama | `docker compose logs -f ollama` |
 | Listar modelos instalados | `docker exec ollama-villa-olivar ollama list` |
 | Descargar nuevo modelo | `docker exec ollama-villa-olivar ollama pull <modelo>` |
 | Eliminar un modelo | `docker exec ollama-villa-olivar ollama rm <modelo>` |
 | Parar y borrar todo | `docker compose down -v` |
 
-> **Consejo:** para el contenedor cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Los modelos descargados se conservan entre reinicios siempre que no uses la opción `-v`.
+> **Consejo:** para los contenedores cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Tanto los modelos descargados como las cuentas XMPP registradas se conservan entre reinicios siempre que no uses la opción `-v`.
 
 **Verificación de la conexión con ADK + LiteLLM:**
 
@@ -297,10 +313,13 @@ print(respuesta.choices[0].message.content)
 |---|---|
 | `docker: command not found` | Docker no está instalado o no está en el PATH. |
 | `Cannot connect to the Docker daemon` | Docker Desktop no está en ejecución (Windows/macOS). |
-| `Connection refused` en `localhost:11434` | El contenedor no está arrancado. Ejecuta `docker compose up -d`. |
+| `Connection refused` en `localhost:11434` | El contenedor de Ollama no está arrancado. Ejecuta `docker compose up -d`. |
+| `Connection refused` en `localhost:5222` | El contenedor de Prosody no está arrancado. Ejecuta `docker compose up -d`. |
+| `not-authorized` al conectar un agente | Verifica que `allow_registration = true` en `xmpp/prosody.cfg.lua` y que `registro_automatico: true` en `config.yaml`. |
 | La descarga del modelo se interrumpe | Vuelve a ejecutar `ollama pull`; continuará donde se quedó. |
 | Respuestas muy lentas (>60 s) | Tu equipo no tiene suficiente RAM libre. Cierra aplicaciones o usa un modelo más pequeño. |
-| `container name is already in use` | Para el contenedor anterior: `docker compose down` y vuelve a arrancar. |
+| `container name is already in use` | Para los contenedores: `docker compose down` y vuelve a arrancar. |
+| El agente no encuentra la sala MUC | Verifica que el componente MUC está activo: las salas se crean en `conference.localhost` (perfil local) o `conference.sinbad2.ujaen.es` (perfil servidor). |
 
 ### 6.3. Clase base `agentes/base_agente_llm.py`
 
@@ -634,35 +653,71 @@ python -c "from google.adk.tools import FunctionTool; print('ADK OK')"
 python -c "from ontologia.modelos_compartidos import DatosEmergencia; print('Ontología OK')"
 ```
 
-### 11.2. Puesta en marcha de Ollama con Docker
+### 11.2. Puesta en marcha de los contenedores Docker
 
 La sección 6.2 contiene la guía completa de instalación, descarga de modelos, configuración de GPU NVIDIA y resolución de problemas. Aquí se resume el arranque rápido:
 
 ```bash
-# Arrancar el contenedor (primera vez descarga la imagen)
+# Arrancar ambos contenedores (Prosody + Ollama)
 docker compose up -d
+
+# Verificar que Prosody (XMPP) responde
+nc -zv localhost 5222
 
 # Descargar el modelo recomendado para desarrollo
 docker exec ollama-villa-olivar ollama pull llama3.2:3b
 
-# Verificar que Ollama responde correctamente
+# Verificar que Ollama (LLM) responde correctamente
 curl http://localhost:11434/api/tags
 ```
 
-> **Nota:** el perfil `servidor` (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio. Fuera del laboratorio, usar **siempre** el perfil `local` con Docker.
+> **Nota:** el servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es accesible desde cualquier punto en Internet, pero el proyecto incluye un respaldo local (Prosody en Docker) para situaciones sin conectividad. El servidor LLM (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con Docker. El perfil activo se selecciona en `config.yaml` mediante `perfil_xmpp_activo` y `perfil_llm_activo`.
 
 ### 11.3. Arranque del sistema
 
+El sistema necesita dos servicios de infraestructura para funcionar: un **servidor XMPP** (para la comunicación entre agentes) y un **servidor LLM** (para el razonamiento). Ambos servicios admiten dos perfiles de conexión, configurables en `config.yaml`:
+
+| Servicio | Perfil `local` (Docker) | Perfil `servidor` (laboratorio) |
+|----------|------------------------|--------------------------------|
+| **XMPP** | Prosody en Docker (`localhost:5222`) | `sinbad2.ujaen.es:8022` |
+| **LLM**  | Ollama en Docker (`localhost:11434`) | `sinbad2ia.ujaen.es:8050` |
+
+El perfil activo se selecciona en `config.yaml` mediante los campos `perfil_xmpp_activo` y `perfil_llm_activo`. **No se deben escribir direcciones ni puertos directamente en el código**: siempre se leen de la configuración.
+
+**Arranque con perfil local (fuera del laboratorio):**
+
+El fichero `docker-compose.yml` levanta ambos servicios (Prosody + Ollama) en contenedores Docker. El servidor Prosody incluido está preconfigurado con registro automático de cuentas y soporte MUC (`conference.localhost`), por lo que los agentes pueden crear sus cuentas y las salas de descubrimiento al conectarse por primera vez.
+
 ```bash
-# Terminal 1: Asegurar que Docker con Ollama está corriendo
+# Terminal 1: Arrancar los contenedores (Prosody + Ollama)
 docker compose up -d
 
-# Terminal 2: Arrancar el servidor XMPP
-spade run
+# Verificar que ambos servicios responden
+curl http://localhost:11434          # Ollama: "Ollama is running"
+nc -zv localhost 5222                # Prosody: "Connection succeeded"
 
-# Terminal 3: Ejecutar el sistema de agentes
+# Terminal 2: Ejecutar el sistema de agentes
 python main.py
 ```
+
+> **Nota:** ya no es necesario ejecutar `spade run` para levantar un servidor XMPP local. El contenedor Docker de Prosody lo sustituye.
+
+**Arranque con perfil servidor (en el laboratorio):**
+
+El servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es accesible desde cualquier punto en Internet, por lo que se puede usar el perfil `servidor` para XMPP en cualquier entorno. Además, en el laboratorio se puede usar opcionalmente el servidor LLM (`sinbad2ia.ujaen.es`). Para ello, basta con cambiar los perfiles activos en `config.yaml`:
+
+```yaml
+# config.yaml — cambiar según el entorno
+perfil_xmpp_activo: "servidor"    # Usar sinbad2.ujaen.es
+perfil_llm_activo: "servidor"     # Usar sinbad2ia.ujaen.es (opcional)
+```
+
+```bash
+# No es necesario Docker en este caso (los servidores son remotos)
+python main.py
+```
+
+> **Importante:** el servidor LLM de la asignatura (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con Docker. El servidor XMPP (`sinbad2.ujaen.es:8022`) es accesible desde cualquier punto en Internet, pero el proyecto incluye un respaldo local (Prosody en Docker) para situaciones sin conectividad.
 
 ### 11.4. Ejecución de las pruebas
 
