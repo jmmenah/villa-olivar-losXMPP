@@ -13,7 +13,7 @@ from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
-    InformeActuacion
+    InformeActuacion, CierreEmergencia
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,21 @@ class AgenteBomberos(Agent):
         super().__init__(jid, password)
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
+        self.hayAlerta = False
+        self.alerta = None
+        self.evaluacion = None
+        self.estado = None
+        self.detalle_estado = None
+        self.coordinacion_enviada = False
+        self.perimetro_solicitado = False
+        self.corte_suministros_solicitado = False
+        self.zona_segura_informada = False
+        self.solicitudes_enviadas = False
+        self.perimetro_confirmado = False
+        self.suministro_cortado = False
+
+    def resetear_estado(self):
+        """Reinicia los atributos para poder recibir otra emergencia"""
         self.hayAlerta = False
         self.alerta = None
         self.evaluacion = None
@@ -71,12 +86,10 @@ class AgenteBomberos(Agent):
         """Behaviour que evalúa la alerta entrante y lo notifica a la centralita."""
 
         async def run(self):
-            if self.agent.hayAlerta and self.agent.evaluacion is not None:
+            if self.agent.hayAlerta and self.agent.evaluacion is None:
 
                 self.agent.estado = "en_camino"
                 self.agent.detalle_estado = "En camino a la emergencia"
-                # simulamos tiempo de llegada a la escena
-                await asyncio.sleep(1)
 
                 logger.info(f"[BOMBEROS] Evaluando riesgo: alerta {self.agent.alerta.id_emergencia}")
 
@@ -113,7 +126,7 @@ class AgenteBomberos(Agent):
                     nivel_riesgo = self.agent.alerta.prioridad
 
                 #Notificar a la centralita acerca de la evaluación
-                evaluacion = EvaluacionRiesgo(id_emergencia=self.agent.id_emergencia,zona_segura=zona_segura,nivel_riesgo=nivel_riesgo)
+                evaluacion = EvaluacionRiesgo(id_emergencia=self.agent.alerta.id_emergencia,zona_segura=zona_segura,nivel_riesgo=nivel_riesgo)
                 jid_centralita = await self.agent.descubridor.buscar_servicio("centralita")
 
                 if jid_centralita:
@@ -281,11 +294,14 @@ class AgenteBomberos(Agent):
 
                             logger.info(f"[BOMBEROS] Información enviada a Sanitario sobre seguridad de la zona para alerta ({alerta.id_emergencia}). Zona: {estado_zona}")
 
+                    # Si llega un cierre de emergencia desde centralita
+                    elif isinstance(contenido, CierreEmergencia):
+                        logger.info(f"[BOMBEROS] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
+                        self.agent.resetear_estado()
+
                 if self.agent.perimetro_confirmado and self.agent.suministro_cortado:
                     self.agent.estado = "actuando"
                     self.agent.detalle_estado = "Interviniendo en la emergencia"
-                    # simulamos tiempo de actuación para los bomberos
-                    await asyncio.sleep(2)
 
                     self.agent.estado = "finalizado"
                     self.agent.detalle_estado = "Intervención finalizada"
@@ -299,7 +315,6 @@ class AgenteBomberos(Agent):
         async def run(self):
             centralita_jid = await self.agent.descubridor.buscar_agente("centralita")
             if centralita_jid:
-
                 informe = InformeActuacion(
                     id_emergencia=self.agent.alerta.id_emergencia,
                     agente_origen=self.agent.jid,

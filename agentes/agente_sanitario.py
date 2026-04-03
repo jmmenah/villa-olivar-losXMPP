@@ -13,7 +13,7 @@ from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
-    InformeActuacion
+    InformeActuacion, CierreEmergencia
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,15 @@ class AgenteSanitario(Agent):
         super().__init__(jid, password)
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
+        self.hayAlerta = False
+        self.alerta = None
+        self.estado = None
+        self.detalle_estado = None
+        self.zona_segura = False
+        self.atencion_realizada = False
+
+    def resetear_estado(self):
+        """Reinicia los atributos para poder recibir otra emergencia"""
         self.hayAlerta = False
         self.alerta = None
         self.estado = None
@@ -60,8 +69,6 @@ class AgenteSanitario(Agent):
 
                         self.agent.estado = "en_camino"
                         self.agent.detalle_estado = "En camino a la emergencia"
-                        # simulamos tiempo de llegada a la escena
-                        await asyncio.sleep(1)
 
                         logger.info(f"[SANITARIO] En escena, esperando a que la zona sea segura")
 
@@ -96,7 +103,7 @@ class AgenteSanitario(Agent):
                     logger.info(f"[SANITARIO] No se encontraron los bomberos")
 
 
-    class EscucharRespuestasZonaSegura(CyclicBehaviour):
+    class EscucharRespuestas(CyclicBehaviour):
         """Behaviour cíclico que está a la escucha de mensajes para conocer
                 si la zona es segura para asi poder intervenir"""
         async def run(self):
@@ -111,6 +118,11 @@ class AgenteSanitario(Agent):
                         else:
                             logger.info(f"[SANITARIO] Zona no segura todavía para alerta {contenido.id_emergencia}.")
 
+                # Si llega un cierre de emergencia desde centralita
+                elif isinstance(contenido, CierreEmergencia):
+                   logger.info(f"[POLICIA] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
+                   self.agent.resetear_estado()
+
     class ActuarSanitario(CyclicBehaviour):
         """Behaviour que ejecuta la atención sanitaria
         una vez que la zona es segura."""
@@ -121,9 +133,6 @@ class AgenteSanitario(Agent):
                 self.agent.detalle_estado = "Atendiendo heridos"
 
                 logger.info("[SANITARIO] Atendiendo heridos...")
-
-                #Simulamos la actuación
-                await asyncio.sleep(1)
 
                 self.agent.estado = "finalizado"
                 self.agent.detalle_estado = "Traslado completado"
@@ -181,7 +190,7 @@ class AgenteSanitario(Agent):
         self.add_behaviour(escuchar)
         solicitar = self.SolicitarZonaSegura(period=2)
         self.add_behaviour(solicitar)
-        escucharRespuestas = self.EscucharRespuestasZonaSegura()
+        escucharRespuestas = self.EscucharRespuestas()
         self.add_behaviour(escucharRespuestas)
         actuar = self.ActuarSanitario()
         self.add_behaviour(actuar)
