@@ -13,7 +13,7 @@ from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
-    InformeActuacion
+    InformeActuacion, CierreEmergencia
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,15 @@ class AgentePolicia(Agent):
         super().__init__(jid, password)
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
+        self.hayAlerta = False
+        self.alerta = None
+        self.estado = None
+        self.detalle_estado = None
+        self.perimetro_establecido = False
+        self.trabajo_finalizado = False
+
+    def resetear_estado(self):
+        """Reinicia los atributos para poder recibir otra emergencia"""
         self.hayAlerta = False
         self.alerta = None
         self.estado = None
@@ -62,8 +71,6 @@ class AgentePolicia(Agent):
 
                         self.agent.estado = "en_camino"
                         self.agent.detalle_estado = "En camino a la emergencia"
-                        # simulamos tiempo de llegada a la escena
-                        await asyncio.sleep(1)
 
                         logger.info(f"[POLICIA] En escena, esperando solicitudes")
 
@@ -84,9 +91,6 @@ class AgentePolicia(Agent):
                     if contenido.accion_solicitada == "establecer_perimetro":
                         self.agent.estado = "actuando"
                         self.agent.detalle_estado = "Estableciendo perímetro"
-
-                        # Simular acción
-                        await asyncio.sleep(1)
 
                         self.agent.perimetro_establecido = True
 
@@ -118,14 +122,17 @@ class AgentePolicia(Agent):
 
                             self.agent.detalle_estado = "Retirando perimetro"
 
-                            await asyncio.sleep(0.5)
-
                             self.agent.estado = "finalizado"
                             self.agent.detalle_estado = "Perimetro retirado"
 
                             self.agent.trabajo_finalizado = True
 
                             logger.info("[POLICIA] Perimetro retirado. Intervención finalizada")
+
+               # Si llega un cierre de emergencia desde centralita
+                elif isinstance(contenido, CierreEmergencia):
+                   logger.info(f"[POLICIA] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
+                   self.agent.resetear_estado()
 
     class InformarEstado(PeriodicBehaviour):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""

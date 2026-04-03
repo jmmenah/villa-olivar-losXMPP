@@ -13,7 +13,7 @@ from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
-    InformeActuacion
+    InformeActuacion, CierreEmergencia
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,15 @@ class AgenteMunicipal(Agent):
         super().__init__(jid, password)
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
+        self.hayAlerta = False
+        self.alerta = None
+        self.estado = None
+        self.detalle_estado = None
+        self.suministro_cortado = False
+        self.trabajo_finalizado = False
+
+    def resetear_estado(self):
+        """Reinicia los atributos para poder recibir otra emergencia"""
         self.hayAlerta = False
         self.alerta = None
         self.estado = None
@@ -60,8 +69,6 @@ class AgenteMunicipal(Agent):
 
                         self.agent.estado = "en_camino"
                         self.agent.detalle_estado = "En camino a la emergencia"
-                        # simulamos tiempo de llegada a la escena
-                        await asyncio.sleep(1)
 
                         logger.info(f"[MUNICIPAL] En escena, esperando solicitudes")
 
@@ -83,8 +90,6 @@ class AgenteMunicipal(Agent):
                         self.agent.estado = "actuando"
                         self.agent.detalle_estado = "Cortando suministros"
 
-                        # Simular acción
-                        await asyncio.sleep(1)
 
                         self.agent.suministro_cortado = True
 
@@ -117,7 +122,6 @@ class AgenteMunicipal(Agent):
                             self.agent.estado = "finalizando"
                             self.agent.detalle_estado = "Restaurando suministro"
 
-                            await asyncio.sleep(0.5)
 
                             self.agent.estado = "finalizado"
                             self.agent.detalle_estado = "Suministro restaurado"
@@ -125,6 +129,11 @@ class AgenteMunicipal(Agent):
                             self.agent.trabajo_finalizado = True
 
                             logger.info("[MUNICIPAL] Suministro restaurado. Intervención finalizada")
+
+                    # Si llega un cierre de emergencia desde centralita
+                    elif isinstance(contenido, CierreEmergencia):
+                        logger.info(f"[MUNICIPAL] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
+                        self.agent.resetear_estado()
 
     class InformarEstado(PeriodicBehaviour):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""
