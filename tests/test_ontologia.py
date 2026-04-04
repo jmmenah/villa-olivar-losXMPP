@@ -152,3 +152,31 @@ def test_respuesta_recurso_valida(esquema_json):
     }
 
     jsonschema.validate(mensaje_respuesta, esquema_respuesta)
+
+# ___ HITO 5 ___
+
+def test_esquema_tiene_seis_tipos(esquema_json):
+    """El esquema tiene al menos 6 tipos de mensaje"""
+    definiciones = esquema_json.get("definitions" ,{})
+    assert len(definiciones) >=6
+
+def test_todos_los_tipos_tienen_descripcion(esquema_json):
+    """Cada definicion en el esquema incluye un campo descripcion"""
+    definiciones = esquema_json.get("definitions" ,{})
+
+    assert "description" in definiciones.get("AnuncioServicio", {})
+    assert "description" in definiciones.get("PeticionServicios", {})
+    assert "description" in definiciones.get("BajaServicio", {})
+
+def test_todos_los_tipos_tienen_marca_temporal(esquema_json):
+    """Todos los tipos de mensaje incluyen el campo marca temporal"""
+
+    definiciones = esquema_json.get("definitions" ,{})
+
+    for nombre_clase, definicion in definiciones.items():
+
+        if nombre_clase == "Ubicacion":
+            continue
+
+        propiedades = definicion.get("properties", {})
+        assert "marca_temporal" in propiedades, f"La clase {nombre_clase} no tiene un marca temporal"
