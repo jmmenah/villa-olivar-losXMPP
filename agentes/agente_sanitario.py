@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 class AgenteSanitario(Agent):
 
-    def __init__(self, jid, password):
+    def __init__(self, jid, password, verify_security, auto_register=True):
 
         """
         Inicializa el agente sanitario.
@@ -30,7 +30,9 @@ class AgenteSanitario(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password)
+        super().__init__(jid, password, verify_security=verify_security)
+        self.auto_register = auto_register
+
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
         self.hayAlerta = False
@@ -75,7 +77,7 @@ class AgenteSanitario(Agent):
                         self.agent.estado = "en_escena"
                         self.agent.detalle_estado = "Evaluando situación y coordinando"
                 else:
-                    logger.debug("[SANITARIO] Esperando alertas...")
+                    logger.info("[SANITARIO] Esperando alertas...")
 
     class SolicitarZonaSegura(PeriodicBehaviour):
         """Behaviour periódico que envía mensajes a Bomberos para conocer
@@ -83,7 +85,7 @@ class AgenteSanitario(Agent):
         async def run(self):
 
             if self.agent.hayAlerta and not self.agent.zona_segura:
-                bomberos_jid = await self.agent.descubridor.buscar_agente("bomberos")
+                bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
 
                 if bomberos_jid:
                     solicitud = SolicitudRecurso(
@@ -146,7 +148,7 @@ class AgenteSanitario(Agent):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""
         async def run(self):
             if self.agent.hayAlerta:
-                centralita_jid = await self.agent.descubridor.buscar_agente("centralita")
+                centralita_jid = self.agent.descubridor.buscar_servicio("centralita")
                 if centralita_jid:
 
                     informe = InformeActuacion(
@@ -182,9 +184,9 @@ class AgenteSanitario(Agent):
         conectado = await self.descubridor.iniciar("sanitario")
 
         if conectado:
-            logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
+           logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
         else:
-            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
+           logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
 
         escuchar = self.EscucharAlertas()
         self.add_behaviour(escuchar)
@@ -201,7 +203,7 @@ class AgenteSanitario(Agent):
     async def stop(self):
         """Se ejecuta cuando el agente se va a detener."""
         # Avisamos a la sala de que nos vamos para que nos borren de sus diccionarios
-        if hasattr(self, 'descubridor'):
+        if hasattr(self, 'descubridor') and self.is_alive():
             await self.descubridor.dar_baja_servicio()
 
         await super().stop()

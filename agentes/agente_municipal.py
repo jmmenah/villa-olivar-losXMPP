@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 class AgenteMunicipal(Agent):
 
-    def __init__(self, jid, password):
+    def __init__(self, jid, password, verify_security, auto_register):
 
         """
         Inicializa el agente municipal.
@@ -30,7 +30,9 @@ class AgenteMunicipal(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password)
+        super().__init__(jid, password, verify_security=verify_security)
+        self.auto_register = auto_register
+
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
         self.hayAlerta = False
@@ -76,7 +78,7 @@ class AgenteMunicipal(Agent):
                         self.agent.detalle_estado = "Evaluando situación y coordinando"
 
                 else:
-                    logger.debug("[MUNICIPAL] Esperando alertas...")
+                    logger.info("[MUNICIPAL] Esperando alertas...")
 
     class GestionarSolicitudes(CyclicBehaviour):
         """Behaviour cíclico que está a la escucha de solicitudes por parte
@@ -139,7 +141,7 @@ class AgenteMunicipal(Agent):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""
         async def run(self):
             if self.agent.hayAlerta:
-                centralita_jid = await self.agent.descubridor.buscar_agente("centralita")
+                centralita_jid = self.agent.descubridor.buscar_servicio("centralita")
                 if centralita_jid:
 
                     informe = InformeActuacion(
@@ -171,12 +173,13 @@ class AgenteMunicipal(Agent):
         self.descubridor = DescubridorMUC(self, sala_muc)
 
         # 3. Conectarse a la sala, publicar que somos "municipal" y pedir el resto de servicios
+
         conectado = await self.descubridor.iniciar("municipal")
 
         if conectado:
             logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
         else:
-            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
+           logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
 
         escuchar = self.EscucharAlertas()
         self.add_behaviour(escuchar)
@@ -189,7 +192,7 @@ class AgenteMunicipal(Agent):
     async def stop(self):
         """Se ejecuta cuando el agente se va a detener."""
         # Avisamos a la sala de que nos vamos para que nos borren de sus diccionarios
-        if hasattr(self, 'descubridor'):
+        if hasattr(self, 'descubridor') and self.is_alive():
             await self.descubridor.dar_baja_servicio()
 
         await super().stop()

@@ -4,19 +4,23 @@ Lanzador principal del Sistema de Emergencias — Villa Olivar (Nivel 1).
 Lee la configuración desde config.yaml, importa dinámicamente las clases
 de los agentes y los arranca en el servidor XMPP configurado.
 
-Autor(es): [Nombre del grupo]
-Grupo: <denominación del grupo>
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Grupo: LosXMPP
 """
 import asyncio
 import importlib
 import logging
-import random
 import sys
 from pathlib import Path
 from typing import Any
 
+import spade
 import yaml
 from spade.agent import Agent
+from spade.message import Message
+
+from agentes.agente_emisorEmergencia import EmisorEmergencia
+from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
 # ─── Configuración del registro de trazas ────────────────────────────────────
 logging.basicConfig(
@@ -77,9 +81,8 @@ async def main() -> None:
     agentes_vivos: list[Agent] = []
     agentes_config = config["agentes"]
 
-    # Orden aleatorio deliberado: fuerza tolerancia a la ausencia temporal
     nombres_agentes = list(agentes_config.keys())
-    random.shuffle(nombres_agentes)
+
 
     for nombre in nombres_agentes:
         datos = agentes_config[nombre]
@@ -110,18 +113,59 @@ async def main() -> None:
 
     logger.info("Agentes activos: %s",
                 ", ".join(a.name for a in agentes_vivos))
+    print("--------------------------------------------------------------------------------------------------")
 
     # ── Mantener agentes en ejecución ──
     # TODO: Aquí el grupo debe añadir la lógica para inyectar
     # la emergencia inicial (o leerla de un fichero de escenario).
     try:
+
+        await asyncio.sleep(5)
+
+        # Buscamos a la centralita
+        centralita = None
+        for a in agentes_vivos:
+            if "centralita" in a.name:
+                centralita = a
+                break
+
+        if centralita:
+
+            logger.info("[SISTEMA] ¡EMERGENCIA: INCENDIO EN SECTOR 7!")
+
+            # Creamos la alerta
+            alerta = AlertaEmergencia(
+                id_emergencia="EMG-UJA-001",
+                tipo_emergencia="incendio",
+                prioridad="alta",
+                ubicacion=Ubicacion(direccion="Sector 7, planta 2", coordenadas={"x": 37.7, "y": -3.7}),
+                descripcion="Fuego detectado en el laboratorio. Se requiere intervención."
+            )
+
+            # Creamos agente emisor
+            servidor = config_xmpp["servidor"]
+            emisor = EmisorEmergencia(
+                f"emisor@{servidor}",
+                "password",
+                centralita.jid,
+                alerta
+            )
+
+            await emisor.start(auto_register=True)
+
+    except Exception as e:
+        logger.error("Error durante la inyección de la alerta:")
+        logger.error(e)
+
         ejecucion_activa = True
+
         while ejecucion_activa:
             await asyncio.sleep(1)
             # Comprobar si todos los agentes siguen vivos
             alguno_vivo = any(a.is_alive() for a in agentes_vivos)
             if not alguno_vivo:
                 ejecucion_activa = False
+
     except KeyboardInterrupt:
         logger.info("Interrupción recibida. Deteniendo agentes...")
 

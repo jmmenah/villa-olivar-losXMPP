@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 class AgenteBomberos(Agent):
 
-    def __init__(self, jid, password):
+    def __init__(self, jid, password, verify_security, auto_register=True):
 
         """
         Inicializa el agente bomberos.
@@ -30,7 +30,8 @@ class AgenteBomberos(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password)
+        super().__init__(jid, password, verify_security=verify_security)
+        self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
         self.hayAlerta = False
@@ -80,9 +81,9 @@ class AgenteBomberos(Agent):
                         self.agent.detalle_estado = "Alerta recibida"
 
                 else:
-                    logger.debug("[BOMBEROS] Esperando alertas...")
+                    logger.info("[BOMBEROS] Esperando alertas...")
 
-    class EvaluarRiesgo(OneShotBehaviour):
+    class EvaluarRiesgo(CyclicBehaviour):
         """Behaviour que evalúa la alerta entrante y lo notifica a la centralita."""
 
         async def run(self):
@@ -127,7 +128,7 @@ class AgenteBomberos(Agent):
 
                 #Notificar a la centralita acerca de la evaluación
                 evaluacion = EvaluacionRiesgo(id_emergencia=self.agent.alerta.id_emergencia,zona_segura=zona_segura,nivel_riesgo=nivel_riesgo)
-                jid_centralita = await self.agent.descubridor.buscar_servicio("centralita")
+                jid_centralita = self.agent.descubridor.buscar_servicio("centralita")
 
                 if jid_centralita:
                     msg = Message(to=jid_centralita[0])
@@ -154,8 +155,8 @@ class AgenteBomberos(Agent):
                 logger.info(f"[BOMBEROS] Coordinando con otros agentes para alerta {alerta.id_emergencia}")
 
                 # Buscar agentes
-                policia_jid = await self.agent.descubridor.buscar_agente("policia")
-                municipal_jid = await self.agent.descubridor.buscar_agente("municipal")
+                policia_jid = self.agent.descubridor.buscar_servicio("policia")
+                municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
 
                 if not self.agent.solicitudes_enviadas:
 
@@ -236,7 +237,7 @@ class AgenteBomberos(Agent):
                                 )
 
                         # Respuesta por parte de Municipales a la solicitud de cortar los suministros
-                        elif contenido.accion_solicitada == "corte_suministros":
+                        elif contenido.accion_solicitada == "corte_suministro":
                             if contenido.aceptada:
                                 self.agent.suministro_cortado = True
                                 logger.info(
@@ -313,24 +314,25 @@ class AgenteBomberos(Agent):
     class InformarEstado(PeriodicBehaviour):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""
         async def run(self):
-            centralita_jid = await self.agent.descubridor.buscar_agente("centralita")
-            if centralita_jid:
-                informe = InformeActuacion(
+            if self.agent.hayAlerta:
+                centralita_jid = self.agent.descubridor.buscar_servicio("centralita")
+                if centralita_jid:
+                    informe = InformeActuacion(
                     id_emergencia=self.agent.alerta.id_emergencia,
                     agente_origen=self.agent.jid,
                     estado=self.agent.estado,
                     detalle=self.agent.detalle_estado
-                )
+                 )
 
-                msg = Message(to=centralita_jid[0])
-                msg.set_metadata("performative", "inform")
-                self.agent.gestor_ontologia.fill_content(msg, informe)
-                await self.send(msg)
+                    msg = Message(to=centralita_jid[0])
+                    msg.set_metadata("performative", "inform")
+                    self.agent.gestor_ontologia.fill_content(msg, informe)
+                    await self.send(msg)
 
-                logger.info(f"[BOMBEROS] Enviando informe de estado a centralita (estado: {self.agent.estado})")
+                    logger.info(f"[BOMBEROS] Enviando informe de estado a centralita (estado: {self.agent.estado})")
 
-            else:
-                logger.warning("[BOMBEROS] No se encontró la centralita")
+                else:
+                    logger.warning("[BOMBEROS] No se encontró la centralita")
 
 
 
@@ -366,7 +368,7 @@ class AgenteBomberos(Agent):
     async def stop(self):
         """Se ejecuta cuando el agente se va a detener."""
         # Avisamos a la sala de que nos vamos para que nos borren de sus diccionarios
-        if hasattr(self, 'descubridor'):
+        if hasattr(self, 'descubridor') and self.is_alive():
             await self.descubridor.dar_baja_servicio()
 
         await super().stop()

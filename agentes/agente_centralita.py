@@ -5,10 +5,10 @@ Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández 
 Grupo: LosXMPP
 """
 
-import asyncio
 import logging
 from spade.agent import Agent
 from spade.message import Message
+import asyncio
 
 from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 class AgenteCentralita(Agent):
 
-    def __init__(self, jid, password):
+    def __init__(self, jid, password, verify_security, auto_register=True):
 
         """
         Inicializa el agente centralita.
@@ -31,7 +31,8 @@ class AgenteCentralita(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password)
+        super().__init__(jid, password, verify_security=verify_security)
+        self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager()
         self.hayAlerta = False
@@ -63,20 +64,23 @@ class AgenteCentralita(Agent):
                         logger.info(f"[CENTRALITA] Alerta recibida: {contenido.id_emergencia}")
 
                         # Lanzar envío a agentes
-                        bomberos_jid = await self.agent.descubridor.buscar_agente("bomberos")
-                        policia_jid = await self.agent.descubridor.buscar_agente("policia")
-                        sanitario_jid = await self.agent.descubridor.buscar_agente("sanitario")
-                        municipal_jid = await self.agent.descubridor.buscar_agente("municipal")
+                        bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
+                        policia_jid = self.agent.descubridor.buscar_servicio("policia")
+                        sanitario_jid = self.agent.descubridor.buscar_servicio("sanitario")
+                        municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
 
                         agentes = [bomberos_jid, policia_jid, sanitario_jid, municipal_jid]
 
                         for ag in agentes:
                             if ag:
                                 msg = Message(to=ag[0])
-                                msg.set_metadata("performative", "inform")
+                                msg.set_metadata("performative", "request")
                                 self.agent.gestor_ontologia.fill_content(msg, self.agent.alerta)
                                 await self.send(msg)
                                 logger.info(f"[CENTRALITA] Alerta distribuida al agente {ag[0]}")
+
+                else:
+                    logger.info("[CENTRALITA] Esperando alertas...")
 
 
 
@@ -118,10 +122,10 @@ class AgenteCentralita(Agent):
                     )
 
                     # Enviar cierre a todos
-                    bomberos_jid = await self.agent.descubridor.buscar_agente("bomberos")
-                    policia_jid = await self.agent.descubridor.buscar_agente("policia")
-                    sanitario_jid = await self.agent.descubridor.buscar_agente("sanitario")
-                    municipal_jid = await self.agent.descubridor.buscar_agente("municipal")
+                    bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
+                    policia_jid = self.agent.descubridor.buscar_servicio("policia")
+                    sanitario_jid = self.agent.descubridor.buscar_servicio("sanitario")
+                    municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
 
                     agentes = [bomberos_jid, policia_jid, sanitario_jid, municipal_jid]
 
@@ -150,9 +154,9 @@ class AgenteCentralita(Agent):
         conectado = await self.descubridor.iniciar("centralita")
 
         if conectado:
-            logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
+           logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
         else:
-            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
+           logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
 
         escuchar = self.EscucharAlertasExternas()
         self.add_behaviour(escuchar)
@@ -165,7 +169,7 @@ class AgenteCentralita(Agent):
     async def stop(self):
         """Se ejecuta cuando el agente se va a detener."""
         # Avisamos a la sala de que nos vamos para que nos borren de sus diccionarios
-        if hasattr(self, 'descubridor'):
+        if hasattr(self, 'descubridor') and self.is_alive():
             await self.descubridor.dar_baja_servicio()
 
         await super().stop()
