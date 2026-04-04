@@ -5,22 +5,172 @@ Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández 
 Grupo: LosXMPP
 """
 
-import logging
-from spade.agent import Agent
-from spade.message import Message
 import asyncio
+import logging
+
+from spade.agent import Agent
+from spade.behaviour import FSMBehaviour, State
+from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
-from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
-
-from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
-    InformeActuacion, CierreEmergencia
+from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
 
 
 class AgenteCentralita(Agent):
+    ESTADO_ESPERA = "ESPERA"
+    ESTADO_CLASIFICACION = "CLASIFICACION"
+    ESTADO_DESPACHO = "DESPACHO"
+    ESTADO_SEGUIMIENTO = "SEGUIMIENTO"
+    ESTADO_CIERRE = "CIERRE"
+    SERVICIOS_OBJETIVO = ("bomberos", "policia", "sanitario", "municipal")
+
+    class GestionEmergenciaFSM(FSMBehaviour):
+        def setup(self) -> None:
+            self.add_state(name=AgenteCentralita.ESTADO_ESPERA, state=AgenteCentralita.EstadoEspera(), initial=True)
+            self.add_state(name=AgenteCentralita.ESTADO_CLASIFICACION, state=AgenteCentralita.EstadoClasificacion())
+            self.add_state(name=AgenteCentralita.ESTADO_DESPACHO, state=AgenteCentralita.EstadoDespacho())
+            self.add_state(name=AgenteCentralita.ESTADO_SEGUIMIENTO, state=AgenteCentralita.EstadoSeguimiento())
+            self.add_state(name=AgenteCentralita.ESTADO_CIERRE, state=AgenteCentralita.EstadoCierre())
+
+            self.add_transition(source=AgenteCentralita.ESTADO_ESPERA, dest=AgenteCentralita.ESTADO_ESPERA)
+            self.add_transition(source=AgenteCentralita.ESTADO_ESPERA, dest=AgenteCentralita.ESTADO_CLASIFICACION)
+            self.add_transition(source=AgenteCentralita.ESTADO_CLASIFICACION, dest=AgenteCentralita.ESTADO_DESPACHO)
+            self.add_transition(source=AgenteCentralita.ESTADO_DESPACHO, dest=AgenteCentralita.ESTADO_SEGUIMIENTO)
+            self.add_transition(source=AgenteCentralita.ESTADO_DESPACHO, dest=AgenteCentralita.ESTADO_CIERRE)
+            self.add_transition(source=AgenteCentralita.ESTADO_SEGUIMIENTO, dest=AgenteCentralita.ESTADO_SEGUIMIENTO)
+            self.add_transition(source=AgenteCentralita.ESTADO_SEGUIMIENTO, dest=AgenteCentralita.ESTADO_CIERRE)
+            self.add_transition(source=AgenteCentralita.ESTADO_CIERRE, dest=AgenteCentralita.ESTADO_ESPERA)
+
+    class EstadoEspera(State):
+        async def run(self) -> None:
+            self.agent.estado_fsm = AgenteCentralita.ESTADO_ESPERA
+            msg = await self.receive(timeout=5)
+
+            if not msg:
+                logger.info("[CENTRALITA][ESPERA] Esperando alertas...")
+                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+                return
+
+            contenido = self.agent.gestor_ontologia.extract_content(msg)
+            if isinstance(contenido, AlertaEmergencia):
+                self.agent.alerta = contenido
+                self.agent.hayAlerta = True
+                self.agent.estados_agentes = {}
+                self.agent.destinatarios_emergencia = []
+                self.agent.inicio_seguimiento = None
+
+                logger.info(f"[CENTRALITA] Alerta recibida: {contenido.id_emergencia}")
+                self.set_next_state(AgenteCentralita.ESTADO_CLASIFICACION)
+                return
+
+            self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+
+    class EstadoClasificacion(State):
+        async def run(self) -> None:
+            self.agent.estado_fsm = AgenteCentralita.ESTADO_CLASIFICACION
+
+            if not self.agent.alerta:
+                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+                return
+
+            logger.info(
+                f"[CENTRALITA][CLASIFICACION] Emergencia {self.agent.alerta.id_emergencia} "
+                f"clasificada como '{self.agent.alerta.prioridad}'."
+            )
+            self.set_next_state(AgenteCentralita.ESTADO_DESPACHO)
+
+    class EstadoDespacho(State):
+        async def run(self) -> None:
+            self.agent.estado_fsm = AgenteCentralita.ESTADO_DESPACHO
+
+            if not self.agent.alerta:
+                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+                return
+
+            destinatarios = self.agent.resolver_destinatarios()
+
+            if not destinatarios:
+                logger.warning(
+                    "[CENTRALITA][DESPACHO] No hay especialistas disponibles para el despacho."
+                )
+                self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
+                return
+
+            self.agent.destinatarios_emergencia = []
+            self.agent.estados_agentes = {}
+
+            for servicio, jid_destino in destinatarios:
+                msg = Message(to=jid_destino)
+                msg.set_metadata("performative", "request")
+                self.agent.gestor_ontologia.fill_content(msg, self.agent.alerta)
+                await self.send(msg)
+
+                self.agent.destinatarios_emergencia.append(jid_destino)
+                self.agent.estados_agentes[jid_destino] = "despachado"
+
+                logger.info(f"[CENTRALITA] Alerta distribuida al agente {jid_destino} ({servicio})")
+
+            self.agent.inicio_seguimiento = asyncio.get_running_loop().time()
+            self.set_next_state(AgenteCentralita.ESTADO_SEGUIMIENTO)
+
+    class EstadoSeguimiento(State):
+        async def run(self) -> None:
+            self.agent.estado_fsm = AgenteCentralita.ESTADO_SEGUIMIENTO
+
+            if not self.agent.alerta:
+                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+                return
+
+            msg = await self.receive(timeout=4)
+            if msg:
+                contenido = self.agent.gestor_ontologia.extract_content(msg)
+                if isinstance(contenido, InformeActuacion):
+                    agente = str(contenido.agente_origen)
+                    self.agent.estados_agentes[agente] = contenido.estado
+                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado}")
+
+            if self.agent.todos_finalizados():
+                self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
+                return
+
+            # Evita seguimientos indefinidos si algún informe no llega.
+            if self.agent.inicio_seguimiento is not None:
+                transcurrido = asyncio.get_running_loop().time() - self.agent.inicio_seguimiento
+                if transcurrido >= self.agent.timeout_cierre_segundos:
+                    logger.warning(
+                        "[CENTRALITA][SEGUIMIENTO] Timeout de seguimiento alcanzado. Forzando cierre."
+                    )
+                    self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
+                    return
+
+            self.set_next_state(AgenteCentralita.ESTADO_SEGUIMIENTO)
+
+    class EstadoCierre(State):
+        async def run(self) -> None:
+            self.agent.estado_fsm = AgenteCentralita.ESTADO_CIERRE
+
+            if not self.agent.alerta:
+                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
+                return
+
+            logger.info(f"[CENTRALITA] Emergencia {self.agent.alerta.id_emergencia} finalizada")
+
+            cierre = CierreEmergencia(
+                id_emergencia=self.agent.alerta.id_emergencia,
+                motivo_cierre="Todos los agentes han finalizado. La emergencia finalizó"
+            )
+
+            for jid_destino in self.agent.obtener_destinatarios_cierre():
+                msg = Message(to=jid_destino)
+                msg.set_metadata("performative", "inform")
+                self.agent.gestor_ontologia.fill_content(msg, cierre)
+                await self.send(msg)
+
+            self.agent.resetear_estado()
+            self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
 
     def __init__(self, jid, password, verify_security, auto_register=True):
 
@@ -38,6 +188,10 @@ class AgenteCentralita(Agent):
         self.hayAlerta = False
         self.alerta = None
         self.estados_agentes = {}
+        self.destinatarios_emergencia = []
+        self.estado_fsm = self.ESTADO_ESPERA
+        self.inicio_seguimiento = None
+        self.timeout_cierre_segundos = 120.0
 
     def resetear_estado(self):
         """Reinicia los atributos para poder recibir otra emergencia"""
@@ -45,99 +199,33 @@ class AgenteCentralita(Agent):
         self.alerta = None
         self.estados_agentes = {}
 
-    class EscucharAlertasExternas(CyclicBehaviour):
-        """Behaviour cíclico que escucha alertas entrantes."""
+    def resolver_destinatarios(self):
+        """Obtiene los destinatarios disponibles para el despacho inicial."""
+        resultado = []
+        for servicio in self.SERVICIOS_OBJETIVO:
+            candidatos = self.descubridor.buscar_servicio(servicio)
+            if candidatos:
+                resultado.append((servicio, candidatos[0]))
+        return resultado
 
-        async def run(self):
-            """Espera y procesa una alerta entrante."""
-            if not self.agent.hayAlerta:
-                # Esperar alerta con timeout de 10 segundos
-                msg = await self.receive(timeout=10)
+    def todos_finalizados(self) -> bool:
+        """Comprueba si todos los especialistas despachados marcaron estado finalizado."""
+        if not self.destinatarios_emergencia:
+            return False
+        for jid_destino in self.destinatarios_emergencia:
+            if self.estados_agentes.get(jid_destino) != "finalizado":
+                return False
+        return True
 
-                if msg:
-                    contenido = self.agent.gestor_ontologia.extract_content(msg)
+    def obtener_destinatarios_cierre(self):
+        """Devuelve la lista de destinatarios a los que se notifica el cierre."""
+        if self.destinatarios_emergencia:
+            return list(dict.fromkeys(self.destinatarios_emergencia))
 
-                    if isinstance(contenido, AlertaEmergencia):
-                        self.agent.alerta = contenido
-                        self.agent.hayAlerta = True
-
-                        logger.info(f"[CENTRALITA] Alerta recibida: {contenido.id_emergencia}")
-
-                        # Lanzar envío a agentes
-                        bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
-                        policia_jid = self.agent.descubridor.buscar_servicio("policia")
-                        sanitario_jid = self.agent.descubridor.buscar_servicio("sanitario")
-                        municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
-
-                        agentes = [bomberos_jid, policia_jid, sanitario_jid, municipal_jid]
-
-                        for ag in agentes:
-                            if ag:
-                                msg = Message(to=ag[0])
-                                msg.set_metadata("performative", "request")
-                                self.agent.gestor_ontologia.fill_content(msg, self.agent.alerta)
-                                await self.send(msg)
-                                logger.info(f"[CENTRALITA] Alerta distribuida al agente {ag[0]}")
-
-                else:
-                    logger.info("[CENTRALITA] Esperando alertas...")
-
-
-
-    class RecibirInformes(CyclicBehaviour):
-
-        async def run(self):
-            msg = await self.receive(timeout=5)
-
-            if msg:
-                contenido = self.agent.gestor_ontologia.extract_content(msg)
-
-                if isinstance(contenido, InformeActuacion):
-                    agente = str(contenido.agente_origen)
-
-                    self.agent.estados_agentes[agente] = contenido.estado
-
-                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado}")
-
-    class CerrarEmergencia(PeriodicBehaviour):
-            async def run(self):
-
-              if self.agent.hayAlerta and self.agent.estados_agentes:
-
-                # Comprobar si todos están finalizados
-                todos_finalizados = True
-
-                for estado in self.agent.estados_agentes.values():
-                    if estado != "finalizado":
-                        todos_finalizados = False
-                        break
-
-                if todos_finalizados:
-
-                    logger.info(f"[CENTRALITA] Emergencia {self.agent.alerta.id_emergencia} finalizada")
-
-                    cierre = CierreEmergencia(
-                        id_emergencia=self.agent.alerta.id_emergencia,
-                        motivo_cierre="Todos los agentes han finalizado. La emergencia finalizó"
-                    )
-
-                    # Enviar cierre a todos
-                    bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
-                    policia_jid = self.agent.descubridor.buscar_servicio("policia")
-                    sanitario_jid = self.agent.descubridor.buscar_servicio("sanitario")
-                    municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
-
-                    agentes = [bomberos_jid, policia_jid, sanitario_jid, municipal_jid]
-
-                    for ag in agentes:
-                        if ag:
-                            msg = Message(to=ag[0])
-                            msg.set_metadata("performative", "inform")
-                            self.agent.gestor_ontologia.fill_content(msg, cierre)
-
-                            await self.send(msg)
-
-                    self.agent.resetear_estado()
+        resultado = []
+        for _, jid_destino in self.resolver_destinatarios():
+            resultado.append(jid_destino)
+        return list(dict.fromkeys(resultado))
 
     async def setup(self):
         logger.info(f"[{self.name}] Inicializando agente...")
@@ -154,16 +242,12 @@ class AgenteCentralita(Agent):
         conectado = await self.descubridor.iniciar("centralita")
 
         if conectado:
-           logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
+            logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
         else:
-           logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
+            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
 
-        escuchar = self.EscucharAlertasExternas()
-        self.add_behaviour(escuchar)
-        cerrar = self.CerrarEmergencia(period=5)
-        self.add_behaviour(cerrar)
-        recibirInforme = self.RecibirInformes()
-        self.add_behaviour(recibirInforme)
+        fsm = self.GestionEmergenciaFSM()
+        self.add_behaviour(fsm)
 
 
     async def stop(self):
