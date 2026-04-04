@@ -9,26 +9,25 @@
 # Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
 # y "servidor" para ejecución en el laboratorio con el servidor del grupo
 # Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
+# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
+# y "servidor" para ejecución en el laboratorio con el servidor del grupo
+# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
 perfiles_xmpp:
   local:
     servidor: "localhost"
     puerto: 5222
     registro_automatico: true
     verificar_seguridad: false
-    sala_muc: "emergencias@conference.localhost"
-    timeout_arranque_segundos: 20
-    reintentos_arranque: 2
   servidor:
     servidor: "sinbad2.ujaen.es"
     puerto: 8022
     registro_automatico: true
     verificar_seguridad: false
-    sala_muc: "emergencias@conference.sinbad2.ujaen.es"
-    timeout_arranque_segundos: 20
-    reintentos_arranque: 2
 
 # Perfil activo (cambiar según el entorno de ejecución)
 perfil_xmpp_activo: "local"
+
 
 # ─── Agentes del sistema ─────────────────────────────────────────────────────
 #

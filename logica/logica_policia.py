@@ -1,3 +1,9 @@
+"""
+Logica Policia — Villa Olivar (Nivel 1).
+
+Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Grupo: LosXMPP
+"""
 from typing import Any
 
 
