@@ -59,6 +59,64 @@
       "title": "AlertaEmergencia",
       "type": "object"
     },
+    "AnuncioServicio": {
+      "description": "Mensaje para anunciar que un servicio está disponible en la sala.",
+      "properties": {
+        "tipo_mensaje": {
+          "const": "anuncio_servicio",
+          "default": "anuncio_servicio",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "servicio": {
+          "title": "Servicio",
+          "type": "string"
+        },
+        "jid_agente": {
+          "title": "Jid Agente",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "servicio",
+        "jid_agente"
+      ],
+      "title": "AnuncioServicio",
+      "type": "object"
+    },
+    "BajaServicio": {
+      "description": "Aviso de que un agente se desconecta y deja de ofrecer su servicio.",
+      "properties": {
+        "tipo_mensaje": {
+          "const": "baja_servicio",
+          "default": "baja_servicio",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "servicio": {
+          "title": "Servicio",
+          "type": "string"
+        },
+        "jid_agente": {
+          "title": "Jid Agente",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "servicio",
+        "jid_agente"
+      ],
+      "title": "BajaServicio",
+      "type": "object"
+    },
     "CierreEmergencia": {
       "properties": {
         "tipo_mensaje": {
@@ -176,6 +234,23 @@
         "detalle"
       ],
       "title": "InformeActuacion",
+      "type": "object"
+    },
+    "PeticionServicios": {
+      "description": "Petición para que todos los ocupantes de la sala envíen su anuncio.",
+      "properties": {
+        "tipo_mensaje": {
+          "const": "peticion_servicios",
+          "default": "peticion_servicios",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "title": "PeticionServicios",
       "type": "object"
     },
     "RespuestaRecurso": {
