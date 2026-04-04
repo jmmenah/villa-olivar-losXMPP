@@ -79,3 +79,23 @@ class CierreEmergencia(Predicate):
     id_emergencia: str
     motivo_cierre: str
     marca_temporal: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+
+
+class AnuncioServicio(Predicate):
+    """Mensaje para anunciar que un servicio está disponible en la sala."""
+    tipo_mensaje: Literal["anuncio_servicio"] = "anuncio_servicio"
+    servicio: str
+    jid_agente: str
+    marca_temporal: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+
+class PeticionServicios(AgentAction):
+    """Petición para que todos los ocupantes de la sala envíen su anuncio."""
+    tipo_mensaje: Literal["peticion_servicios"] = "peticion_servicios"
+    marca_temporal: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+
+class BajaServicio(Predicate):
+    """Aviso de que un agente se desconecta y deja de ofrecer su servicio."""
+    tipo_mensaje: Literal["baja_servicio"] = "baja_servicio"
+    servicio: str
+    jid_agente: str
+    marca_temporal: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
