@@ -106,3 +106,49 @@ def test_informe_valido_contra_esquema(esquema_json):
     }
 
     jsonschema.validate(mensaje_informe, esquema_informe)
+
+
+# ___ HITO 3 ___
+
+def test_esquema_tiene_cuatro_tipos(esquema_json):
+    """El esquema contiene tiene cuatro tipos de mensajes"""
+
+    definiciones = esquema_json.get("definitions" ,{})
+    assert len(definiciones) >=4
+
+def test_solicitud_recurso_validada(esquema_json):
+    """Un mensaje de tipo solicitud_recurso con todos los campos obligatorios se valida"""
+    mensaje_solicitud = {
+        "tipo_mensaje": "solicitud_recurso",
+        "id_emergencia": "INC-2026-042",
+        "solicitante": "bomberos_fenix",
+        "destinatario": "policia_fenix",
+        "accion_solicitada": "establecer_perimetro",
+        "urgencia": "urgente",
+        "marca_temporal": "2026-04-04T12:06:00Z"
+    }
+    esquema_solicitud = {
+        "$schema": esquema_json.get("$schema"),
+        "definitions": esquema_json.get("definitions"),
+        "$ref": "#/definitions/SolicitudRecurso"
+    }
+    jsonschema.validate(mensaje_solicitud, esquema_solicitud)
+
+
+def test_respuesta_recurso_valida(esquema_json):
+    """Un mensaje de tipo respuesta_recurso con todos los campos obligarios se valida"""
+    mensaje_respuesta = {
+        "tipo_mensaje": "respuesta_recurso",
+        "id_emergencia": "INC-2026-042",
+        "solicitante_original": "bomberos_fenix",
+        "accion_solicitada": "establecer_perimetro",
+        "aceptada": True,
+        "marca_temporal": "2026-04-04T12:07:00Z"
+    }
+    esquema_respuesta = {
+        "$schema": esquema_json.get("$schema"),
+        "definitions": esquema_json.get("definitions"),
+        "$ref": "#/definitions/RespuestaRecurso"
+    }
+
+    jsonschema.validate(mensaje_respuesta, esquema_respuesta)
