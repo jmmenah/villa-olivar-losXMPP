@@ -13,7 +13,9 @@ PERFORMATIVE_RULES = {
     "inform" : Predicate,
     "request": AgentAction,
     "agree": Predicate,
-    "refuse": Predicate
+    "refuse": Predicate,
+    "inform-done": Predicate,
+    "failure": Predicate,
 }
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,12 @@ class OntologyManager:
         performative = msg.metadata.get("performative")
         if performative:
             self.validate_semantics(performative, content)
+
+        # Correlación de mensajes de una misma emergencia (Hito 3)
+        if hasattr(content, "id_emergencia") and not msg.metadata.get("conversation-id"):
+            id_emergencia = getattr(content, "id_emergencia", None)
+            if id_emergencia:
+                msg.set_metadata("conversation-id", str(id_emergencia))
 
         msg.body = content.model_dump_json()
         msg.set_metadata("ontology", self.ontology_name)

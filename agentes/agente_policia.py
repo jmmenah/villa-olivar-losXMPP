@@ -89,31 +89,83 @@ class AgentePolicia(Agent):
             msg = await self.receive(timeout=5)
             if msg is not None:
                 contenido = self.agent.gestor_ontologia.extract_content(msg)
-                if isinstance(contenido, SolicitudRecurso) and not self.agent.perimetro_establecido:
+                if isinstance(contenido, SolicitudRecurso):
                     if contenido.accion_solicitada == "establecer_perimetro":
-                        self.agent.estado = "actuando"
-                        self.agent.detalle_estado = "Estableciendo perímetro"
+                        if self.agent.perimetro_establecido:
+                            # Refuse: ya hay una actuación equivalente en curso/finalizada.
+                            respuesta_refuse = RespuestaRecurso(
+                                id_emergencia=contenido.id_emergencia,
+                                solicitante_original=str(self.agent.jid),
+                                accion_solicitada=contenido.accion_solicitada,
+                                aceptada=False,
+                                motivo="Perímetro ya establecido"
+                            )
 
-                        self.agent.perimetro_establecido = True
+                            msg_refuse = Message(to=contenido.solicitante)
+                            msg_refuse.set_metadata("performative", "refuse")
+                            self.agent.gestor_ontologia.fill_content(msg_refuse, respuesta_refuse)
+                            await self.send(msg_refuse)
 
-                        logger.info("[POLICIA] Perimetro establecido correctamente")
+                            logger.info(
+                                f"[POLICIA] Refuse enviado a Bomberos ({contenido.id_emergencia}): perímetro ya establecido"
+                            )
+                        else:
+                            # Agree: se acepta la solicitud.
+                            respuesta_agree = RespuestaRecurso(
+                                id_emergencia=contenido.id_emergencia,
+                                solicitante_original=str(self.agent.jid),
+                                accion_solicitada=contenido.accion_solicitada,
+                                aceptada=True,
+                                motivo="Solicitud aceptada"
+                            )
 
-                        # Enviar respuesta a bomberos
-                        respuesta = RespuestaRecurso(
+                            msg_agree = Message(to=contenido.solicitante)
+                            msg_agree.set_metadata("performative", "agree")
+                            self.agent.gestor_ontologia.fill_content(msg_agree, respuesta_agree)
+                            await self.send(msg_agree)
+                            logger.info(f"[POLICIA] Agree enviado a Bomberos ({contenido.id_emergencia})")
+
+                            self.agent.estado = "actuando"
+                            self.agent.detalle_estado = "Estableciendo perímetro"
+                            self.agent.perimetro_establecido = True
+
+                            logger.info("[POLICIA] Perimetro establecido correctamente")
+
+                            # Inform-done: resultado final de la acción solicitada.
+                            respuesta_done = RespuestaRecurso(
+                                id_emergencia=contenido.id_emergencia,
+                                solicitante_original=str(self.agent.jid),
+                                accion_solicitada=contenido.accion_solicitada,
+                                aceptada=True,
+                                motivo=None
+                            )
+
+                            msg_done = Message(to=contenido.solicitante)
+                            msg_done.set_metadata("performative", "inform-done")
+                            self.agent.gestor_ontologia.fill_content(msg_done, respuesta_done)
+                            await self.send(msg_done)
+
+                            logger.info(
+                                f"[POLICIA] Inform-done enviado a Bomberos ({contenido.id_emergencia})"
+                            )
+                    else:
+                        # Failure: la acción solicitada no está soportada por este agente.
+                        respuesta_failure = RespuestaRecurso(
                             id_emergencia=contenido.id_emergencia,
                             solicitante_original=str(self.agent.jid),
                             accion_solicitada=contenido.accion_solicitada,
-                            aceptada=True,
-                            motivo=None
+                            aceptada=False,
+                            motivo=f"Acción no soportada: {contenido.accion_solicitada}"
                         )
 
-                        msg_respuesta = Message(to=contenido.solicitante)
-                        msg_respuesta.set_metadata("performative", "inform")
-                        self.agent.gestor_ontologia.fill_content(msg_respuesta, respuesta)
+                        msg_failure = Message(to=contenido.solicitante)
+                        msg_failure.set_metadata("performative", "failure")
+                        self.agent.gestor_ontologia.fill_content(msg_failure, respuesta_failure)
+                        await self.send(msg_failure)
 
-                        await self.send(msg_respuesta)
-
-                        logger.info(f"[POLICIA] Informando sobre perimetro establecido a Bomberos ({contenido.id_emergencia})")
+                        logger.warning(
+                            f"[POLICIA] Failure enviado a Bomberos ({contenido.id_emergencia}): acción no soportada"
+                        )
 
                 elif isinstance(contenido, RespuestaRecurso):
 

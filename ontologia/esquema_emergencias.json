@@ -1,133 +1,409 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Ontología de Emergencias — Villa Olivar",
-  "description": "Esquema JSON que define los tipos de mensaje entre agentes del sistema de emergencias.",
+  "description": "Esquema JSON que define los tipos de mensaje entre agentes.",
   "definitions": {
-    "alerta_emergencia": {
-      "description": "Mensaje inicial que genera la Centralita al recibir un aviso ciudadano.",
-      "type": "object",
+    "AlertaEmergencia": {
       "properties": {
-        "tipo_mensaje": { "const": "alerta_emergencia" },
+        "tipo_mensaje": {
+          "const": "alerta_emergencia",
+          "default": "alerta_emergencia",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
         "id_emergencia": {
-          "type": "string",
-          "description": "Identificador único de la emergencia (ej: 'INC-2026-042')."
+          "title": "Id Emergencia",
+          "type": "string"
         },
         "tipo_emergencia": {
-          "type": "string",
-          "enum": ["incendio", "derrame_quimico", "accidente_trafico", "inundacion", "derrumbe", "otro"],
-          "description": "Clasificación del tipo de emergencia."
+          "enum": [
+            "incendio",
+            "derrame_quimico",
+            "accidente_trafico",
+            "inundacion",
+            "derrumbe",
+            "otro"
+          ],
+          "title": "Tipo Emergencia",
+          "type": "string"
         },
         "ubicacion": {
-          "type": "object",
-          "properties": {
-            "direccion": { "type": "string" },
-            "coordenadas": {
-              "type": "object",
-              "properties": {
-                "latitud": { "type": "number" },
-                "longitud": { "type": "number" }
-              }
-            }
-          },
-          "required": ["direccion"]
+          "$ref": "#/definitions/Ubicacion"
         },
         "prioridad": {
-          "type": "string",
-          "enum": ["baja", "media", "alta", "critica"],
-          "description": "Nivel de urgencia estimado por la Centralita."
+          "enum": [
+            "baja",
+            "media",
+            "alta",
+            "critica"
+          ],
+          "title": "Prioridad",
+          "type": "string"
         },
         "descripcion": {
-          "type": "string",
-          "description": "Descripción en texto libre del incidente."
+          "title": "Descripcion",
+          "type": "string"
         },
         "marca_temporal": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Momento en que se registra la emergencia (ISO 8601)."
+          "title": "Marca Temporal",
+          "type": "string"
         }
       },
-      "required": ["tipo_mensaje", "id_emergencia", "tipo_emergencia", "ubicacion", "prioridad", "descripcion", "marca_temporal"]
+      "required": [
+        "id_emergencia",
+        "tipo_emergencia",
+        "ubicacion",
+        "prioridad",
+        "descripcion"
+      ],
+      "title": "AlertaEmergencia",
+      "type": "object"
     },
-
-    "informe_actuacion": {
-      "description": "Respuesta de un especialista informando sobre las acciones realizadas o el estado actual.",
-      "type": "object",
+    "AnuncioServicio": {
+      "description": "Mensaje para anunciar que un servicio está disponible en la sala.",
       "properties": {
-        "tipo_mensaje": { "const": "informe_actuacion" },
-        "id_emergencia": { "type": "string" },
+        "tipo_mensaje": {
+          "const": "anuncio_servicio",
+          "default": "anuncio_servicio",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "servicio": {
+          "title": "Servicio",
+          "type": "string"
+        },
+        "jid_agente": {
+          "title": "Jid Agente",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "servicio",
+        "jid_agente"
+      ],
+      "title": "AnuncioServicio",
+      "type": "object"
+    },
+    "BajaServicio": {
+      "description": "Aviso de que un agente se desconecta y deja de ofrecer su servicio.",
+      "properties": {
+        "tipo_mensaje": {
+          "const": "baja_servicio",
+          "default": "baja_servicio",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "servicio": {
+          "title": "Servicio",
+          "type": "string"
+        },
+        "jid_agente": {
+          "title": "Jid Agente",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "servicio",
+        "jid_agente"
+      ],
+      "title": "BajaServicio",
+      "type": "object"
+    },
+    "CierreEmergencia": {
+      "properties": {
+        "tipo_mensaje": {
+          "const": "cierre_emergencia",
+          "default": "cierre_emergencia",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "id_emergencia": {
+          "title": "Id Emergencia",
+          "type": "string"
+        },
+        "motivo_cierre": {
+          "title": "Motivo Cierre",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id_emergencia",
+        "motivo_cierre"
+      ],
+      "title": "CierreEmergencia",
+      "type": "object"
+    },
+    "EvaluacionRiesgo": {
+      "properties": {
+        "tipo_mensaje": {
+          "const": "evaluacion_riesgo",
+          "default": "evaluacion_riesgo",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "id_emergencia": {
+          "title": "Id Emergencia",
+          "type": "string"
+        },
+        "zona_segura": {
+          "title": "Zona Segura",
+          "type": "boolean"
+        },
+        "nivel_riesgo": {
+          "title": "Nivel Riesgo",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id_emergencia",
+        "zona_segura",
+        "nivel_riesgo"
+      ],
+      "title": "EvaluacionRiesgo",
+      "type": "object"
+    },
+    "InformeActuacion": {
+      "properties": {
+        "tipo_mensaje": {
+          "const": "informe_actuacion",
+          "default": "informe_actuacion",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "id_emergencia": {
+          "title": "Id Emergencia",
+          "type": "string"
+        },
         "agente_origen": {
-          "type": "string",
-          "description": "Identificador del cuerpo que emite el informe (ej: 'bomberos', 'sanitario')."
+          "title": "Agente Origen",
+          "type": "string"
         },
         "estado": {
-          "type": "string",
-          "enum": ["recibido", "en_camino", "en_escena", "actuando", "finalizado", "requiere_apoyo"],
-          "description": "Estado actual de la actuación de este cuerpo."
+          "enum": [
+            "recibido",
+            "en_camino",
+            "en_escena",
+            "actuando",
+            "finalizado",
+            "requiere_apoyo"
+          ],
+          "title": "Estado",
+          "type": "string"
         },
         "detalle": {
-          "type": "string",
-          "description": "Descripción de las acciones realizadas o en curso."
+          "title": "Detalle",
+          "type": "string"
         },
         "recursos_desplegados": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Número de unidades asignadas al incidente."
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Recursos Desplegados"
         },
-        "marca_temporal": { "type": "string", "format": "date-time" }
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
       },
-      "required": ["tipo_mensaje", "id_emergencia", "agente_origen", "estado", "detalle", "marca_temporal"]
+      "required": [
+        "id_emergencia",
+        "agente_origen",
+        "estado",
+        "detalle"
+      ],
+      "title": "InformeActuacion",
+      "type": "object"
     },
-
-    "solicitud_recurso": {
-      "description": "Petición de un especialista a otro para que ejecute una acción concreta.",
-      "type": "object",
+    "PeticionServicios": {
+      "description": "Petición para que todos los ocupantes de la sala envíen su anuncio.",
       "properties": {
-        "tipo_mensaje": { "const": "solicitud_recurso" },
-        "id_emergencia": { "type": "string" },
-        "solicitante": { "type": "string" },
-        "destinatario": { "type": "string" },
+        "tipo_mensaje": {
+          "const": "peticion_servicios",
+          "default": "peticion_servicios",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "title": "PeticionServicios",
+      "type": "object"
+    },
+    "RespuestaRecurso": {
+      "properties": {
+        "tipo_mensaje": {
+          "const": "respuesta_recurso",
+          "default": "respuesta_recurso",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "id_emergencia": {
+          "title": "Id Emergencia",
+          "type": "string"
+        },
+        "solicitante_original": {
+          "title": "Solicitante Original",
+          "type": "string"
+        },
         "accion_solicitada": {
-          "type": "string",
-          "description": "Acción concreta que se solicita (ej: 'establecer_perimetro', 'cortar_gas')."
+          "title": "Accion Solicitada",
+          "type": "string"
         },
-        "parametros": {
-          "type": "object",
-          "description": "Parámetros adicionales de la solicitud (dependen de la acción).",
-          "additionalProperties": true
-        },
-        "urgencia": {
-          "type": "string",
-          "enum": ["normal", "urgente", "inmediata"]
-        },
-        "marca_temporal": { "type": "string", "format": "date-time" }
-      },
-      "required": ["tipo_mensaje", "id_emergencia", "solicitante", "destinatario", "accion_solicitada", "marca_temporal"]
-    },
-
-    "respuesta_recurso": {
-      "description": "Respuesta a una solicitud de recurso: aceptación o rechazo.",
-      "type": "object",
-      "properties": {
-        "tipo_mensaje": { "const": "respuesta_recurso" },
-        "id_emergencia": { "type": "string" },
-        "solicitante_original": { "type": "string" },
-        "accion_solicitada": { "type": "string" },
         "aceptada": {
-          "type": "boolean",
-          "description": "Indica si el recurso o acción se acepta o se rechaza."
+          "title": "Aceptada",
+          "type": "boolean"
         },
         "motivo": {
-          "type": "string",
-          "description": "Justificación, obligatoria si se rechaza."
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Motivo"
         },
         "tiempo_estimado_minutos": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Tiempo estimado para completar la acción (si se acepta)."
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tiempo Estimado Minutos"
         },
-        "marca_temporal": { "type": "string", "format": "date-time" }
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
       },
-      "required": ["tipo_mensaje", "id_emergencia", "solicitante_original", "accion_solicitada", "aceptada", "marca_temporal"]
+      "required": [
+        "id_emergencia",
+        "solicitante_original",
+        "accion_solicitada",
+        "aceptada"
+      ],
+      "title": "RespuestaRecurso",
+      "type": "object"
+    },
+    "SolicitudRecurso": {
+      "properties": {
+        "tipo_mensaje": {
+          "const": "solicitud_recurso",
+          "default": "solicitud_recurso",
+          "title": "Tipo Mensaje",
+          "type": "string"
+        },
+        "id_emergencia": {
+          "title": "Id Emergencia",
+          "type": "string"
+        },
+        "solicitante": {
+          "title": "Solicitante",
+          "type": "string"
+        },
+        "destinatario": {
+          "title": "Destinatario",
+          "type": "string"
+        },
+        "accion_solicitada": {
+          "title": "Accion Solicitada",
+          "type": "string"
+        },
+        "parametros": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parametros"
+        },
+        "urgencia": {
+          "enum": [
+            "normal",
+            "urgente",
+            "inmediata"
+          ],
+          "title": "Urgencia",
+          "type": "string"
+        },
+        "marca_temporal": {
+          "title": "Marca Temporal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id_emergencia",
+        "solicitante",
+        "destinatario",
+        "accion_solicitada",
+        "urgencia"
+      ],
+      "title": "SolicitudRecurso",
+      "type": "object"
+    },
+    "Ubicacion": {
+      "additionalProperties": false,
+      "properties": {
+        "direccion": {
+          "title": "Direccion",
+          "type": "string"
+        },
+        "coordenadas": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coordenadas"
+        }
+      },
+      "required": [
+        "direccion"
+      ],
+      "title": "Ubicacion",
+      "type": "object"
     }
   }
 }

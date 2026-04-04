@@ -223,18 +223,36 @@ class AgenteBomberos(Agent):
                 msg = await self.receive(timeout=5)
                 if msg is not None:
                     contenido = self.agent.gestor_ontologia.extract_content(msg)
+                    performative = (msg.metadata.get("performative") or "").lower()
 
                     if isinstance(contenido, RespuestaRecurso):
                         # Respuesta por parte de Policía a la solicitud de establecer perímetro
                         if contenido.accion_solicitada == "establecer_perimetro":
-                            if contenido.aceptada:
-                                self.agent.perimetro_confirmado = True
-                                logger.info(f"[BOMBEROS] Perímetro confirmado por Policía ({contenido.id_emergencia})")
-                            else:
+                            if performative == "agree":
+                                logger.info(
+                                    f"[BOMBEROS] Policía aceptó la solicitud de perímetro ({contenido.id_emergencia})"
+                                )
+                            elif performative in {"inform-done", "inform"}:
+                                if contenido.aceptada:
+                                    self.agent.perimetro_confirmado = True
+                                    logger.info(
+                                        f"[BOMBEROS] Perímetro confirmado por Policía ({contenido.id_emergencia})"
+                                    )
+                                else:
+                                    self.agent.perimetro_confirmado = False
+                                    logger.warning(
+                                        f"[BOMBEROS] Policía no confirmó perímetro ({contenido.id_emergencia})"
+                                    )
+                            elif performative in {"refuse", "failure"}:
                                 self.agent.perimetro_confirmado = False
                                 logger.warning(
                                     f"[BOMBEROS] Policía rechazó la solicitud de perímetro ({contenido.id_emergencia})"
                                 )
+                            else:
+                                if contenido.aceptada:
+                                    self.agent.perimetro_confirmado = True
+                                else:
+                                    self.agent.perimetro_confirmado = False
 
                         # Respuesta por parte de Municipales a la solicitud de cortar los suministros
                         elif contenido.accion_solicitada == "corte_suministro":
