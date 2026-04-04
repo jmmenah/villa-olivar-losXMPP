@@ -28,7 +28,7 @@
           "type": "string"
         },
         "ubicacion": {
-          "$ref": "#/$defs/Ubicacion"
+          "$ref": "#/definitions/Ubicacion"
         },
         "prioridad": {
           "enum": [
