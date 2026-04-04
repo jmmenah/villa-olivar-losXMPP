@@ -26,3 +26,28 @@ def procesar_alerta(alerta: dict[str, Any]) -> dict[str, Any]:
         "detalle": detalle,
         "recursos_desplegados": 1,
     }
+
+
+def mapear_urgencia_desde_prioridad(prioridad: str) -> str:
+    """Mapea prioridad de alerta a urgencia valida de solicitud de recurso."""
+    prioridad_normalizada = (prioridad or "").lower()
+    mapeo = {
+        "critica": "inmediata",
+        "alta": "urgente",
+        "media": "normal",
+        "baja": "normal",
+    }
+    return mapeo.get(prioridad_normalizada, "normal")
+
+
+def es_zona_segura_confirmada(aceptada: bool) -> bool:
+    """Normaliza la confirmacion de seguridad de zona."""
+    return bool(aceptada)
+
+
+def decidir_actuacion_sanitaria(zona_segura: bool, atencion_realizada: bool) -> tuple[bool, str | None, str | None]:
+    """Indica si procede actuar y cual debe ser el estado final."""
+    if zona_segura and not atencion_realizada:
+        return True, "finalizado", "Traslado completado"
+
+    return False, None, None

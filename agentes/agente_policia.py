@@ -10,6 +10,10 @@ from spade.agent import Agent
 from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
+from logica.logica_policia import (
+    decidir_respuesta_solicitud_perimetro,
+    decidir_estado_retirada_perimetro,
+)
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
@@ -90,72 +94,74 @@ class AgentePolicia(Agent):
             if msg is not None:
                 contenido = self.agent.gestor_ontologia.extract_content(msg)
                 if isinstance(contenido, SolicitudRecurso):
-                    if contenido.accion_solicitada == "establecer_perimetro":
-                        if self.agent.perimetro_establecido:
-                            # Refuse: ya hay una actuación equivalente en curso/finalizada.
-                            respuesta_refuse = RespuestaRecurso(
-                                id_emergencia=contenido.id_emergencia,
-                                solicitante_original=str(self.agent.jid),
-                                accion_solicitada=contenido.accion_solicitada,
-                                aceptada=False,
-                                motivo="Perímetro ya establecido"
-                            )
+                    decision = decidir_respuesta_solicitud_perimetro(
+                        contenido.accion_solicitada,
+                        self.agent.perimetro_establecido,
+                    )
 
-                            msg_refuse = Message(to=contenido.solicitante)
-                            msg_refuse.set_metadata("performative", "refuse")
-                            self.agent.gestor_ontologia.fill_content(msg_refuse, respuesta_refuse)
-                            await self.send(msg_refuse)
+                    if decision["resultado"] == "refuse":
+                        respuesta_refuse = RespuestaRecurso(
+                            id_emergencia=contenido.id_emergencia,
+                            solicitante_original=str(self.agent.jid),
+                            accion_solicitada=contenido.accion_solicitada,
+                            aceptada=decision["aceptada"],
+                            motivo=decision["motivo"],
+                        )
 
-                            logger.info(
-                                f"[POLICIA] Refuse enviado a Bomberos ({contenido.id_emergencia}): perímetro ya establecido"
-                            )
-                        else:
-                            # Agree: se acepta la solicitud.
-                            respuesta_agree = RespuestaRecurso(
-                                id_emergencia=contenido.id_emergencia,
-                                solicitante_original=str(self.agent.jid),
-                                accion_solicitada=contenido.accion_solicitada,
-                                aceptada=True,
-                                motivo="Solicitud aceptada"
-                            )
+                        msg_refuse = Message(to=contenido.solicitante)
+                        msg_refuse.set_metadata("performative", "refuse")
+                        self.agent.gestor_ontologia.fill_content(msg_refuse, respuesta_refuse)
+                        await self.send(msg_refuse)
 
-                            msg_agree = Message(to=contenido.solicitante)
-                            msg_agree.set_metadata("performative", "agree")
-                            self.agent.gestor_ontologia.fill_content(msg_agree, respuesta_agree)
-                            await self.send(msg_agree)
-                            logger.info(f"[POLICIA] Agree enviado a Bomberos ({contenido.id_emergencia})")
+                        logger.info(
+                            f"[POLICIA] Refuse enviado a Bomberos ({contenido.id_emergencia}): perímetro ya establecido"
+                        )
 
-                            self.agent.estado = "actuando"
-                            self.agent.detalle_estado = "Estableciendo perímetro"
-                            self.agent.perimetro_establecido = True
+                    elif decision["resultado"] == "agree_done":
+                        respuesta_agree = RespuestaRecurso(
+                            id_emergencia=contenido.id_emergencia,
+                            solicitante_original=str(self.agent.jid),
+                            accion_solicitada=contenido.accion_solicitada,
+                            aceptada=decision["aceptada"],
+                            motivo=decision["motivo"],
+                        )
 
-                            logger.info("[POLICIA] Perimetro establecido correctamente")
+                        msg_agree = Message(to=contenido.solicitante)
+                        msg_agree.set_metadata("performative", "agree")
+                        self.agent.gestor_ontologia.fill_content(msg_agree, respuesta_agree)
+                        await self.send(msg_agree)
+                        logger.info(f"[POLICIA] Agree enviado a Bomberos ({contenido.id_emergencia})")
 
-                            # Inform-done: resultado final de la acción solicitada.
-                            respuesta_done = RespuestaRecurso(
-                                id_emergencia=contenido.id_emergencia,
-                                solicitante_original=str(self.agent.jid),
-                                accion_solicitada=contenido.accion_solicitada,
-                                aceptada=True,
-                                motivo=None
-                            )
+                        self.agent.estado = decision["estado"]
+                        self.agent.detalle_estado = decision["detalle"]
+                        self.agent.perimetro_establecido = True
 
-                            msg_done = Message(to=contenido.solicitante)
-                            msg_done.set_metadata("performative", "inform-done")
-                            self.agent.gestor_ontologia.fill_content(msg_done, respuesta_done)
-                            await self.send(msg_done)
+                        logger.info("[POLICIA] Perimetro establecido correctamente")
 
-                            logger.info(
-                                f"[POLICIA] Inform-done enviado a Bomberos ({contenido.id_emergencia})"
-                            )
-                    else:
-                        # Failure: la acción solicitada no está soportada por este agente.
+                        respuesta_done = RespuestaRecurso(
+                            id_emergencia=contenido.id_emergencia,
+                            solicitante_original=str(self.agent.jid),
+                            accion_solicitada=contenido.accion_solicitada,
+                            aceptada=True,
+                            motivo=None,
+                        )
+
+                        msg_done = Message(to=contenido.solicitante)
+                        msg_done.set_metadata("performative", "inform-done")
+                        self.agent.gestor_ontologia.fill_content(msg_done, respuesta_done)
+                        await self.send(msg_done)
+
+                        logger.info(
+                            f"[POLICIA] Inform-done enviado a Bomberos ({contenido.id_emergencia})"
+                        )
+
+                    elif decision["resultado"] == "failure":
                         respuesta_failure = RespuestaRecurso(
                             id_emergencia=contenido.id_emergencia,
                             solicitante_original=str(self.agent.jid),
                             accion_solicitada=contenido.accion_solicitada,
-                            aceptada=False,
-                            motivo=f"Acción no soportada: {contenido.accion_solicitada}"
+                            aceptada=decision["aceptada"],
+                            motivo=decision["motivo"],
                         )
 
                         msg_failure = Message(to=contenido.solicitante)
@@ -171,13 +177,18 @@ class AgentePolicia(Agent):
 
                     if contenido.accion_solicitada == "consulta_zona_segura":
 
-                        if contenido.aceptada and self.agent.perimetro_establecido and not self.agent.trabajo_finalizado:
+                        debe_finalizar, estado_final, detalle_final = decidir_estado_retirada_perimetro(
+                            contenido.aceptada,
+                            self.agent.perimetro_establecido,
+                            self.agent.trabajo_finalizado,
+                        )
+                        if debe_finalizar:
                             logger.info("[POLICIA] Zona segura confirmada por Bomberos. Retirando perímetro.")
 
                             self.agent.detalle_estado = "Retirando perimetro"
 
-                            self.agent.estado = "finalizado"
-                            self.agent.detalle_estado = "Perimetro retirado"
+                            self.agent.estado = estado_final
+                            self.agent.detalle_estado = detalle_final
 
                             self.agent.trabajo_finalizado = True
 

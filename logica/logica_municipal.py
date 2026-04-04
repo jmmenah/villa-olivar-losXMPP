@@ -29,3 +29,26 @@ def procesar_alerta(alerta: dict[str, Any]) -> dict[str, Any]:
         "detalle": detalle,
         "recursos_desplegados": 1,
     }
+
+
+def decidir_solicitud_corte_suministro(
+    accion_solicitada: str,
+    suministro_cortado: bool,
+) -> tuple[bool, str, str, bool]:
+    """Decide si procede cortar suministro y el estado operativo asociado."""
+    if accion_solicitada == "corte_suministro" and not suministro_cortado:
+        return True, "actuando", "Cortando suministros", True
+
+    return False, "en_escena", "Esperando solicitudes", suministro_cortado
+
+
+def decidir_restauracion_suministro(
+    zona_segura_confirmada: bool,
+    suministro_cortado: bool,
+    trabajo_finalizado: bool,
+) -> tuple[bool, str | None, str | None]:
+    """Decide si procede restaurar suministro y finalizar la actuacion."""
+    if zona_segura_confirmada and suministro_cortado and not trabajo_finalizado:
+        return True, "finalizado", "Suministro restaurado"
+
+    return False, None, None

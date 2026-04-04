@@ -10,6 +10,10 @@ from spade.agent import Agent
 from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
+from logica.logica_municipal import (
+    decidir_restauracion_suministro,
+    decidir_solicitud_corte_suministro,
+)
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
@@ -87,13 +91,15 @@ class AgenteMunicipal(Agent):
             msg = await self.receive(timeout=5)
             if msg is not None:
                 contenido = self.agent.gestor_ontologia.extract_content(msg)
-                if self.agent.hayAlerta and isinstance(contenido, SolicitudRecurso) and not self.agent.suministro_cortado:
-                    if contenido.accion_solicitada == "corte_suministro":
-                        self.agent.estado = "actuando"
-                        self.agent.detalle_estado = "Cortando suministros"
-
-
-                        self.agent.suministro_cortado = True
+                if self.agent.hayAlerta and isinstance(contenido, SolicitudRecurso):
+                    proceder, nuevo_estado, nuevo_detalle, suministro_cortado = decidir_solicitud_corte_suministro(
+                        contenido.accion_solicitada,
+                        self.agent.suministro_cortado,
+                    )
+                    if proceder:
+                        self.agent.estado = nuevo_estado
+                        self.agent.detalle_estado = nuevo_detalle
+                        self.agent.suministro_cortado = suministro_cortado
 
                         logger.info("[MUNICIPAL] Suministro cortado correctamente")
 
@@ -118,15 +124,19 @@ class AgenteMunicipal(Agent):
 
                     if contenido.accion_solicitada == "consulta_zona_segura":
 
-                        if contenido.aceptada and self.agent.suministro_cortado and not self.agent.trabajo_finalizado:
+                        debe_finalizar, estado_final, detalle_final = decidir_restauracion_suministro(
+                            contenido.aceptada,
+                            self.agent.suministro_cortado,
+                            self.agent.trabajo_finalizado,
+                        )
+                        if debe_finalizar:
                             logger.info("[MUNICIPAL] Zona segura confirmada por Bomberos. Restaurando suministro.")
 
                             self.agent.estado = "finalizando"
                             self.agent.detalle_estado = "Restaurando suministro"
 
-
-                            self.agent.estado = "finalizado"
-                            self.agent.detalle_estado = "Suministro restaurado"
+                            self.agent.estado = estado_final
+                            self.agent.detalle_estado = detalle_final
 
                             self.agent.trabajo_finalizado = True
 

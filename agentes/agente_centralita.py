@@ -13,6 +13,12 @@ from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
+from logica.logica_centralita import (
+    clasificar_emergencia,
+    debe_forzar_cierre_por_timeout,
+    determinar_destinatarios_disponibles,
+    todos_agentes_finalizados,
+)
 from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
 
@@ -76,9 +82,15 @@ class AgenteCentralita(Agent):
                 self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
                 return
 
+            self.agent.prioridad_operativa = clasificar_emergencia(
+                self.agent.alerta.tipo_emergencia,
+                self.agent.alerta.descripcion,
+                getattr(self.agent.alerta, "heridos_estimados", 0),
+            )
+
             logger.info(
                 f"[CENTRALITA][CLASIFICACION] Emergencia {self.agent.alerta.id_emergencia} "
-                f"clasificada como '{self.agent.alerta.prioridad}'."
+                f"clasificada operativamente como '{self.agent.prioridad_operativa}'."
             )
             self.set_next_state(AgenteCentralita.ESTADO_DESPACHO)
 
@@ -138,8 +150,12 @@ class AgenteCentralita(Agent):
 
             # Evita seguimientos indefinidos si algún informe no llega.
             if self.agent.inicio_seguimiento is not None:
-                transcurrido = asyncio.get_running_loop().time() - self.agent.inicio_seguimiento
-                if transcurrido >= self.agent.timeout_cierre_segundos:
+                ahora = asyncio.get_running_loop().time()
+                if debe_forzar_cierre_por_timeout(
+                    self.agent.inicio_seguimiento,
+                    ahora,
+                    self.agent.timeout_cierre_segundos,
+                ):
                     logger.warning(
                         "[CENTRALITA][SEGUIMIENTO] Timeout de seguimiento alcanzado. Forzando cierre."
                     )
@@ -191,6 +207,7 @@ class AgenteCentralita(Agent):
         self.destinatarios_emergencia = []
         self.estado_fsm = self.ESTADO_ESPERA
         self.inicio_seguimiento = None
+        self.prioridad_operativa = None
         self.timeout_cierre_segundos = 120.0
 
     def resetear_estado(self):
@@ -198,24 +215,19 @@ class AgenteCentralita(Agent):
         self.hayAlerta = False
         self.alerta = None
         self.estados_agentes = {}
+        self.prioridad_operativa = None
 
     def resolver_destinatarios(self):
         """Obtiene los destinatarios disponibles para el despacho inicial."""
-        resultado = []
+        servicios_disponibles = {}
         for servicio in self.SERVICIOS_OBJETIVO:
-            candidatos = self.descubridor.buscar_servicio(servicio)
-            if candidatos:
-                resultado.append((servicio, candidatos[0]))
-        return resultado
+            servicios_disponibles[servicio] = self.descubridor.buscar_servicio(servicio)
+
+        return determinar_destinatarios_disponibles(servicios_disponibles, self.SERVICIOS_OBJETIVO)
 
     def todos_finalizados(self) -> bool:
         """Comprueba si todos los especialistas despachados marcaron estado finalizado."""
-        if not self.destinatarios_emergencia:
-            return False
-        for jid_destino in self.destinatarios_emergencia:
-            if self.estados_agentes.get(jid_destino) != "finalizado":
-                return False
-        return True
+        return todos_agentes_finalizados(self.estados_agentes, self.destinatarios_emergencia)
 
     def obtener_destinatarios_cierre(self):
         """Devuelve la lista de destinatarios a los que se notifica el cierre."""

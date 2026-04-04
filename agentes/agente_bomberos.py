@@ -10,6 +10,13 @@ from spade.agent import Agent
 from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
+from logica.logica_bomberos import (
+    calcular_estado_operativo,
+    calcular_radio_perimetro,
+    determinar_urgencia,
+    evaluar_riesgo_alerta,
+    zona_segura_coordinada,
+)
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
@@ -97,34 +104,10 @@ class AgenteBomberos(Agent):
                 self.agent.estado = "en_escena"
                 self.agent.detalle_estado = "Evaluando situación y coordinando"
 
-                if self.agent.alerta.tipo_emergencia == "incendio":
-                    zona_segura = False
-                    if self.agent.alerta.prioridad == "critica":
-                        nivel_riesgo = "critico"
-                    else:
-                        nivel_riesgo = "alto"
-
-                elif self.agent.alerta.tipo_emergencia == "derrame_quimico":
-                    zona_segura = False
-                    nivel_riesgo = self.agent.alerta.prioridad
-
-                elif self.agent.alerta.tipo_emergencia == "accidente_trafico":
-                    zona_segura = True
-                    if self.agent.alerta.prioridad == "critica":
-                        nivel_riesgo = "critico"
-                    else:
-                        nivel_riesgo = "alto"
-
-                elif self.agent.alerta.tipo_emergencia == "inundacion":
-                    zona_segura = False
-                    if self.agent.alerta.prioridad == "critica":
-                        nivel_riesgo = "critico"
-                    else:
-                        nivel_riesgo = "alto"
-
-                else:
-                    zona_segura = False
-                    nivel_riesgo = self.agent.alerta.prioridad
+                zona_segura, nivel_riesgo = evaluar_riesgo_alerta(
+                    self.agent.alerta.tipo_emergencia,
+                    self.agent.alerta.prioridad,
+                )
 
                 #Notificar a la centralita acerca de la evaluación
                 evaluacion = EvaluacionRiesgo(id_emergencia=self.agent.alerta.id_emergencia,zona_segura=zona_segura,nivel_riesgo=nivel_riesgo)
@@ -159,21 +142,11 @@ class AgenteBomberos(Agent):
                 municipal_jid = self.agent.descubridor.buscar_servicio("municipal")
 
                 if not self.agent.solicitudes_enviadas:
-
-                    # Determinar urgencia
-                    if self.agent.evaluacion.nivel_riesgo == "critico":
-                        urgencia_determinada = "inmediata"
-                    elif self.agent.evaluacion.nivel_riesgo == "alto":
-                        urgencia_determinada = "urgente"
-                    else:
-                        urgencia_determinada = "normal"
+                    urgencia_determinada = determinar_urgencia(self.agent.evaluacion.nivel_riesgo)
 
                     # Solicitud a Policía: establecer perímetro
                     if policia_jid:
-                        if self.agent.evaluacion.nivel_riesgo == "alto" or self.agent.evaluacion.nivel_riesgo == "critico":
-                            radio_perimetro = 500
-                        else:
-                            radio_perimetro = 200
+                        radio_perimetro = calcular_radio_perimetro(self.agent.evaluacion.nivel_riesgo)
 
                         solicitud_policia = SolicitudRecurso(
                             id_emergencia=alerta.id_emergencia,
@@ -271,8 +244,14 @@ class AgenteBomberos(Agent):
                         #Solicitud de estado de zona por parte de sanitarios
                         if contenido.accion_solicitada == "consulta_zona_segura" and not self.agent.zona_segura_informada:
 
-                            if self.agent.perimetro_confirmado and self.agent.suministro_cortado and policia_jid and municipal_jid:
-                                acept=True
+                            acept = zona_segura_coordinada(
+                                self.agent.perimetro_confirmado,
+                                self.agent.suministro_cortado,
+                                bool(policia_jid),
+                                bool(municipal_jid),
+                            )
+
+                            if acept:
                                 estado_zona = "Segura"
 
                                 informacionZona = RespuestaRecurso(
@@ -296,7 +275,6 @@ class AgenteBomberos(Agent):
                                     f"[BOMBEROS] Información enviada a Policia y Municipal sobre seguridad de la zona para alerta ({alerta.id_emergencia}). Zona: {estado_zona}")
 
                             else:
-                                acept=False
                                 estado_zona = "No segura"
 
                             respuesta = RespuestaRecurso(
@@ -318,16 +296,15 @@ class AgenteBomberos(Agent):
                         logger.info(f"[BOMBEROS] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
                         self.agent.resetear_estado()
 
-                if self.agent.perimetro_confirmado and self.agent.suministro_cortado:
-                    self.agent.estado = "actuando"
-                    self.agent.detalle_estado = "Interviniendo en la emergencia"
-
-                    self.agent.estado = "finalizado"
-                    self.agent.detalle_estado = "Intervención finalizada"
-
-                elif self.agent.solicitudes_enviadas:
-                     self.agent.estado = "requiere_apoyo"
-                     self.agent.detalle_estado = "Esperando recursos externos"
+                nuevo_estado, nuevo_detalle = calcular_estado_operativo(
+                    self.agent.perimetro_confirmado,
+                    self.agent.suministro_cortado,
+                    self.agent.solicitudes_enviadas,
+                )
+                if nuevo_estado is not None:
+                    self.agent.estado = nuevo_estado
+                if nuevo_detalle is not None:
+                    self.agent.detalle_estado = nuevo_detalle
 
     class InformarEstado(PeriodicBehaviour):
         """Behaviour periódico que informa a la centralita del estado del agente en ese momento cada cierto tiempo."""

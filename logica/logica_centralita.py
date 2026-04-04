@@ -40,6 +40,38 @@ def determinar_destinatarios(tipo_emergencia: str) -> list[str]:
     return ["bomberos"]
 
 
+def determinar_destinatarios_disponibles(
+    servicios_disponibles: dict[str, list[str]],
+    servicios_objetivo: tuple[str, ...],
+) -> list[tuple[str, str]]:
+    """Selecciona un JID destino por cada servicio objetivo disponible."""
+    resultado: list[tuple[str, str]] = []
+    for servicio in servicios_objetivo:
+        candidatos = servicios_disponibles.get(servicio) or []
+        if candidatos:
+            resultado.append((servicio, candidatos[0]))
+    return resultado
+
+
+def todos_agentes_finalizados(estados_agentes: dict[str, str], destinatarios: list[str]) -> bool:
+    """Comprueba si todos los destinatarios despachados han finalizado."""
+    if not destinatarios:
+        return False
+
+    for jid_destino in destinatarios:
+        if estados_agentes.get(jid_destino) != "finalizado":
+            return False
+    return True
+
+
+def debe_forzar_cierre_por_timeout(inicio_seguimiento: float | None, ahora: float, timeout_segundos: float) -> bool:
+    """Indica si el seguimiento ha excedido el timeout de cierre."""
+    if inicio_seguimiento is None:
+        return False
+
+    return (ahora - inicio_seguimiento) >= timeout_segundos
+
+
 def generar_id_emergencia(secuencial: int, fecha: datetime | None = None) -> str:
     """Genera un identificador con formato INC-AAAA-NNN."""
     fecha_base = fecha or datetime.utcnow()
