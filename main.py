@@ -4,41 +4,48 @@ Lanzador principal del Sistema de Emergencias — Villa Olivar (Nivel 1).
 Lee la configuración desde config.yaml, importa dinámicamente las clases
 de los agentes y los arranca en el servidor XMPP configurado.
 
-Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es),
+Mario Guijarro Navío (mgn00034@red.ujaen.es)
+
 Grupo: LosXMPP
 """
 import asyncio
 import importlib
 import logging
 import sys
+import socket
 from pathlib import Path
 from typing import Any
 
-import spade
 import yaml
 from spade.agent import Agent
-from spade.message import Message
 
 from agentes.agente_emisorEmergencia import EmisorEmergencia
 from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
-# ─── Configuración del registro de trazas ────────────────────────────────────
+_original_getaddrinfo = socket.getaddrinfo
+
+def parche_dns_windows(host, port, family=0, type=0, proto=0, flags=0):
+    if host == 'localhost':
+        host = '127.0.0.1'
+    return _original_getaddrinfo(host, port, family, type, proto, flags)
+
+socket.getaddrinfo = parche_dns_windows
+# ─────────────────────────────────────────────────────────────────────────────
+
 logging.basicConfig(
     level=logging.INFO,
     format="[%(levelname)s] %(message)s"
 )
 logger = logging.getLogger(__name__)
 
+logging.getLogger("spade").setLevel(logging.WARNING)
+logging.getLogger("aiohttp").setLevel(logging.WARNING)
+logging.getLogger("slixmpp").setLevel(logging.WARNING)
+
 
 def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
-    """Carga la configuración completa desde el fichero YAML.
-
-    Args:
-        ruta: Ruta al fichero de configuración.
-
-    Returns:
-        Diccionario con toda la configuración del sistema.
-    """
+    """Carga la configuración completa desde el fichero YAML."""
     ruta_config = Path(ruta)
     resultado = {}
 
@@ -56,15 +63,7 @@ def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
 
 
 def construir_jid(usuario: str, config_xmpp: dict[str, Any]) -> str:
-    """Construye el JID completo a partir del nombre de usuario y el perfil XMPP.
-
-    Args:
-        usuario: Nombre de usuario del agente.
-        config_xmpp: Diccionario con la configuración del perfil XMPP activo.
-
-    Returns:
-        JID completo en formato 'usuario@servidor'.
-    """
+    """Construye el JID completo a partir del nombre de usuario y el perfil XMPP."""
     resultado = f"{usuario}@{config_xmpp['servidor']}"
     return resultado
 
@@ -75,8 +74,15 @@ async def main() -> None:
     config = cargar_configuracion()
     perfil_activo = config["perfil_xmpp_activo"]
     config_xmpp = config["perfiles_xmpp"][perfil_activo]
+
+    if "puerto" not in config_xmpp:
+        logger.error("El perfil XMPP '%s' no define 'puerto' en config.yaml", perfil_activo)
+        sys.exit(1)
+
+    puerto_xmpp = config_xmpp["puerto"]
+
     logger.info("Perfil XMPP activo: %s (%s:%d)",
-                perfil_activo, config_xmpp["servidor"], config_xmpp["puerto"])
+                perfil_activo, config_xmpp["servidor"], puerto_xmpp)
 
     # ── Crear agentes dinámicamente ──
     agentes_vivos: list[Agent] = []
@@ -85,7 +91,6 @@ async def main() -> None:
     config_web = config.get("monitorizacion_web", {})
 
     nombres_agentes = list(agentes_config.keys())
-
 
     for nombre in nombres_agentes:
         datos = agentes_config[nombre]
@@ -103,10 +108,12 @@ async def main() -> None:
 
         # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
+
         kwargs_agente = {
             "verify_security": config_xmpp.get("verificar_seguridad", False),
             "auto_register": config_xmpp.get("registro_automatico", True),
         }
+
         if nombre == "centralita":
             kwargs_agente.update(
                 {
@@ -121,6 +128,8 @@ async def main() -> None:
             datos["contrasena"],
             **kwargs_agente,
         )
+
+        agente.xmpp_port = puerto_xmpp
 
         await agente.start()
         agentes_vivos.append(agente)
@@ -139,11 +148,8 @@ async def main() -> None:
     print("--------------------------------------------------------------------------------------------------")
 
     # ── Mantener agentes en ejecución ──
-    # TODO: Aquí el grupo debe añadir la lógica para inyectar
-    # la emergencia inicial (o leerla de un fichero de escenario).
     emisor = None
     try:
-
         await asyncio.sleep(5)
 
         # Buscamos a la centralita
@@ -154,7 +160,6 @@ async def main() -> None:
                 break
 
         if centralita:
-
             logger.info("[SISTEMA] ¡EMERGENCIA: INCENDIO EN SECTOR 7!")
 
             # Creamos la alerta
@@ -175,7 +180,9 @@ async def main() -> None:
                 alerta
             )
 
-            await emisor.start(auto_register=True)
+            emisor.xmpp_port = puerto_xmpp
+
+            await emisor.start(auto_register=config_xmpp.get("registro_automatico", True))
 
         ejecucion_activa = True
 
@@ -206,4 +213,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform == 'win32':
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     asyncio.run(main())

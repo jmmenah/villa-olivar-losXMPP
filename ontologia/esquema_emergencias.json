@@ -4,6 +4,7 @@
   "description": "Esquema JSON que define los tipos de mensaje entre agentes.",
   "definitions": {
     "AlertaEmergencia": {
+      "description": "Mensaje inicial emitido cuando se registra una emergencia y se activa el protocolo de coordinación.",
       "properties": {
         "tipo_mensaje": {
           "const": "alerta_emergencia",
@@ -118,6 +119,7 @@
       "type": "object"
     },
     "CierreEmergencia": {
+      "description": "Notificación de cierre de una emergencia tras completar o abortar la intervención coordinada.",
       "properties": {
         "tipo_mensaje": {
           "const": "cierre_emergencia",
@@ -146,6 +148,7 @@
       "type": "object"
     },
     "EvaluacionRiesgo": {
+      "description": "Valoración del riesgo operativo y del estado de seguridad de la zona durante la intervención.",
       "properties": {
         "tipo_mensaje": {
           "const": "evaluacion_riesgo",
@@ -179,6 +182,7 @@
       "type": "object"
     },
     "InformeActuacion": {
+      "description": "Informe de avance o estado emitido por un especialista durante la emergencia.",
       "properties": {
         "tipo_mensaje": {
           "const": "informe_actuacion",
@@ -254,6 +258,7 @@
       "type": "object"
     },
     "RespuestaRecurso": {
+      "description": "Respuesta a una solicitud de recurso indicando aceptación, rechazo o resultado de ejecución.",
       "properties": {
         "tipo_mensaje": {
           "const": "respuesta_recurso",
@@ -316,6 +321,7 @@
       "type": "object"
     },
     "SolicitudRecurso": {
+      "description": "Petición de actuación entre agentes para coordinar recursos o acciones específicas.",
       "properties": {
         "tipo_mensaje": {
           "const": "solicitud_recurso",

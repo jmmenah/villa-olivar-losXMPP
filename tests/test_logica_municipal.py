@@ -1,7 +1,7 @@
 """
-Pruebas T3 para la logica de Servicios Municipales.
+Pruebas T3, T9, y T13 para la logica de Servicios Municipales.
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
 """
 
@@ -64,3 +64,68 @@ def test_procesar_alerta_con_datos_incompletos() -> None:
 
     assert isinstance(informe, dict)
     assert informe.get("estado") == "requiere_apoyo"
+
+# ___ HITO 4 ___
+
+def test_modulo_logica_sin_imports_spade():
+    """Verifica que el módulo no contiene importaciones de SPADE"""
+    modulo = importlib.import_module("logica.logica_municipal")
+    codigo = inspect.getsource(modulo)
+
+    assert "import spade" not in codigo, "El módulo contiene 'import spade' "
+    assert "from spade" not in codigo, "El módulo contiene 'from spade'"
+
+# ___ HITO 6 ___
+
+def test_cobertura_caminos_correctos():
+    """Verifica comportamientos con datos normales"""
+    modulo = importlib.import_module("logica.logica_municipal")
+    procede, estado, _, cortado = modulo.decidir_solicitud_corte_suministro("corte_suministro", True)
+    assert procede is False
+    assert cortado is True
+
+    # Restaurar una vez ha finalizado el trabajo
+    procede_fin, _, _ = modulo.decidir_restauracion_suministro(True,True,True)
+    assert procede_fin is False
+
+def test_cobertura_casos_limite():
+    """Verifica el comportamiento con casos límite"""
+
+    modulo = importlib.import_module("logica.logica_municipal")
+
+    # Cadena vacías
+    procede, _, _, _ = modulo.decidir_solicitud_corte_suministro("",False)
+    assert procede is False
+
+    # Restauracion cuando no se había realizado ningún corte
+    procede_restauracion, _, _ = modulo.decidir_restauracion_suministro(zona_segura_confirmada=True,
+                                                                        suministro_cortado=False,
+                                                                        trabajo_finalizado=False)
+    assert procede_restauracion is False
+
+
+def test_typing_hints_presentes():
+        """Las funciones públicas incluyen indicaciónes en los parámetros y el retorno"""
+        modulo = importlib.import_module("logica.logica_municipal")
+        funciones = [
+            modulo.procesar_alerta,
+            modulo.decidir_solicitud_corte_suministro,
+            modulo.decidir_restauracion_suministro
+        ]
+
+        for func in funciones:
+            assert func.__annotations__, f"Faltan anotaciones en los parámetros de la función {func.__name__}"
+            assert 'return' in func.__annotations__, f"Falta anotación del retorno de la función {func.__name__}"
+
+
+def test_docstrings_presentes():
+    """Las funciones públicas incluyen indicaciónes en los parámetros y el retorno"""
+    modulo = importlib.import_module("logica.logica_municipal")
+    funciones = [
+        modulo.procesar_alerta,
+        modulo.decidir_solicitud_corte_suministro,
+        modulo.decidir_restauracion_suministro
+    ]
+
+    for func in funciones:
+        assert func.__doc__, f"Falta docstring en {func.__name__}"
