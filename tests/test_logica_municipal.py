@@ -1,7 +1,7 @@
 """
 Pruebas T3, T9, y T13 para la logica de Servicios Municipales.
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es) Víctor Jiménez Martos (vjm00012@red.ujaen.es)
+Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
 """
 
@@ -67,8 +67,7 @@ def test_procesar_alerta_con_datos_incompletos() -> None:
 
 # ___ HITO 4 ___
 
-
-def test_modulo_logica_sin_imports():
+def test_modulo_logica_sin_imports_spade():
     """Verifica que el módulo no contiene importaciones de SPADE"""
     modulo = importlib.import_module("logica.logica_municipal")
     codigo = inspect.getsource(modulo)
@@ -77,7 +76,6 @@ def test_modulo_logica_sin_imports():
     assert "from spade" not in codigo, "El módulo contiene 'from spade'"
 
 # ___ HITO 6 ___
-
 
 def test_cobertura_caminos_correctos():
     """Verifica comportamientos con datos normales"""
@@ -120,7 +118,7 @@ def test_typing_hints_presentes():
             assert 'return' in func.__annotations__, f"Falta anotación del retorno de la función {func.__name__}"
 
 
-def test_docstring_presentes():
+def test_docstrings_presentes():
     """Las funciones públicas incluyen indicaciónes en los parámetros y el retorno"""
     modulo = importlib.import_module("logica.logica_municipal")
     funciones = [

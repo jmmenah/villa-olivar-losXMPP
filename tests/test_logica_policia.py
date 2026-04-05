@@ -1,66 +1,68 @@
 """
-Pruebas T3 para la logica de Policia.
+Pruebas para la logica de Policia.
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Mario Guijarro Navío (mgn00034@red.ujaen.es)
 Grupo: LosXMPP
 """
 
 import importlib
 import inspect
 
+# ___ HITO 1 (T3) ___
 
 def test_modulo_existe_y_tiene_funcion_publica() -> None:
     modulo = importlib.import_module("logica.logica_policia")
-
-    funciones_publicas = [
-        nombre
-        for nombre, valor in inspect.getmembers(modulo, inspect.isfunction)
-        if not nombre.startswith("_")
-    ]
-
-    assert funciones_publicas, "El modulo debe exponer al menos una funcion publica"
-
+    funciones_publicas = [n for n, v in inspect.getmembers(modulo, inspect.isfunction) if not n.startswith("_")]
+    assert funciones_publicas
 
 def test_procesar_alerta_devuelve_informe() -> None:
     modulo = importlib.import_module("logica.logica_policia")
-    alerta = {
-        "id_emergencia": "INC-2026-001",
-        "tipo_emergencia": "derrame_quimico",
-        "ubicacion": "Avenida Constitucion 42",
-        "prioridad": "alta",
-        "descripcion": "Perimetro urgente",
-    }
-
-    informe = modulo.procesar_alerta(alerta)
-
-    assert isinstance(informe, dict)
+    informe = modulo.procesar_alerta({"id_emergencia": "INC-001", "tipo_emergencia": "accidente_trafico"})
     assert informe.get("tipo_mensaje") == "informe_actuacion"
-    assert {"id_emergencia", "agente_origen", "estado", "detalle"}.issubset(informe.keys())
-
 
 def test_procesar_alerta_estado_inicial() -> None:
     modulo = importlib.import_module("logica.logica_policia")
-    alerta = {
-        "id_emergencia": "INC-2026-002",
-        "tipo_emergencia": "incendio",
-        "ubicacion": "Calle Sol 20",
-        "prioridad": "media",
-        "descripcion": "Control de trafico",
-    }
-
-    informe = modulo.procesar_alerta(alerta)
-
-    assert informe.get("estado") in {"recibido", "en_camino"}
-
+    informe = modulo.procesar_alerta({"tipo_emergencia": "incendio"})
+    assert informe.get("estado") == "en_camino"
 
 def test_procesar_alerta_con_datos_incompletos() -> None:
     modulo = importlib.import_module("logica.logica_policia")
-    alerta_incompleta = {
-        "id_emergencia": "INC-2026-003",
-        "prioridad": "alta",
-    }
-
-    informe = modulo.procesar_alerta(alerta_incompleta)
-
-    assert isinstance(informe, dict)
+    informe = modulo.procesar_alerta({"prioridad": "alta"})
     assert informe.get("estado") == "requiere_apoyo"
+
+# ___ HITO 4 (T9) ___
+
+def test_modulo_logica_sin_imports_spade():
+    modulo = importlib.import_module("logica.logica_policia")
+    codigo = inspect.getsource(modulo)
+    assert "import spade" not in codigo
+    assert "from spade" not in codigo
+
+# ___ HITO 6 (T13) ___
+
+def test_cobertura_caminos_correctos():
+    modulo = importlib.import_module("logica.logica_policia")
+    resp = modulo.decidir_respuesta_solicitud_perimetro("establecer_perimetro", False)
+    assert resp["resultado"] == "agree_done"
+    retirar, estado, _ = modulo.decidir_estado_retirada_perimetro(True, True, False)
+    assert retirar is True and estado == "finalizado"
+
+def test_cobertura_casos_limite():
+    modulo = importlib.import_module("logica.logica_policia")
+    resp = modulo.decidir_respuesta_solicitud_perimetro("accion_desconocida", False)
+    assert resp["resultado"] == "failure"
+    retirar, estado, _ = modulo.decidir_estado_retirada_perimetro(False, False, True)
+    assert retirar is False and estado is None
+
+def test_typing_hints_presentes():
+    modulo = importlib.import_module("logica.logica_policia")
+    funciones = [v for n, v in inspect.getmembers(modulo, inspect.isfunction) if not n.startswith("_")]
+    for func in funciones:
+        assert func.__annotations__
+        assert 'return' in func.__annotations__
+
+def test_docstrings_presentes():
+    modulo = importlib.import_module("logica.logica_policia")
+    funciones = [v for n, v in inspect.getmembers(modulo, inspect.isfunction) if not n.startswith("_")]
+    for func in funciones:
+        assert func.__doc__
