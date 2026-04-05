@@ -82,6 +82,7 @@ async def main() -> None:
     agentes_vivos: list[Agent] = []
     directorio_servicios: dict[str, str] = {}
     agentes_config = config["agentes"]
+    config_web = config.get("monitorizacion_web", {})
 
     nombres_agentes = list(agentes_config.keys())
 
@@ -102,11 +103,23 @@ async def main() -> None:
 
         # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
+        kwargs_agente = {
+            "verify_security": config_xmpp.get("verificar_seguridad", False),
+            "auto_register": config_xmpp.get("registro_automatico", True),
+        }
+        if nombre == "centralita":
+            kwargs_agente.update(
+                {
+                    "web_habilitada": config_web.get("habilitada", True),
+                    "web_host": config_web.get("hostname", "127.0.0.1"),
+                    "web_port": config_web.get("puerto", 10000),
+                }
+            )
+
         agente = clase_agente(
             jid,
             datos["contrasena"],
-            verify_security=config_xmpp.get("verificar_seguridad", False),
-            auto_register=config_xmpp.get("registro_automatico", True)
+            **kwargs_agente,
         )
 
         await agente.start()

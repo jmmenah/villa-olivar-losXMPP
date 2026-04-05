@@ -29,6 +29,14 @@ perfiles_xmpp:
 perfil_xmpp_activo: "local"
 
 
+# ─── Monitorización web SPADE ───────────────────────────────────────────────
+# Configuración de la interfaz web de monitorización de agentes.
+monitorizacion_web:
+  habilitada: true
+  hostname: "127.0.0.1"
+  puerto: 10000
+
+
 # ─── Agentes del sistema ─────────────────────────────────────────────────────
 #
 # ¡¡ IMPORTANTE — LEER ANTES DE DESCOMENTAR !!

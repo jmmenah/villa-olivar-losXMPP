@@ -7,7 +7,9 @@ Grupo: LosXMPP
 
 import asyncio
 import logging
+from typing import Any
 
+from aiohttp import web
 from spade.agent import Agent
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
@@ -32,6 +34,52 @@ class AgenteCentralita(Agent):
     ESTADO_SEGUIMIENTO = "SEGUIMIENTO"
     ESTADO_CIERRE = "CIERRE"
     SERVICIOS_OBJETIVO = ("bomberos", "policia", "sanitario", "municipal")
+
+    @staticmethod
+    async def redirigir_raiz_web(request):
+        """Redirige la raíz del host web al panel de SPADE."""
+        raise web.HTTPFound("/spade/trazas/")
+
+    async def ver_trazas_completas_web(self, request):
+        """Renderiza la vista live de trazas completas del agente."""
+        return {"refresh_ms": 2000}
+
+    async def obtener_trazas_completas_json(self, request) -> dict[str, Any]:
+        """Devuelve trazas completas (enviadas y recibidas) en formato JSON."""
+        mensajes: list[dict[str, Any]] = []
+        for fecha, msg, _ in self.traces.all(limit=200):
+            mensajes.append(
+                {
+                    "fecha": self.web.timeago(fecha),
+                    "sender": str(msg.sender) if msg.sender else "",
+                    "to": str(msg.to) if msg.to else "",
+                    "body": msg.body or "",
+                    "sent": bool(getattr(msg, "sent", False)),
+                    "metadata": dict(msg.metadata) if msg.metadata else {},
+                }
+            )
+
+        agentes_conectados: list[dict[str, str]] = []
+        if self.descubridor is not None:
+            for servicio, jid in sorted(self.descubridor.directorio_local.items()):
+                agentes_conectados.append({"servicio": str(servicio), "jid": str(jid)})
+
+        emergencia_actual = {
+            "activa": bool(self.hayAlerta and self.alerta is not None),
+            "id": self.alerta.id_emergencia if self.alerta else None,
+            "tipo": self.alerta.tipo_emergencia if self.alerta else None,
+            "prioridad": self.alerta.prioridad if self.alerta else None,
+            "estado_fsm": self.estado_fsm,
+            "prioridad_operativa": self.prioridad_operativa,
+            "destinatarios": len(self.destinatarios_emergencia),
+            "informes_recibidos": len(self.estados_agentes),
+        }
+
+        return {
+            "messages": mensajes,
+            "agentes_conectados": agentes_conectados,
+            "emergencia_actual": emergencia_actual,
+        }
 
     class GestionEmergenciaFSM(FSMBehaviour):
         def setup(self) -> None:
@@ -188,7 +236,16 @@ class AgenteCentralita(Agent):
             self.agent.resetear_estado()
             self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
 
-    def __init__(self, jid, password, verify_security, auto_register=True):
+    def __init__(
+        self,
+        jid,
+        password,
+        verify_security,
+        auto_register=True,
+        web_habilitada=True,
+        web_host="127.0.0.1",
+        web_port=10000,
+    ):
 
         """
         Inicializa el agente centralita.
@@ -201,6 +258,9 @@ class AgenteCentralita(Agent):
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
+        self.web_habilitada = web_habilitada
+        self.web_host = web_host
+        self.web_port = web_port
         self.hayAlerta = False
         self.alerta = None
         self.estados_agentes = {}
@@ -241,6 +301,34 @@ class AgenteCentralita(Agent):
 
     async def setup(self):
         logger.info(f"[{self.name}] Inicializando agente...")
+
+        if self.web_habilitada:
+            try:
+                self.web.add_get("/", self.redirigir_raiz_web, template=None, raw=True)
+                self.web.add_get(
+                    "/spade/trazas/",
+                    self.ver_trazas_completas_web,
+                    template="interfaz/trazas-live.html",
+                )
+                self.web.add_get(
+                    "/spade/trazas/datos/",
+                    self.obtener_trazas_completas_json,
+                    template=None,
+                )
+                self.web.add_menu_entry(
+                    "Monitor emergencias",
+                    "/spade/trazas/",
+                    icon="fa fa-envelope",
+                )
+                self.web.start(hostname=self.web_host, port=self.web_port)
+                logger.info(
+                    f"[{self.name}] Interfaz web SPADE activa en http://{self.web_host}:{self.web_port}/spade"
+                )
+            except OSError as error:
+                logger.error(
+                    f"[{self.name}] No se pudo iniciar la interfaz web SPADE en "
+                    f"{self.web_host}:{self.web_port}: {error}"
+                )
 
         # 1. Construir dinámicamente el JID de la sala MUC.
         # Extraemos el servidor (ej: localhost o sinbad2.ujaen.es) de nuestro propio JID.
