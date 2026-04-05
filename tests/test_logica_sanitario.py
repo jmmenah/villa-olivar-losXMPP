@@ -92,3 +92,53 @@ def test_logica_evaluacion_zona_segura():
     # Si la zona no es segura no se actua
     noActuar, _ , _ = modulo.decidir_actuacion_sanitaria(zona_segura=False, atencion_realizada=False)
     assert noActuar is False
+
+# ___ HITO 6 ___
+def test_cobertura_caminos_correctos():
+    """"Verifica el comportamiento con datos normales"""
+    modulo = importlib.import_module("logica.logica_sanitario")
+    assert modulo.mapear_urgencia_desde_prioridad("critica") == "inmediata"
+    assert modulo.mapear_urgencia_desde_prioridad("alta") == "urgente"
+    assert modulo.mapear_urgencia_desde_prioridad("media") == "normal"
+
+    # atencion cuando ya se ha realizado la atención
+    actuar, estado, detalle = modulo.decidir_actuacion_sanitaria(zona_segura=True, atencion_realizada=True)
+    assert actuar is False
+
+def test_cobertura_casos_limite():
+    """Verifica el comportamiento con casos límites"""
+    modulo = importlib.import_module("logica.logica_sanitario")
+    assert modulo.mapear_urgencia_desde_prioridad(None) == "normal"
+    assert modulo.mapear_urgencia_desde_prioridad("") == "normal"
+    assert modulo.mapear_urgencia_desde_prioridad("gravisima") == "normal"
+
+    # Alertas incompletas
+    resultado = modulo.procesar_alerta({})
+    assert resultado["id_emergencia"] == "INC-DESCONOCIDA"
+    assert resultado["estado"] == "requiere_apoyo"
+
+def test_typing_hints_presentes():
+    """Las funciones públicas incluyen indicaciónes en los parámetros y el retorno"""
+    modulo = importlib.import_module("logica.logica_sanitario")
+    funciones = [
+        modulo.procesar_alerta,
+        modulo.mapear_urgencia_desde_prioridad,
+        modulo.es_zona_segura_confirmada,
+        modulo.decidir_actuacion_sanitaria
+    ]
+
+    for func in funciones:
+        assert func.__annotations__,f"Faltan anotaciones en los parámetros de la función {func.__name__}"
+        assert 'return' in func.__annotations__, f"Falta anotación del retorno de la función {func.__name__}"
+
+def test_docstring_presentes():
+    modulo = importlib.import_module("logica.logica_sanitario")
+    funciones = [
+        modulo.procesar_alerta,
+        modulo.mapear_urgencia_desde_prioridad,
+        modulo.es_zona_segura_confirmada,
+        modulo.decidir_actuacion_sanitaria
+    ]
+
+    for func in funciones:
+        assert func.__doc__, f"Falta docstring en {func.__name__}"
