@@ -1,3 +1,9 @@
+"""
+Agente EmisorEmergencia — Villa Olivar (Nivel 1).
+
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es)
+Grupo: LosXMPP
+"""
 import spade
 from spade.behaviour import OneShotBehaviour
 from spade.message import Message
