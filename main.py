@@ -12,6 +12,7 @@ import asyncio
 import importlib
 import logging
 import sys
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -23,23 +24,32 @@ from spade.message import Message
 from agentes.agente_emisorEmergencia import EmisorEmergencia
 from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
+_original_getaddrinfo = socket.getaddrinfo
+
+def parche_dns_windows(host, port, family=0, type=0, proto=0, flags=0):
+    if host == 'localhost':
+        host = '127.0.0.1'
+    return _original_getaddrinfo(host, port, family, type, proto, flags)
+
+socket.getaddrinfo = parche_dns_windows
+# ─────────────────────────────────────────────────────────────────────────────
+
 # ─── Configuración del registro de trazas ────────────────────────────────────
+# 1. Nivel global a INFO para que se vean tus logger.info()
 logging.basicConfig(
     level=logging.INFO,
     format="[%(levelname)s] %(message)s"
 )
 logger = logging.getLogger(__name__)
 
+#Silenciamos la interfaz web
+logging.getLogger("spade").setLevel(logging.WARNING)
+logging.getLogger("aiohttp").setLevel(logging.WARNING)
+logging.getLogger("slixmpp").setLevel(logging.WARNING)
+
 
 def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
-    """Carga la configuración completa desde el fichero YAML.
-
-    Args:
-        ruta: Ruta al fichero de configuración.
-
-    Returns:
-        Diccionario con toda la configuración del sistema.
-    """
+    """Carga la configuración completa desde el fichero YAML."""
     ruta_config = Path(ruta)
     resultado = {}
 
@@ -57,15 +67,7 @@ def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
 
 
 def construir_jid(usuario: str, config_xmpp: dict[str, Any]) -> str:
-    """Construye el JID completo a partir del nombre de usuario y el perfil XMPP.
-
-    Args:
-        usuario: Nombre de usuario del agente.
-        config_xmpp: Diccionario con la configuración del perfil XMPP activo.
-
-    Returns:
-        JID completo en formato 'usuario@servidor'.
-    """
+    """Construye el JID completo a partir del nombre de usuario y el perfil XMPP."""
     resultado = f"{usuario}@{config_xmpp['servidor']}"
     return resultado
 
@@ -76,6 +78,7 @@ async def main() -> None:
     config = cargar_configuracion()
     perfil_activo = config["perfil_xmpp_activo"]
     config_xmpp = config["perfiles_xmpp"][perfil_activo]
+
     logger.info("Perfil XMPP activo: %s (%s:%d)",
                 perfil_activo, config_xmpp["servidor"], config_xmpp["puerto"])
 
@@ -140,8 +143,6 @@ async def main() -> None:
     print("--------------------------------------------------------------------------------------------------")
 
     # ── Mantener agentes en ejecución ──
-    # TODO: Aquí el grupo debe añadir la lógica para inyectar
-    # la emergencia inicial (o leerla de un fichero de escenario).
     emisor = None
     try:
 
