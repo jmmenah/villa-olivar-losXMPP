@@ -16,16 +16,18 @@ Dependiendo del tipo de objeto de nuestra ontología recibido, se trata de una f
 Cuando se inicializa un agente automáticamente manda un mensaje de anuncio de su servicio y una petición.
 """
 
+import asyncio
 import logging
 from typing import List
 from spade.agent import Agent
 from spade.message import Message
 from spade.behaviour import CyclicBehaviour
-from spade.template import Template
 
 from ontologia.ontologia_emergencia import (
-    OntologyManager, AnuncioServicio, PeticionServicios, BajaServicio
+ AnuncioServicio, PeticionServicios, BajaServicio
 )
+from ontologia.ontology_manager import OntologyManager
+
 logger = logging.getLogger(__name__)
 
 
@@ -82,14 +84,13 @@ class DescubridorMUC:
         nickname = str(self.agente.jid).split('@')[0]
 
         try:
-            self.sala = await self.agente.muc.join_room(self.sala_jid, nickname)
 
-            # 1. Creamos un filtro usando el metadato estándar "conversation-id".
-            plantilla = Template()
-            plantilla.set_metadata("conversation-id", "descubrimiento_muc")
+            self.agente.client.register_plugin('xep_0045')
+
+            self.sala = self.agente.client.plugin['xep_0045'].join_muc(self.sala_jid, nickname)
 
             comportamiento = EscuchaBehaviourMUC()
-            self.agente.add_behaviour(comportamiento, plantilla)
+            self.agente.add_behaviour(comportamiento)
             # Añadimos al log que un agente se ha unido a la sala MUC.
             logger.info(f"[{self.agente.name}] Se ha unido a la MUC '{self.sala_jid}' escuchando anuncios.")
 
@@ -150,7 +151,11 @@ class DescubridorMUC:
         # Validamos semántica e inyectamos el JSON al body usando el gestor de ontología
         self.agente.gestor_ontologia.fill_content(msg, contenido)
 
-        await self.agente.send(msg)
+        self.agente.client.send_message(
+            mto=self.sala_jid,
+            mbody=msg.body,
+            mtype="groupchat"
+        )
 
     def buscar_servicio(self, tipo_servicio: str) -> List[str]:
         """Busca un agente que ofrezca el servicio solicitado en la memoria local."""
