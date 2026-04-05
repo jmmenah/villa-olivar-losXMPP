@@ -4,19 +4,24 @@ Lanzador principal del Sistema de Emergencias — Villa Olivar (Nivel 1).
 Lee la configuración desde config.yaml, importa dinámicamente las clases
 de los agentes y los arranca en el servidor XMPP configurado.
 
-Autor(es): [Nombre del grupo]
-Grupo: <denominación del grupo>
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+
+Grupo: LosXMPP
 """
 import asyncio
 import importlib
 import logging
-import random
 import sys
 from pathlib import Path
 from typing import Any
 
+import spade
 import yaml
 from spade.agent import Agent
+from spade.message import Message
+
+from agentes.agente_emisorEmergencia import EmisorEmergencia
+from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
 # ─── Configuración del registro de trazas ────────────────────────────────────
 logging.basicConfig(
@@ -37,6 +42,7 @@ def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
     """
     ruta_config = Path(ruta)
     resultado = {}
+
     try:
         with open(ruta_config, "r", encoding="utf-8") as fichero:
             resultado = yaml.safe_load(fichero)
@@ -75,11 +81,12 @@ async def main() -> None:
 
     # ── Crear agentes dinámicamente ──
     agentes_vivos: list[Agent] = []
+    directorio_servicios: dict[str, str] = {}
     agentes_config = config["agentes"]
+    config_web = config.get("monitorizacion_web", {})
 
-    # Orden aleatorio deliberado: fuerza tolerancia a la ausencia temporal
     nombres_agentes = list(agentes_config.keys())
-    random.shuffle(nombres_agentes)
+
 
     for nombre in nombres_agentes:
         datos = agentes_config[nombre]
@@ -97,35 +104,100 @@ async def main() -> None:
 
         # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
+        kwargs_agente = {
+            "verify_security": config_xmpp.get("verificar_seguridad", False),
+            "auto_register": config_xmpp.get("registro_automatico", True),
+        }
+        if nombre == "centralita":
+            kwargs_agente.update(
+                {
+                    "web_habilitada": config_web.get("habilitada", True),
+                    "web_host": config_web.get("hostname", "127.0.0.1"),
+                    "web_port": config_web.get("puerto", 10000),
+                }
+            )
+
         agente = clase_agente(
             jid,
             datos["contrasena"],
-            verify_security=config_xmpp.get("verificar_seguridad", False),
-            auto_register=config_xmpp.get("registro_automatico", True)
+            **kwargs_agente,
         )
 
         await agente.start()
         agentes_vivos.append(agente)
+        directorio_servicios[nombre] = jid
         logger.info("Agente '%s' iniciado con JID: %s", nombre, jid)
+
+    # Bootstrap local: compartir un directorio inicial entre agentes arrancados
+    # en este mismo proceso para no depender del retardo (o ausencia) de MUC.
+    for agente in agentes_vivos:
+        descubridor = getattr(agente, "descubridor", None)
+        if descubridor is not None:
+            descubridor.directorio_local.update(directorio_servicios)
 
     logger.info("Agentes activos: %s",
                 ", ".join(a.name for a in agentes_vivos))
+    print("--------------------------------------------------------------------------------------------------")
 
     # ── Mantener agentes en ejecución ──
     # TODO: Aquí el grupo debe añadir la lógica para inyectar
     # la emergencia inicial (o leerla de un fichero de escenario).
+    emisor = None
     try:
+
+        await asyncio.sleep(5)
+
+        # Buscamos a la centralita
+        centralita = None
+        for a in agentes_vivos:
+            if "centralita" in a.name:
+                centralita = a
+                break
+
+        if centralita:
+
+            logger.info("[SISTEMA] ¡EMERGENCIA: INCENDIO EN SECTOR 7!")
+
+            # Creamos la alerta
+            alerta = AlertaEmergencia(
+                id_emergencia="EMG-UJA-001",
+                tipo_emergencia="incendio",
+                prioridad="alta",
+                ubicacion=Ubicacion(direccion="Sector 7, planta 2", coordenadas={"x": 37.7, "y": -3.7}),
+                descripcion="Fuego detectado en el laboratorio. Se requiere intervención."
+            )
+
+            # Creamos agente emisor
+            servidor = config_xmpp["servidor"]
+            emisor = EmisorEmergencia(
+                f"emisor@{servidor}",
+                "password",
+                centralita.jid,
+                alerta
+            )
+
+            await emisor.start(auto_register=True)
+
         ejecucion_activa = True
+
         while ejecucion_activa:
             await asyncio.sleep(1)
             # Comprobar si todos los agentes siguen vivos
             alguno_vivo = any(a.is_alive() for a in agentes_vivos)
             if not alguno_vivo:
                 ejecucion_activa = False
+
+    except Exception as e:
+        logger.error("Error durante la inyección de la alerta:")
+        logger.error(e)
+
     except KeyboardInterrupt:
         logger.info("Interrupción recibida. Deteniendo agentes...")
 
     # ── Detener agentes ──
+    if emisor and emisor.is_alive():
+        await emisor.stop()
+
     for agente in agentes_vivos:
         if agente.is_alive():
             await agente.stop()

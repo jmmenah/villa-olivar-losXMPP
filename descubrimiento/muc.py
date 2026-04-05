@@ -90,6 +90,8 @@ class DescubridorMUC:
             self.sala = self.agente.client.plugin['xep_0045'].join_muc(self.sala_jid, nickname)
 
             comportamiento = EscuchaBehaviourMUC()
+            # En MUC/groupchat los metadatos SPADE pueden no viajar en todos los servidores,
+            # por eso escuchamos sin plantilla y filtramos por tipo de contenido en el behaviour.
             self.agente.add_behaviour(comportamiento)
             # Añadimos al log que un agente se ha unido a la sala MUC.
             logger.info(f"[{self.agente.name}] Se ha unido a la MUC '{self.sala_jid}' escuchando anuncios.")
