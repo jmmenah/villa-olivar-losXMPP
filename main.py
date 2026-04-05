@@ -41,6 +41,7 @@ def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
     """
     ruta_config = Path(ruta)
     resultado = {}
+
     try:
         with open(ruta_config, "r", encoding="utf-8") as fichero:
             resultado = yaml.safe_load(fichero)
@@ -79,7 +80,9 @@ async def main() -> None:
 
     # ── Crear agentes dinámicamente ──
     agentes_vivos: list[Agent] = []
+    directorio_servicios: dict[str, str] = {}
     agentes_config = config["agentes"]
+    config_web = config.get("monitorizacion_web", {})
 
     nombres_agentes = list(agentes_config.keys())
 
@@ -100,16 +103,36 @@ async def main() -> None:
 
         # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
+        kwargs_agente = {
+            "verify_security": config_xmpp.get("verificar_seguridad", False),
+            "auto_register": config_xmpp.get("registro_automatico", True),
+        }
+        if nombre == "centralita":
+            kwargs_agente.update(
+                {
+                    "web_habilitada": config_web.get("habilitada", True),
+                    "web_host": config_web.get("hostname", "127.0.0.1"),
+                    "web_port": config_web.get("puerto", 10000),
+                }
+            )
+
         agente = clase_agente(
             jid,
             datos["contrasena"],
-            verify_security=config_xmpp.get("verificar_seguridad", False),
-            auto_register=config_xmpp.get("registro_automatico", True)
+            **kwargs_agente,
         )
 
         await agente.start()
         agentes_vivos.append(agente)
+        directorio_servicios[nombre] = jid
         logger.info("Agente '%s' iniciado con JID: %s", nombre, jid)
+
+    # Bootstrap local: compartir un directorio inicial entre agentes arrancados
+    # en este mismo proceso para no depender del retardo (o ausencia) de MUC.
+    for agente in agentes_vivos:
+        descubridor = getattr(agente, "descubridor", None)
+        if descubridor is not None:
+            descubridor.directorio_local.update(directorio_servicios)
 
     logger.info("Agentes activos: %s",
                 ", ".join(a.name for a in agentes_vivos))
@@ -118,6 +141,7 @@ async def main() -> None:
     # ── Mantener agentes en ejecución ──
     # TODO: Aquí el grupo debe añadir la lógica para inyectar
     # la emergencia inicial (o leerla de un fichero de escenario).
+    emisor = None
     try:
 
         await asyncio.sleep(5)
@@ -153,10 +177,6 @@ async def main() -> None:
 
             await emisor.start(auto_register=True)
 
-    except Exception as e:
-        logger.error("Error durante la inyección de la alerta:")
-        logger.error(e)
-
         ejecucion_activa = True
 
         while ejecucion_activa:
@@ -166,10 +186,17 @@ async def main() -> None:
             if not alguno_vivo:
                 ejecucion_activa = False
 
+    except Exception as e:
+        logger.error("Error durante la inyección de la alerta:")
+        logger.error(e)
+
     except KeyboardInterrupt:
         logger.info("Interrupción recibida. Deteniendo agentes...")
 
     # ── Detener agentes ──
+    if emisor and emisor.is_alive():
+        await emisor.stop()
+
     for agente in agentes_vivos:
         if agente.is_alive():
             await agente.stop()

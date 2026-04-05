@@ -9,6 +9,10 @@
 # Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
 # y "servidor" para ejecución en el laboratorio con el servidor del grupo
 # Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
+# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
+# y "servidor" para ejecución en el laboratorio con el servidor del grupo
+# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
 perfiles_xmpp:
   local:
     servidor: "localhost"
@@ -23,6 +27,15 @@ perfiles_xmpp:
 
 # Perfil activo (cambiar según el entorno de ejecución)
 perfil_xmpp_activo: "local"
+
+
+# ─── Monitorización web SPADE ───────────────────────────────────────────────
+# Configuración de la interfaz web de monitorización de agentes.
+monitorizacion_web:
+  habilitada: true
+  hostname: "127.0.0.1"
+  puerto: 10000
+
 
 # ─── Agentes del sistema ─────────────────────────────────────────────────────
 #

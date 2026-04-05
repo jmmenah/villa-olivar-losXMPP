@@ -10,6 +10,11 @@ from spade.agent import Agent
 from spade.message import Message
 
 from descubrimiento.muc import DescubridorMUC
+from logica.logica_sanitario import (
+    decidir_actuacion_sanitaria,
+    es_zona_segura_confirmada,
+    mapear_urgencia_desde_prioridad,
+)
 from spade.behaviour import CyclicBehaviour, OneShotBehaviour, PeriodicBehaviour
 
 from ontologia.ontologia_emergencia import AlertaEmergencia, EvaluacionRiesgo, SolicitudRecurso, RespuestaRecurso, \
@@ -34,7 +39,7 @@ class AgenteSanitario(Agent):
         self.auto_register = auto_register
 
         self.descubridor= None
-        self.gestor_ontologia = OntologyManager()
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.hayAlerta = False
         self.alerta = None
         self.estado = None
@@ -88,12 +93,14 @@ class AgenteSanitario(Agent):
                 bomberos_jid = self.agent.descubridor.buscar_servicio("bomberos")
 
                 if bomberos_jid:
+                    urgencia_mapeada = mapear_urgencia_desde_prioridad(self.agent.alerta.prioridad)
+
                     solicitud = SolicitudRecurso(
                         id_emergencia=self.agent.alerta.id_emergencia,
-                        solicitante=self.agent.jid,
+                        solicitante=str(self.agent.jid),
                         destinatario=bomberos_jid[0],
                         accion_solicitada="consulta_zona_segura",
-                        urgencia=self.agent.alerta.prioridad
+                        urgencia=urgencia_mapeada
                     )
 
                     msg = Message(to=bomberos_jid[0])
@@ -114,7 +121,7 @@ class AgenteSanitario(Agent):
                 contenido = self.agent.gestor_ontologia.extract_content(msg)
                 if isinstance(contenido, RespuestaRecurso):
                     if contenido.accion_solicitada == "consulta_zona_segura":
-                        if contenido.aceptada:
+                        if es_zona_segura_confirmada(contenido.aceptada):
                             self.agent.zona_segura = True
                             logger.info(f"[SANITARIO] Zona segura confirmada por Bomberos para alerta {contenido.id_emergencia}.")
                         else:
@@ -122,26 +129,30 @@ class AgenteSanitario(Agent):
 
                 # Si llega un cierre de emergencia desde centralita
                 elif isinstance(contenido, CierreEmergencia):
-                   logger.info(f"[POLICIA] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
-                   self.agent.resetear_estado()
+                    logger.info(f"[SANITARIO] Emergencia {contenido.id_emergencia} finalizada. Reseteando estado interno.")
+                    self.agent.resetear_estado()
 
     class ActuarSanitario(CyclicBehaviour):
         """Behaviour que ejecuta la atención sanitaria
         una vez que la zona es segura."""
         async def run(self):
-            if self.agent.hayAlerta and self.agent.zona_segura and not self.agent.atencion_realizada:
+            if self.agent.hayAlerta:
+                debe_actuar, estado_final, detalle_final = decidir_actuacion_sanitaria(
+                    self.agent.zona_segura,
+                    self.agent.atencion_realizada,
+                )
+                if debe_actuar:
+                    self.agent.estado = "actuando"
+                    self.agent.detalle_estado = "Atendiendo heridos"
 
-                self.agent.estado = "actuando"
-                self.agent.detalle_estado = "Atendiendo heridos"
+                    logger.info("[SANITARIO] Atendiendo heridos...")
 
-                logger.info("[SANITARIO] Atendiendo heridos...")
+                    self.agent.estado = estado_final
+                    self.agent.detalle_estado = detalle_final
 
-                self.agent.estado = "finalizado"
-                self.agent.detalle_estado = "Traslado completado"
+                    self.agent.atencion_realizada = True
 
-                self.agent.atencion_realizada = True
-
-                logger.info("[SANITARIO] Atención finalizada")
+                    logger.info("[SANITARIO] Atención finalizada")
 
 
     class InformarEstado(PeriodicBehaviour):
@@ -153,7 +164,7 @@ class AgenteSanitario(Agent):
 
                     informe = InformeActuacion(
                         id_emergencia=self.agent.alerta.id_emergencia,
-                        agente_origen=self.agent.jid,
+                        agente_origen=str(self.agent.jid),
                         estado=self.agent.estado,
                         detalle=self.agent.detalle_estado
                     )

@@ -1,9 +1,3 @@
-"""
-Agente EmisorEmergencia — Villa Olivar (Nivel 1).
-
-Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es)
-Grupo: LosXMPP
-"""
 import spade
 from spade.behaviour import OneShotBehaviour
 from spade.message import Message
@@ -17,7 +11,7 @@ class EmisorEmergencia(spade.agent.Agent):
     def __init__(self, jid, password, jid_centralita, alerta_a_enviar):
         super().__init__(jid, password)
         self.jid_centralita = jid_centralita
-        self.gestor_ontologia = OntologyManager()
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.alerta_a_enviar = alerta_a_enviar
 
     class EnviarAlerta(OneShotBehaviour):
