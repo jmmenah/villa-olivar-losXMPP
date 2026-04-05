@@ -62,3 +62,21 @@ def test_busqueda_servicio_existente(descubridor):
     assert isinstance(encontrados,list)
     assert len(encontrados)==1
     assert "sanitario_losxmpp@localhost" in encontrados
+
+def test_busqueda_servicio_inexistente(descubridor):
+    """Buscar un servicio inexistente devolverá una lista vacía, no lanzará una excepción"""
+    encontrados = descubridor.buscar_servicio("piloto")
+
+    assert isinstance(encontrados,list)
+    assert len(encontrados)==0
+
+
+def test_tolerancia_agente_ausente(descubridor):
+    """Al buscar un servicio cuyo agente no esté conectado, en vez de provocar un error fatal,
+        el sistema devuelve una indicación de no disponibilidad"""
+
+    try:
+        encontrados1 = descubridor.buscar_servicio("policia")
+        assert len(encontrados1)==0
+    except Exception as e:
+        pytest.fail(f"La búsqueda de un agente provocó una excepción {e}")
