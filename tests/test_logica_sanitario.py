@@ -1,5 +1,5 @@
 """
-Pruebas T3 para la logica de Sanitario.
+Pruebas T3, T9 y T13 para la logica de Sanitario.
 
 Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es) Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
