@@ -11,12 +11,10 @@ import asyncio
 import importlib
 import logging
 import random
-import sys
-from pathlib import Path
-from typing import Any
 
-import yaml
 from spade.agent import Agent
+
+from utils import cargar_configuracion, crear_agente, arrancar_agente
 
 # ─── Configuración del registro de trazas ────────────────────────────────────
 logging.basicConfig(
@@ -24,44 +22,6 @@ logging.basicConfig(
     format="[%(levelname)s] %(message)s"
 )
 logger = logging.getLogger(__name__)
-
-
-def cargar_configuracion(ruta: str = "config.yaml") -> dict[str, Any]:
-    """Carga la configuración completa desde el fichero YAML.
-
-    Args:
-        ruta: Ruta al fichero de configuración.
-
-    Returns:
-        Diccionario con toda la configuración del sistema.
-    """
-    ruta_config = Path(ruta)
-    resultado = {}
-    try:
-        with open(ruta_config, "r", encoding="utf-8") as fichero:
-            resultado = yaml.safe_load(fichero)
-        logger.info("Configuración cargada desde %s", ruta_config)
-    except FileNotFoundError:
-        logger.error("No se encontró el fichero de configuración: %s", ruta_config)
-        sys.exit(1)
-    except yaml.YAMLError as error:
-        logger.error("Error al parsear %s: %s", ruta_config, error)
-        sys.exit(1)
-    return resultado
-
-
-def construir_jid(usuario: str, config_xmpp: dict[str, Any]) -> str:
-    """Construye el JID completo a partir del nombre de usuario y el perfil XMPP.
-
-    Args:
-        usuario: Nombre de usuario del agente.
-        config_xmpp: Diccionario con la configuración del perfil XMPP activo.
-
-    Returns:
-        JID completo en formato 'usuario@servidor'.
-    """
-    resultado = f"{usuario}@{config_xmpp['servidor']}"
-    return resultado
 
 
 async def main() -> None:
@@ -95,18 +55,15 @@ async def main() -> None:
             logger.error("No se pudo cargar el agente '%s': %s", nombre, error)
             continue
 
-        # Construir JID y crear instancia
-        jid = construir_jid(datos["usuario"], config_xmpp)
-        agente = clase_agente(
-            jid,
-            datos["contrasena"],
-            verify_security=config_xmpp.get("verificar_seguridad", False),
-            auto_register=config_xmpp.get("registro_automatico", True)
+        # Crear instancia y arrancar el agente usando las funciones factoría
+        agente = crear_agente(
+            clase_agente, datos["usuario"], datos["contrasena"], config_xmpp
         )
 
-        await agente.start()
+        await arrancar_agente(agente, config_xmpp)
         agentes_vivos.append(agente)
-        logger.info("Agente '%s' iniciado con JID: %s", nombre, jid)
+        logger.info("Agente '%s' iniciado con JID: %s",
+                    nombre, agente.jid)
 
     logger.info("Agentes activos: %s",
                 ", ".join(a.name for a in agentes_vivos))

@@ -1,0 +1,21 @@
+# =============================================================================
+# Dependencias del Sistema de Emergencias — Villa Olivar
+# =============================================================================
+
+# ─── Nivel 1 (preservadas) ──────────────────────────────────────────────────
+spade>=4.1.2
+pyyaml
+jsonschema
+
+# ─── Nivel 2 (nuevas) ──────────────────────────────────────────────────────
+spade-llm
+google-adk
+ollama
+httpx
+aiohttp
+litellm
+pydantic>=2.0
+
+# ─── Pruebas ────────────────────────────────────────────────────────────────
+pytest
+pytest-asyncio
