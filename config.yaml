@@ -1,5 +1,5 @@
 # =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 1)
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 3)
 # =============================================================================
 # Este fichero centraliza toda la configuración del proyecto.
 # NUNCA se deben escribir directamente en el código URLs, puertos,
@@ -87,3 +87,61 @@ perfil_xmpp_activo: "local"
 #    modulo: "agentes.agente_municipal"
 #    clase: "AgenteMunicipal"
 #    activo: true
+
+# ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo con Ollama en Docker y
+# "servidor" para ejecución en el laboratorio con el servidor de la asignatura.
+# IMPORTANTE: el perfil "servidor" solo es accesible desde la red del laboratorio.
+# Para desarrollo fuera del laboratorio, usar SIEMPRE el perfil "local" con
+# Ollama en un contenedor Docker (ver docker-compose.yml).
+perfiles_llm:
+  local:
+    url_base: "http://localhost:11434"
+    modelo: "ollama/llama3.2:3b"
+  servidor:
+    url_base: "http://sinbad2ia.ujaen.es:8050"
+    modelo: "ollama/llama3:8b"
+
+# Perfil LLM activo (cambiar según el entorno de ejecución)
+perfil_llm_activo: "local"
+
+# ─── Perfiles de conexión A2A (nuevo en Nivel 3) ────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo con Ollama en Docker y
+# "servidor" para ejecución en el laboratorio con el servidor de la asignatura.
+# Cada grupo recibe un puerto_base del profesor dentro del rango 8000-8100.
+# Los cinco agentes usan puertos consecutivos: base+0, base+1, ..., base+4.
+perfiles_a2a:
+  local:
+    host: "localhost"
+    puerto_base: 8010              # Ajustar según asignación del profesor
+    ollama_url: "http://localhost:11434"
+    modelo: "ollama/llama3.2:3b"
+  servidor:
+    host: "0.0.0.0"                # Accesible desde la red del laboratorio
+    puerto_base: 8010              # Ajustar según asignación del profesor
+    ollama_url: "http://sinbad2ia.ujaen.es:8050"
+    modelo: "ollama/llama3:8b"
+
+# Perfil A2A activo (cambiar según el entorno de ejecución)
+perfil_a2a_activo: "local"
+
+# ─── Agentes A2A del sistema (nuevo en Nivel 3) ─────────────────────────────
+# Cada agente se despliega como un servidor HTTP independiente.
+# El puerto de cada agente se calcula como: puerto_base + puerto_offset.
+# La Agent Card se carga desde el fichero indicado en "card".
+agentes_a2a:
+  centralita:
+    puerto_offset: 0               # puerto_base + 0
+    card: "agent_cards/card_centralita.json"
+  bomberos:
+    puerto_offset: 1               # puerto_base + 1
+    card: "agent_cards/card_bomberos.json"
+  sanitario:
+    puerto_offset: 2               # puerto_base + 2
+    card: "agent_cards/card_sanitario.json"
+  policia:
+    puerto_offset: 3               # puerto_base + 3
+    card: "agent_cards/card_policia.json"
+  municipal:
+    puerto_offset: 4               # puerto_base + 4
+    card: "agent_cards/card_municipal.json"

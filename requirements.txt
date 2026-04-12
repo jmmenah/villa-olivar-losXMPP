@@ -1,0 +1,27 @@
+# =============================================================================
+# Dependencias del Sistema de Emergencias — Villa Olivar
+# =============================================================================
+
+# ─── Nivel 1 (preservadas, sin SPADE) ─────────────────────────────────────────
+# NOTA: spade y spade-llm se eliminan en el Nivel 3. La comunicacion entre
+# agentes se realiza via HTTP/A2A, no via XMPP/FIPA-ACL.
+pyyaml
+jsonschema
+
+# ─── Nivel 2 (preservadas) ────────────────────────────────────────────────────
+google-adk
+ollama
+httpx
+aiohttp
+litellm
+pydantic>=2.0
+
+# ─── Nivel 3 (nuevas) ────────────────────────────────────────────────────────
+a2a-sdk[http-server]              # SDK del protocolo A2A con servidor HTTP
+uvicorn                           # Servidor ASGI para A2A
+starlette                         # Framework web (dependencia de a2a-sdk)
+
+# ─── Pruebas ──────────────────────────────────────────────────────────────────
+pytest
+pytest-asyncio
+pytest-timeout
