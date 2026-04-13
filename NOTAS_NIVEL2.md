@@ -58,6 +58,14 @@ Este es el equivalente SPADE-LLM del bloque `if/elif/else` del
 Nivel 1. Si el agente tiene herramientas registradas, el LLM las
 invocara automaticamente cuando lo considere necesario.
 
+**Nota sobre compatibilidad:** la version actual de spade-llm no
+expone `llm_chat()` de forma nativa en `LLMAgent`. El modulo
+`utils.py` lo inyecta automaticamente al importarse, encapsulando
+la API real (`ContextManager` + `get_llm_response()`) con el ciclo
+completo de tool calling. Si una version futura de la biblioteca
+lo anade, la inyeccion se desactiva automaticamente. Este patron
+es identico al del Guion 7 (`configuracion.py`).
+
 ---
 
 ## 4. Creacion del proveedor LLM

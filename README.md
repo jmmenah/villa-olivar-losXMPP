@@ -207,6 +207,7 @@ La configuración del servidor Prosody está en `xmpp/prosody.cfg.lua` y se mont
 Necesitas tener **Docker** instalado y en ejecución:
 
 - **Windows / macOS:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (en Windows requiere WSL2).
+  - **Memoria mínima:** Docker Desktop ejecuta los contenedores dentro de una máquina virtual con memoria limitada. Para ejecutar `llama3.2:3b` (~5 GB en RAM) hay que asignar al menos **8 GB** a la VM: **Docker Desktop → Settings → Resources → Memory**.
 - **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) con el plugin Compose.
 
 ```bash
@@ -247,22 +248,22 @@ Elige el modelo según tu hardware:
 
 ```bash
 # Opción recomendada (portátiles con 8 GB RAM)
-docker exec ollama-ssmmaa ollama pull llama3.2:3b
+docker compose exec ollama ollama pull llama3.2:3b
 
 # Opción avanzada (16+ GB RAM, mismo modelo del servidor de la asignatura)
-docker exec ollama-ssmmaa ollama pull llama3:8b
+docker compose exec ollama ollama pull llama3:8b
 
 # Verificar modelos instalados
-docker exec ollama-ssmmaa ollama list
+docker compose exec ollama ollama list
 ```
 
 **Test rápido:**
 
 ```bash
-docker exec ollama-ssmmaa ollama run llama3.2:3b "Di hola en español en una sola frase"
+docker compose exec ollama ollama run llama3.2:3b "Di hola en español en una sola frase"
 ```
 
-Si obtienes una respuesta coherente en español, la instalación es correcta. Los modelos se descargan una sola vez y se conservan entre reinicios del contenedor (se almacenan en el volumen Docker `ollama_data`).
+Si obtienes una respuesta coherente en español, la instalación es correcta. Los modelos se descargan una sola vez y se conservan entre reinicios del contenedor (se almacenan en el volumen Docker `ssmmaa-ollama-data`).
 
 **GPU NVIDIA (opcional):**
 
@@ -287,9 +288,9 @@ Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con
 | Ver logs de ambos servicios | `docker compose logs -f` |
 | Ver logs solo de Prosody | `docker compose logs -f prosody` |
 | Ver logs solo de Ollama | `docker compose logs -f ollama` |
-| Listar modelos instalados | `docker exec ollama-ssmmaa ollama list` |
-| Descargar nuevo modelo | `docker exec ollama-ssmmaa ollama pull <modelo>` |
-| Eliminar un modelo | `docker exec ollama-ssmmaa ollama rm <modelo>` |
+| Listar modelos instalados | `docker compose exec ollama ollama list` |
+| Descargar nuevo modelo | `docker compose exec ollama ollama pull <modelo>` |
+| Eliminar un modelo | `docker compose exec ollama ollama rm <modelo>` |
 | Parar y borrar todo | `docker compose down -v` |
 
 > **Consejo:** para los contenedores cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Tanto los modelos descargados como las cuentas XMPP registradas se conservan entre reinicios siempre que no uses la opción `-v`.
@@ -299,17 +300,24 @@ Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con
 ```python
 # Verificar que LLMProvider puede conectar con el Ollama local
 import asyncio
-from spade_llm import LLMProvider
+from spade_llm import LLMProvider, ContextManager
+from spade_llm.context._types import UserMessage
 
 async def verificar():
     proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
-    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    contexto = ContextManager(system_prompt="Responde en espanol, brevemente.")
+    mensaje = UserMessage(role="user", content="Hola, responde con una frase corta.")
+    contexto.add_message_dict(mensaje, conversation_id="verificacion")
+    contexto.set_current_conversation("verificacion")
+    respuesta = await proveedor.get_response(contexto)
     print(respuesta)
 
 asyncio.run(verificar())
 ```
 
 **Nota:** `create_ollama()` usa por defecto `base_url="http://localhost:11434/v1"` y añade el prefijo `ollama/` al nombre del modelo internamente. Por eso en `config.yaml` el campo `url_base` **no** lleva el sufijo `/v1` (se usa para otros fines) y el campo `modelo` **no** lleva el prefijo `ollama/`.
+
+> **Sobre `llm_chat()` en los behaviours:** la version actual de SPADE-LLM no expone un metodo `llm_chat()` en `LLMAgent`. El proyecto lo inyecta automaticamente como capa de compatibilidad (ver `utils.py`). Si una version futura de la biblioteca lo añade de forma nativa, la inyeccion se desactiva automaticamente.
 
 **Resolución de problemas:**
 
@@ -692,7 +700,7 @@ docker compose up -d
 nc -zv localhost 5222
 
 # Descargar el modelo recomendado para desarrollo
-docker exec ollama-ssmmaa ollama pull llama3.2:3b
+docker compose exec ollama ollama pull llama3.2:3b
 
 # Verificar que Ollama (LLM) responde correctamente
 curl http://localhost:11434/api/tags

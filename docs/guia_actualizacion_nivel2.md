@@ -138,10 +138,10 @@ curl http://localhost:11434
 # Salida esperada: Ollama is running
 
 # 4. Descargar el modelo recomendado para desarrollo
-docker exec ollama-ssmmaa ollama pull llama3.2:3b
+docker compose exec ollama ollama pull llama3.2:3b
 
 # 5. Verificar que el modelo está disponible
-docker exec ollama-ssmmaa ollama list
+docker compose exec ollama ollama list
 ```
 
 El perfil de conexión se controla en `config.yaml`. Para desarrollo local:
@@ -165,11 +165,16 @@ Para la mayoría de los portátiles, `llama3.2:3b` es la opción más adecuada.
 
 ```python
 import asyncio
-from spade_llm import LLMProvider
+from spade_llm import LLMProvider, ContextManager
+from spade_llm.context._types import UserMessage
 
 async def verificar():
     proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
-    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    contexto = ContextManager(system_prompt="Responde en espanol, brevemente.")
+    mensaje = UserMessage(role="user", content="Hola, responde con una frase corta.")
+    contexto.add_message_dict(mensaje, conversation_id="verificacion")
+    contexto.set_current_conversation("verificacion")
+    respuesta = await proveedor.get_response(contexto)
     print(respuesta)
 
 asyncio.run(verificar())
