@@ -97,10 +97,10 @@ perfil_xmpp_activo: "local"
 perfiles_llm:
   local:
     url_base: "http://localhost:11434"
-    modelo: "ollama/llama3.2:3b"
+    modelo: "llama3.2:3b"       # Sin prefijo: create_ollama() lo añade internamente
   servidor:
     url_base: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "ollama/llama3:8b"
+    modelo: "llama3:8b"         # Sin prefijo: create_ollama() lo añade internamente
 
 # Perfil LLM activo (cambiar según el entorno de ejecución)
 perfil_llm_activo: "local"

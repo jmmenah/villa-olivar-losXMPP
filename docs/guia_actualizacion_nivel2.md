@@ -164,17 +164,19 @@ Para la mayoría de los portátiles, `llama3.2:3b` es la opción más adecuada.
 ### 5.2. Verificar la conexión desde Python
 
 ```python
-import litellm
-respuesta = litellm.completion(
-    model="ollama/llama3.2:3b",
-    messages=[{"role": "user", "content": "Hola"}],
-    api_base="http://localhost:11434"
-)
-print(respuesta.choices[0].message.content)
+import asyncio
+from spade_llm import LLMProvider
+
+async def verificar():
+    proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
+    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    print(respuesta)
+
+asyncio.run(verificar())
 ```
 
 Si obtenéis una respuesta coherente, la cadena completa
-Python → LiteLLM → Ollama → modelo funciona correctamente.
+Python → LLMProvider → Ollama → modelo funciona correctamente.
 
 ---
 

@@ -294,18 +294,22 @@ Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con
 
 > **Consejo:** para los contenedores cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Tanto los modelos descargados como las cuentas XMPP registradas se conservan entre reinicios siempre que no uses la opción `-v`.
 
-**Verificación de la conexión con ADK + LiteLLM:**
+**Verificación de la conexión con SPADE-LLM:**
 
 ```python
-# Verificar que LiteLLM puede conectar con el Ollama local
-import litellm
-respuesta = litellm.completion(
-    model="ollama/llama3.2:3b",
-    messages=[{"role": "user", "content": "Hola"}],
-    api_base="http://localhost:11434"
-)
-print(respuesta.choices[0].message.content)
+# Verificar que LLMProvider puede conectar con el Ollama local
+import asyncio
+from spade_llm import LLMProvider
+
+async def verificar():
+    proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
+    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    print(respuesta)
+
+asyncio.run(verificar())
 ```
+
+**Nota:** `create_ollama()` usa por defecto `base_url="http://localhost:11434/v1"` y añade el prefijo `ollama/` al nombre del modelo internamente. Por eso en `config.yaml` el campo `url_base` **no** lleva el sufijo `/v1` (se usa para otros fines) y el campo `modelo` **no** lleva el prefijo `ollama/`.
 
 **Resolución de problemas:**
 
@@ -369,6 +373,29 @@ herramientas_bomberos = [herramienta_riesgo, herramienta_intervencion]
 La clave pedagógica es que la cadena de documentación (*docstring*) de cada función envuelta es información operativa para el LLM, no solo documentación para el programador. ADK utiliza la cadena de documentación y las anotaciones de tipo (*type hints*) de la función para generar la descripción de la herramienta que el LLM lee al decidir cuál invocar. Una buena cadena de documentación produce selecciones de herramienta coherentes; una cadena de documentación pobre genera fallos en la invocación.
 
 Cada agente SPADE-LLM registra sus herramientas durante el `setup()`, pasándolas al `LLMProvider` o al `LlmAgent` de ADK según la estrategia de integración elegida por el grupo.
+
+**Importante — Adaptación `FunctionTool` → `LLMTool`:** El constructor de `LLMAgent` acepta herramientas de tipo `LLMTool` (de `spade_llm.tools.llm_tool`), no directamente `FunctionTool` de ADK. El grupo debe implementar un adaptador que extraiga el nombre, la descripción y el esquema de parámetros de la `FunctionTool` y construya un `LLMTool` equivalente. Se recomienda incluir esta función en la clase base `AgenteVillaOlivarLLM`.
+
+### 6.4.1. Invocación del LLM desde un *behaviour*
+
+En los comportamientos (*behaviours*) de los agentes, el LLM se invoca mediante `llm_chat()`. Este método recibe una consulta en texto libre y devuelve la respuesta del LLM como cadena de texto. Si el agente tiene herramientas registradas, el LLM las invocará automáticamente según considere necesario:
+
+```python
+# Dentro de un CyclicBehaviour del agente Bomberos
+async def run(self) -> None:
+    mensaje = await self.receive(timeout=30)
+    if mensaje is not None:
+        # El LLM procesa la consulta y puede invocar herramientas
+        respuesta_llm = await self.agent.llm_chat(mensaje.body)
+
+        # Construir respuesta FIPA-ACL con el resultado del LLM
+        respuesta = Message(to=str(mensaje.sender))
+        respuesta.set_metadata("performative", "inform")
+        respuesta.body = respuesta_llm
+        await self.send(respuesta)
+```
+
+Este es el punto donde el Nivel 1 y el Nivel 2 divergen: en el Nivel 1 el comportamiento decidía qué hacer con `if/elif/else`; en el Nivel 2 se delega la decisión al LLM con `llm_chat()`.
 
 ### 6.5. Prompts de sistema (`prompts/`)
 

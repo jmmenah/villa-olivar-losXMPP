@@ -13,9 +13,9 @@ google-adk
 ollama
 httpx
 aiohttp
-litellm
 pydantic>=2.0
 
 # ─── Pruebas ────────────────────────────────────────────────────────────────
 pytest
 pytest-asyncio
+pytest-timeout
