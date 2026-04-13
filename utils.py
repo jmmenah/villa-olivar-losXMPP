@@ -130,6 +130,46 @@ async def arrancar_agente(
 
 
 # =============================================================================
+# Compatibilidad XMPP: SASL sin TLS
+# =============================================================================
+# Prosody en Docker no tiene TLS habilitado (c2s_require_encryption = false).
+# Slixmpp rechaza PLAIN y SCRAM-SHA-1 sobre conexiones sin cifrar por defecto.
+# Este parche habilita ambos mecanismos SASL en el cliente XMPP de SPADE.
+#
+# Si Prosody se configura con TLS (STARTTLS), este parche es inocuo.
+# Patrón idéntico al del Guión 7 (configuracion.py).
+
+_logger_xmpp = logging.getLogger("utils.xmpp")
+_xmpp_client_init_original = None
+
+
+def _aplicar_parche_xmpp() -> None:
+    """Habilita SASL PLAIN y SCRAM-SHA-1 sobre conexiones XMPP sin TLS."""
+    global _xmpp_client_init_original
+    if _xmpp_client_init_original is not None:
+        return
+
+    from spade.xmpp_client import XMPPClient
+
+    _xmpp_client_init_original = XMPPClient.__init__
+
+    def _init_parcheado(self, jid, password, verify_security, auto_register):
+        _xmpp_client_init_original(
+            self, jid, password, verify_security, auto_register
+        )
+        self["feature_mechanisms"].unencrypted_plain = True
+        self["feature_mechanisms"].unencrypted_scram = True
+
+    XMPPClient.__init__ = _init_parcheado
+    _logger_xmpp.info(
+        "Parche XMPP aplicado: SASL PLAIN/SCRAM habilitados sin TLS."
+    )
+
+
+_aplicar_parche_xmpp()
+
+
+# =============================================================================
 # Compatibilidad llm_chat() para SPADE-LLM
 # =============================================================================
 # La versión actual de spade-llm no expone un método llm_chat() en LLMAgent.

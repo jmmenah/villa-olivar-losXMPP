@@ -183,6 +183,15 @@ asyncio.run(verificar())
 Si obtenéis una respuesta coherente, la cadena completa
 Python → LLMProvider → Ollama → modelo funciona correctamente.
 
+> **Capas de compatibilidad (`utils.py`):** el módulo `utils.py` aplica
+> automáticamente dos adaptaciones al importarse: (1) habilita SASL
+> PLAIN/SCRAM-SHA-1 sobre conexiones XMPP sin TLS (necesario para Prosody
+> en Docker sin STARTTLS), y (2) inyecta el método `llm_chat()` en
+> `LLMAgent` si la versión de SPADE-LLM no lo proporciona. Sin el primer
+> parche, los agentes fallan con `No appropriate login method`. Ambas
+> adaptaciones se desactivan solas si versiones futuras las hacen
+> innecesarias. Patrón idéntico al del Guión 7 (`configuracion.py`).
+
 ---
 
 ## 6. Revisar los ficheros nuevos del Nivel 2

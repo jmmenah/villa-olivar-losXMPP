@@ -317,7 +317,15 @@ asyncio.run(verificar())
 
 **Nota:** `create_ollama()` usa por defecto `base_url="http://localhost:11434/v1"` y añade el prefijo `ollama/` al nombre del modelo internamente. Por eso en `config.yaml` el campo `url_base` **no** lleva el sufijo `/v1` (se usa para otros fines) y el campo `modelo` **no** lleva el prefijo `ollama/`.
 
-> **Sobre `llm_chat()` en los behaviours:** la version actual de SPADE-LLM no expone un metodo `llm_chat()` en `LLMAgent`. El proyecto lo inyecta automaticamente como capa de compatibilidad (ver `utils.py`). Si una version futura de la biblioteca lo añade de forma nativa, la inyeccion se desactiva automaticamente.
+**Capas de compatibilidad (`utils.py`):**
+
+El módulo `utils.py` aplica dos adaptaciones automáticas al importarse. Ambas se desactivan solas si las versiones futuras de las bibliotecas las hacen innecesarias:
+
+1. **SASL sin TLS (XMPP):** Prosody en Docker no ofrece STARTTLS. Slixmpp rechaza los mecanismos SASL (PLAIN y SCRAM-SHA-1) sobre conexiones sin cifrar por defecto. `utils.py` habilita ambos mecanismos en el cliente XMPP de SPADE para que los agentes puedan autenticarse con Prosody en desarrollo local. Si Prosody se configura con TLS, el parche es inocuo.
+
+2. **Método `llm_chat()` (LLM):** la versión actual de SPADE-LLM no expone `llm_chat()` en `LLMAgent`. `utils.py` lo inyecta automáticamente, encapsulando la API real (`ContextManager` + `LLMProvider.get_llm_response()`) con el ciclo completo de tool calling. Si una versión futura de SPADE-LLM lo añade de forma nativa, la inyección se desactiva automáticamente (comprobación `hasattr`).
+
+> **Patrón idéntico al del Guión 7:** `configuracion.py` del Guión 7 aplica las mismas dos adaptaciones.
 
 **Resolución de problemas:**
 

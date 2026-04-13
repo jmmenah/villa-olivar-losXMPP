@@ -58,13 +58,22 @@ Este es el equivalente SPADE-LLM del bloque `if/elif/else` del
 Nivel 1. Si el agente tiene herramientas registradas, el LLM las
 invocara automaticamente cuando lo considere necesario.
 
-**Nota sobre compatibilidad:** la version actual de spade-llm no
-expone `llm_chat()` de forma nativa en `LLMAgent`. El modulo
-`utils.py` lo inyecta automaticamente al importarse, encapsulando
-la API real (`ContextManager` + `get_llm_response()`) con el ciclo
-completo de tool calling. Si una version futura de la biblioteca
-lo anade, la inyeccion se desactiva automaticamente. Este patron
-es identico al del Guion 7 (`configuracion.py`).
+**Nota sobre compatibilidad:** `utils.py` aplica dos adaptaciones
+automaticas al importarse (patron identico al del Guion 7):
+
+1. **SASL sin TLS:** Prosody en Docker no ofrece STARTTLS. Slixmpp
+   rechaza SASL sobre conexiones sin cifrar. El parche habilita
+   PLAIN y SCRAM-SHA-1 para que los agentes puedan autenticarse.
+   Sin este parche, los agentes fallan con
+   ``No appropriate login method``.
+
+2. **Metodo `llm_chat()`:** la version actual de spade-llm no lo
+   expone en `LLMAgent`. `utils.py` lo inyecta encapsulando la API
+   real (`ContextManager` + `get_llm_response()`) con el ciclo
+   completo de tool calling.
+
+Ambas adaptaciones se desactivan automaticamente si versiones
+futuras de las bibliotecas las hacen innecesarias.
 
 ---
 
