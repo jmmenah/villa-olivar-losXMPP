@@ -84,7 +84,7 @@ git push -u origin nombre-apellido
 
 ## 4. Instalar las dependencias del Nivel 2
 
-El Nivel 2 incorpora nuevas dependencias (SPADE-LLM, Google ADK, LiteLLM,
+El Nivel 2 incorpora nuevas dependencias (SPADE-LLM, Google ADK,
 Pydantic, etc.). Se recomienda crear un **entorno virtual nuevo** para evitar
 conflictos con el del Nivel 1:
 
@@ -138,10 +138,10 @@ curl http://localhost:11434
 # Salida esperada: Ollama is running
 
 # 4. Descargar el modelo recomendado para desarrollo
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # 5. Verificar que el modelo está disponible
-docker exec ollama-villa-olivar ollama list
+docker exec ollama-ssmmaa ollama list
 ```
 
 El perfil de conexión se controla en `config.yaml`. Para desarrollo local:
@@ -269,7 +269,7 @@ entregar:
 - [ ] `ontologia/modelos_compartidos.py` — Modelos Pydantic (sin modificar).
 - [ ] `ontologia/esquema_emergencias.json` — Esquema JSON de la ontología.
 - [ ] `config.yaml` — Configuración con perfiles XMPP y LLM.
-- [ ] `docker-compose.yml` — Contenedor Docker para Ollama.
+- [ ] `docker-compose.yml` — Contenedores Docker para Prosody y Ollama.
 - [ ] `main.py` — Lanzador del sistema.
 - [ ] `utils.py` — Funciones factoría.
 - [ ] `requirements.txt` — Dependencias.

@@ -223,8 +223,8 @@ docker compose up -d
 # Salida esperada:
 # [+] Running 3/3
 #  ✔ Network villaolivar_default         Created    0.1s
-#  ✔ Container prosody-villa-olivar      Started    0.5s
-#  ✔ Container ollama-villa-olivar       Started    0.8s
+#  ✔ Container prosody-ssmmaa             Started    0.5s
+#  ✔ Container ollama-ssmmaa              Started    0.8s
 
 # 2. Comprobar que Ollama responde
 curl http://localhost:11434
@@ -247,19 +247,19 @@ Elige el modelo según tu hardware:
 
 ```bash
 # Opción recomendada (portátiles con 8 GB RAM)
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # Opción avanzada (16+ GB RAM, mismo modelo del servidor de la asignatura)
-docker exec ollama-villa-olivar ollama pull llama3:8b
+docker exec ollama-ssmmaa ollama pull llama3:8b
 
 # Verificar modelos instalados
-docker exec ollama-villa-olivar ollama list
+docker exec ollama-ssmmaa ollama list
 ```
 
 **Test rápido:**
 
 ```bash
-docker exec ollama-villa-olivar ollama run llama3.2:3b "Di hola en español en una sola frase"
+docker exec ollama-ssmmaa ollama run llama3.2:3b "Di hola en español en una sola frase"
 ```
 
 Si obtienes una respuesta coherente en español, la instalación es correcta. Los modelos se descargan una sola vez y se conservan entre reinicios del contenedor (se almacenan en el volumen Docker `ollama_data`).
@@ -287,9 +287,9 @@ Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con
 | Ver logs de ambos servicios | `docker compose logs -f` |
 | Ver logs solo de Prosody | `docker compose logs -f prosody` |
 | Ver logs solo de Ollama | `docker compose logs -f ollama` |
-| Listar modelos instalados | `docker exec ollama-villa-olivar ollama list` |
-| Descargar nuevo modelo | `docker exec ollama-villa-olivar ollama pull <modelo>` |
-| Eliminar un modelo | `docker exec ollama-villa-olivar ollama rm <modelo>` |
+| Listar modelos instalados | `docker exec ollama-ssmmaa ollama list` |
+| Descargar nuevo modelo | `docker exec ollama-ssmmaa ollama pull <modelo>` |
+| Eliminar un modelo | `docker exec ollama-ssmmaa ollama rm <modelo>` |
 | Parar y borrar todo | `docker compose down -v` |
 
 > **Consejo:** para los contenedores cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Tanto los modelos descargados como las cuentas XMPP registradas se conservan entre reinicios siempre que no uses la opción `-v`.
@@ -692,7 +692,7 @@ docker compose up -d
 nc -zv localhost 5222
 
 # Descargar el modelo recomendado para desarrollo
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # Verificar que Ollama (LLM) responde correctamente
 curl http://localhost:11434/api/tags
