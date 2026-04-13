@@ -703,7 +703,7 @@ python -c "from ontologia.modelos_compartidos import DatosEmergencia; print('Ont
 ```bash
 # Terminal 1: Arrancar Ollama en Docker
 docker compose up -d ollama
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # Terminal 2: Arrancar los agentes A2A
 python main.py

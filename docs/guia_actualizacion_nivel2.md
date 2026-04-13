@@ -138,10 +138,10 @@ curl http://localhost:11434
 # Salida esperada: Ollama is running
 
 # 4. Descargar el modelo recomendado para desarrollo
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # 5. Verificar que el modelo está disponible
-docker exec ollama-villa-olivar ollama list
+docker exec ollama-ssmmaa ollama list
 ```
 
 El perfil de conexión se controla en `config.yaml`. Para desarrollo local:

@@ -157,10 +157,10 @@ curl http://localhost:11434
 # Salida esperada: Ollama is running
 
 # Descargar modelo (si no está descargado del Nivel 2)
-docker exec ollama-villa-olivar ollama pull llama3.2:3b
+docker exec ollama-ssmmaa ollama pull llama3.2:3b
 
 # Verificar modelo
-docker exec ollama-villa-olivar ollama list
+docker exec ollama-ssmmaa ollama list
 ```
 
 > **Nota:** si ya tienes el modelo descargado del Nivel 2 en el volumen Docker `ollama_data`, no necesitas descargarlo de nuevo.
