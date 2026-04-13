@@ -21,6 +21,11 @@
 #   curl http://localhost:11434/api/tags      # Modelos LLM disponibles
 #   nmap -p 5222 localhost                    # Puerto XMPP abierto
 #   python -c "import spade; print('OK')"    # Conexión SPADE
+#
+# Volúmenes compartidos:
+#   Los volúmenes usan nombres fijos (ssmmaa-*) para que todos los proyectos
+#   de la asignatura compartan los mismos datos. Esto evita descargar los
+#   modelos LLM varias veces y duplicar datos XMPP en disco.
 
 services:
   # ── Servidor XMPP (Prosody) ────────────────────────────────────────────────
@@ -34,7 +39,7 @@ services:
   # La configuración completa está en xmpp/prosody.cfg.lua.
   prosody:
     image: prosody/prosody:latest
-    container_name: prosody-villa-olivar
+    container_name: prosody-ssmmaa
     ports:
       - "5222:5222"     # Cliente-a-servidor (c2s) — conexión de los agentes
       - "5269:5269"     # Servidor-a-servidor (s2s) — federación (no usado)
@@ -50,7 +55,7 @@ services:
   #   docker compose exec ollama ollama pull llama3.2:3b
   ollama:
     image: ollama/ollama:latest
-    container_name: ollama-villa-olivar
+    container_name: ollama-ssmmaa
     ports:
       - "11434:11434"
     volumes:
@@ -63,7 +68,7 @@ services:
     #      https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
     #   2. Descomenta las líneas siguientes.
     #   3. Reinicia: docker compose down && docker compose up -d
-    #   4. Verifica: docker exec ollama-villa-olivar ollama list
+    #   4. Verifica: docker exec ollama-ssmmaa ollama list
     #
     # macOS con Apple Silicon (M1/M2/M3/M4): estas GPU no usan CUDA.
     # Considera instalar Ollama nativo (https://ollama.com/download/mac)
@@ -78,4 +83,6 @@ services:
 
 volumes:
   prosody_data:
+    name: ssmmaa-prosody-data
   ollama_data:
+    name: ssmmaa-ollama-data
