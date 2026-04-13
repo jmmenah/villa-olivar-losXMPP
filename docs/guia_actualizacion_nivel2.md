@@ -84,7 +84,7 @@ git push -u origin nombre-apellido
 
 ## 4. Instalar las dependencias del Nivel 2
 
-El Nivel 2 incorpora nuevas dependencias (SPADE-LLM, Google ADK, LiteLLM,
+El Nivel 2 incorpora nuevas dependencias (SPADE-LLM, Google ADK,
 Pydantic, etc.). Se recomienda crear un **entorno virtual nuevo** para evitar
 conflictos con el del Nivel 1:
 
@@ -164,17 +164,19 @@ Para la mayoría de los portátiles, `llama3.2:3b` es la opción más adecuada.
 ### 5.2. Verificar la conexión desde Python
 
 ```python
-import litellm
-respuesta = litellm.completion(
-    model="ollama/llama3.2:3b",
-    messages=[{"role": "user", "content": "Hola"}],
-    api_base="http://localhost:11434"
-)
-print(respuesta.choices[0].message.content)
+import asyncio
+from spade_llm import LLMProvider
+
+async def verificar():
+    proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
+    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    print(respuesta)
+
+asyncio.run(verificar())
 ```
 
 Si obtenéis una respuesta coherente, la cadena completa
-Python → LiteLLM → Ollama → modelo funciona correctamente.
+Python → LLMProvider → Ollama → modelo funciona correctamente.
 
 ---
 
@@ -267,7 +269,7 @@ entregar:
 - [ ] `ontologia/modelos_compartidos.py` — Modelos Pydantic (sin modificar).
 - [ ] `ontologia/esquema_emergencias.json` — Esquema JSON de la ontología.
 - [ ] `config.yaml` — Configuración con perfiles XMPP y LLM.
-- [ ] `docker-compose.yml` — Contenedor Docker para Ollama.
+- [ ] `docker-compose.yml` — Contenedores Docker para Prosody y Ollama.
 - [ ] `main.py` — Lanzador del sistema.
 - [ ] `utils.py` — Funciones factoría.
 - [ ] `requirements.txt` — Dependencias.
