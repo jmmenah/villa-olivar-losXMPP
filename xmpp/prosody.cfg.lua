@@ -73,6 +73,12 @@ Component "conference.localhost" "muc"
     -- Cualquier usuario puede crear salas (los agentes las crean al unirse)
     restrict_room_creation = false
 
+    -- Desactivar el bloqueo de salas recién creadas. Sin esto, Prosody
+    -- deja la sala en estado "locked" hasta que el dueño envíe el
+    -- formulario de configuración (cosa que SPADE no hace), impidiendo
+    -- que otros agentes se unan y que la sala aparezca en disco#items.
+    muc_room_locking = false
+
     -- Las salas son públicas (descubribles mediante disco#items)
     muc_room_default_public = true
 
