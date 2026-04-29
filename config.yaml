@@ -26,7 +26,7 @@ perfiles_xmpp:
     verificar_seguridad: false
 
 # Perfil activo (cambiar según el entorno de ejecución)
-perfil_xmpp_activo: "local"
+perfil_xmpp_activo: "servidor"
 
 
 # ─── Monitorización web SPADE ───────────────────────────────────────────────
