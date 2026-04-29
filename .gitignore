@@ -165,3 +165,8 @@ cython_debug/
 server.db
 
 
+# Entornos virtuales del Nivel 2
+venv-nivel2/
+
+### Claude Code ###
+.claude
