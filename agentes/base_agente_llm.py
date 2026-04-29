@@ -60,16 +60,23 @@ class AgenteVillaOlivarLLM(LLMAgent):
         self.add_behaviour(self.ResponderSupervisorBehaviour(), plantilla_supervisor)
 
     @staticmethod
-    def adaptar_herramienta_adk(herramienta_adk: Any) -> LLMTool:
+    def adaptar_herramienta_adk(herramienta_adk) -> LLMTool:
         """
         Convierte un FunctionTool de ADK en un LLMTool compatible con SPADE-LLM.
-        Extrae nombre, descripción, esquema JSON de los parámetros y la función original.
         """
+        # 1. Extraemos el esquema de parámetros en formato JSON Schema.
+        esquema_parametros = {}
+        if hasattr(herramienta_adk, "tool_def"):
+            esquema_parametros = herramienta_adk.tool_def.get("function", {}).get("parameters", {})
+        elif hasattr(herramienta_adk, "parameters"):
+            esquema_parametros = herramienta_adk.parameters
+
+        # 2. Construimos y devolvemos el LLMTool
         return LLMTool(
-            name=herramienta_adk.name,
-            description=herramienta_adk.description,
-            parameters=getattr(herramienta_adk, "parameters", {}),
-            func=herramienta_adk.func
+            name=herramienta_adk.name,  # Nombre de la declaración ADK
+            description=herramienta_adk.description,  # Descripción de la declaración ADK
+            parameters=esquema_parametros,  # Esquema JSON
+            func=herramienta_adk.func  # Referencia a la función original
         )
 
     class ResponderSupervisorBehaviour(CyclicBehaviour):
@@ -94,3 +101,4 @@ class AgenteVillaOlivarLLM(LLMAgent):
                         await self.send(respuesta)
                 except json.JSONDecodeError:
                     pass
+
