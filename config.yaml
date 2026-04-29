@@ -1,5 +1,5 @@
 # =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 1)
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 2)
 # =============================================================================
 # Este fichero centraliza toda la configuración del proyecto.
 # NUNCA se deben escribir directamente en el código URLs, puertos,
@@ -26,8 +26,18 @@ perfiles_xmpp:
     verificar_seguridad: false
 
 # Perfil activo (cambiar según el entorno de ejecución)
-perfil_xmpp_activo: "servidor"
+perfil_xmpp_activo: "local"
 
+# ─── Perfiles de conexión LLM (Nivel 2) ─────────────────────────────────────
+perfiles_llm:
+  local:
+    modelo: "llama3.2:3b"
+    url_base: "http://localhost:11434"
+  servidor:
+    modelo: "llama3:8b"
+    url_base: "http://sinbad2ia.ujaen.es:8050"
+
+perfil_llm_activo: "local"
 
 # ─── Monitorización web SPADE ───────────────────────────────────────────────
 # Configuración de la interfaz web de monitorización de agentes.
