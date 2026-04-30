@@ -38,6 +38,22 @@
 > *GPU*) hay un nuevo **perfil `gemini`** que usa Google AI Studio en
 > la nube con cuota gratuita. Configuración en la sección 5 de la
 > guía.
+>
+> ### Si vienes de una versión anterior del proyecto
+>
+> El contenedor de Prosody se ha actualizado para ofrecer **STARTTLS**
+> con un certificado self-signed que se genera al primer arranque.
+> Esto sustituye al parche que antes vivía en `utils.py` para que
+> slixmpp ≥ 1.12 aceptase SASL sobre TCP plano. Si tu copia local
+> arrancaba con la versión anterior:
+>
+> ```bash
+> docker compose down -v        # descarta el volumen antiguo
+> docker compose up -d          # regenera el certificado
+> ```
+>
+> Detalles, diagnóstico y *checklist* de verificación en
+> [`docs/verificacion_xmpp_tls.md`](docs/verificacion_xmpp_tls.md).
 
 ---
 
