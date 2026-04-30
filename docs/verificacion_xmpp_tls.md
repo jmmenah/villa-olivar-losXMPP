@@ -166,7 +166,44 @@ en un volumen — al borrar el contenedor con `docker compose down`
 (sin `-v`) el certificado **se mantiene**; con `-v` se pierde y
 se regenera en el siguiente arranque.
 
-### 5.4. Diferencias frente al servidor del laboratorio
+### 5.4. Supervisor único en las salas MUC
+
+`prosody.cfg.lua` declara
+`muc_room_default_admins = { "profesor_emergencias@localhost" }`
+en el componente MUC. Esto significa que **solo** el JID
+`profesor_emergencias@localhost` recibe afiliación `admin` al
+unirse a una sala recién creada. La afiliación es persistente y la
+asigna Prosody, no el cliente, así que un agente del grupo no
+puede obtenerla parcheando código Python.
+
+Cómo verificarlo:
+
+```bash
+# Arrancar el supervisor del profesor (modo activo)
+python profesor_main.py --modo activo --no-abrir-navegador &
+
+# Conectar otro agente con el JID del supervisor falsificado
+python -c "
+import asyncio
+from spade.agent import Agent
+class Falso(Agent):
+    pass
+async def main():
+    a = Falso('profesor_emergencias_fake@localhost', 'x', port=5222,
+              verify_security=False)
+    await a.start(auto_register=True)
+    # ... el falso entra en una sala MUC con su JID, NO recibe admin
+asyncio.run(main())
+"
+```
+
+El agente del grupo puede unirse a la sala, pero su rol será
+`participant` (o `member`), no `admin`. Cuando los grupos
+implementen su Centralita, podrán comprobar la afiliación del
+supervisor con `presence.get_role()` para confiar en quién está
+realmente al otro lado del protocolo FIPA-Request.
+
+### 5.5. Diferencias frente al servidor del laboratorio
 
 `sinbad2.ujaen.es` (perfil `servidor` del `config.yaml`) ya tiene
 TLS de verdad con certificado válido. El cambio del contenedor
@@ -184,6 +221,7 @@ laboratorio sigue funcionando igual.
 - [ ] `python verificar_conexion.py xmpp` pasa todos los chequeos.
 - [ ] `grep -c parche_xmpp utils.py` devuelve `0` (el parche obsoleto se ha retirado).
 - [ ] `python main.py` arranca el sistema sin errores de autenticación.
+- [ ] `grep muc_room_default_admins xmpp/prosody.cfg.lua` muestra el JID `profesor_emergencias@localhost` como único administrador.
 
 Cuando los siete puntos pasen, el contenedor está listo y puedes
 seguir con el desarrollo de los agentes.
