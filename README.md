@@ -12,6 +12,35 @@
 
 ---
 
+> ## ⚠ Antes de empezar: verifica los servicios
+>
+> La **inmensa mayoría** de los problemas que los grupos informan al
+> arrancar el Nivel 2 (agentes que se cierran sin error, autenticación
+> rechazada con `not-authorized`, herramientas ADK que se cuelgan al
+> primer mensaje, respuestas LLM vacías) **no son fallos del código
+> (*bugs*)**: son fallos de conexión a los servidores XMPP o LLM.
+>
+> Antes de programar nada, ejecuta:
+>
+> ```bash
+> python verificar_conexion.py
+> ```
+>
+> El guion (*script*) comprueba en un minuto que el servidor XMPP
+> acepta el registro de agentes y la creación de salas MUC, y que el
+> servidor LLM (Ollama o Gemini) responde a un mensaje de prueba. Si
+> falla, resuelve el problema antes de continuar — la guía completa
+> está en
+> [`docs/verificacion_servicios.md`](docs/verificacion_servicios.md).
+>
+> Para **alumnos sin equipo suficiente** para ejecutar Ollama
+> localmente (≤ 8 GB de memoria RAM, sin tarjeta gráfica acelerada —
+> *GPU*) hay un nuevo **perfil `gemini`** que usa Google AI Studio en
+> la nube con cuota gratuita. Configuración en la sección 5 de la
+> guía.
+
+---
+
 ## 1. Descripción general
 
 En esta práctica el grupo evoluciona el sistema multiagente de Villa Olivar del Nivel 1 para dotarlo de **razonamiento LLM**. Los cinco agentes (Centralita 112, Bomberos, Sanitario, Policía y Servicios Municipales) mantienen su identidad XMPP, sus comportamientos (*behaviours*) y su comunicación FIPA-ACL, pero ahora delegan la toma de decisiones a un modelo de lenguaje grande (LLM) a través de SPADE-LLM. El principio arquitectónico de la asignatura se aplica de forma literal: **«SPADE como esqueleto, LLM como cerebro»**.
@@ -74,12 +103,13 @@ El agente supervisor del profesor (`profesor_emergencias@sinbad2.ujaen.es`) es u
 
 ### 3.4. Conexión con el LLM
 
-Los agentes se conectan a Ollama mediante `LLMProvider`. Existen dos perfiles definidos en `config.yaml`:
+Los agentes se conectan al proveedor LLM mediante `LLMProvider`. Existen tres perfiles definidos en `config.yaml`:
 
-- **Perfil local (obligatorio para desarrollo):** Ollama en Docker (`localhost:11434`) con modelos ligeros (`llama3.2:3b`, `gemma3:4b`). Se usa **siempre** para desarrollo fuera del laboratorio. El fichero `docker-compose.yml` proporcionado levanta el contenedor necesario.
-- **Perfil servidor:** Ollama en `sinbad2ia.ujaen.es:8050` con modelos de mayor capacidad (`llama3:8b`, `qwen3:32b`). **Solo accesible desde la red del laboratorio.** No es obligatorio que el sistema funcione con este perfil en esta etapa, pero sí es recomendable probarlo en las sesiones presenciales.
+- **Perfil `local`:** Ollama en Docker (`localhost:11434`) con modelos ligeros (`llama3.2:3b`, `gemma3:4b`). Se usa **siempre** para desarrollo fuera del laboratorio cuando el equipo tenga RAM/CPU suficientes. El fichero `docker-compose.yml` proporcionado levanta el contenedor necesario.
+- **Perfil `servidor`:** Ollama en `sinbad2ia.ujaen.es:8050` con modelos de mayor capacidad (`llama3:8b`, `qwen3:32b`). **Solo accesible desde la red del laboratorio.** No es obligatorio que el sistema funcione con este perfil en esta etapa, pero sí es recomendable probarlo en las sesiones presenciales.
+- **Perfil `gemini`:** API de Google AI Studio (`gemini-2.5-flash` por defecto) usando una clave de API (*API key*) gratuita. Es la alternativa para alumnos cuyo equipo no puede ejecutar modelos Ollama con fluidez (≤ 8 GB de memoria RAM, sin tarjeta gráfica acelerada — *GPU*) y que están fuera de la red del laboratorio. Requiere registrarse en [aistudio.google.com/apikey](https://aistudio.google.com/apikey) y exportar la clave en `GOOGLE_API_KEY`. Detalles, cuotas y errores típicos en [`docs/verificacion_servicios.md`](docs/verificacion_servicios.md).
 
-La selección del perfil se realiza mediante el campo `perfil_llm_activo` en `config.yaml`. Cuando se usa ADK con LiteLLM, los modelos llevan el prefijo `"ollama/"` (por ejemplo, `"ollama/llama3.2:3b"`).
+La selección del perfil se realiza mediante el campo `perfil_llm_activo` en `config.yaml`. Cuando se usa Ollama con ADK + LiteLLM, los modelos llevan el prefijo `"ollama/"` (por ejemplo, `"ollama/llama3.2:3b"`); para Gemini, ADK lo soporta de forma nativa sin prefijo.
 
 ---
 
@@ -739,9 +769,18 @@ docker compose up -d
 curl http://localhost:11434          # Ollama: "Ollama is running"
 nc -zv localhost 5222                # Prosody: "Connection succeeded"
 
+# Verificación exhaustiva (XMPP + LLM en una sola pasada)
+python verificar_conexion.py
+
 # Terminal 2: Ejecutar el sistema de agentes
 python main.py
 ```
+
+> **Recomendado**: ejecuta `python verificar_conexion.py` antes de
+> lanzar el sistema cada vez que cambies de red o de perfil. Es
+> mucho más rápido que diagnosticar a posteriori por qué un agente
+> no responde. Detalles en
+> [`docs/verificacion_servicios.md`](docs/verificacion_servicios.md).
 
 > **Nota:** ya no es necesario ejecutar `spade run` para levantar un servidor XMPP local. El contenedor Docker de Prosody lo sustituye.
 
