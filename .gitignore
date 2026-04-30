@@ -167,3 +167,6 @@ venv-nivel2/
 
 ### Claude Code ###
 .claude
+
+# Persistencia local del agente supervisor del profesor
+data/

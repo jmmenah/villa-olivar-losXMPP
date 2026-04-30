@@ -1,0 +1,72 @@
+# =============================================================================
+# Configuración del agente supervisor del profesor — Villa Olivar (Nivel 2)
+# =============================================================================
+# Este fichero contiene la configuración específica del banco de pruebas que
+# el profesor usa para corregir las entregas de los grupos. Los datos de
+# conexión XMPP se reaprovechan del config.yaml del proyecto; aquí solo
+# vive lo propio del supervisor.
+
+# ─── Identidad del supervisor ────────────────────────────────────────────────
+identidad:
+  usuario: "profesor_emergencias"
+  contrasena: "profesor_emergencias_pass"
+
+# ─── Servidor web del dashboard ──────────────────────────────────────────────
+web:
+  puerto: 10100
+  host: "0.0.0.0"
+  abrir_navegador: true
+  # Autenticación HTTP Basic opcional. Si usuario y contraseña están
+  # vacíos, el dashboard queda abierto. Útil para sesiones compartidas
+  # del laboratorio.
+  auth_usuario: ""
+  auth_contrasena: ""
+
+# ─── Persistencia SQLite ─────────────────────────────────────────────────────
+# El supervisor guarda cada ejecución en una BD SQLite para que el modo
+# consulta pueda revisarla a posteriori. La BD se crea automáticamente en
+# la ruta indicada si no existe. Cuando la BD está vacía, el modo
+# consulta siembra una "ejecución demo" con el catálogo de muestra para
+# que el dashboard tenga algo que mostrar desde el primer arranque.
+persistencia:
+  ruta_db: "data/supervisor.db"
+  descripcion_sesion: ""        # Texto libre para localizar la sesión
+
+# ─── Tiempos del autómata de seguimiento ────────────────────────────────────
+# Los grupos pueden leer estos mismos valores en sus tests para evitar
+# acoplarse a literales. Ver caracteristicas_para_tests_grupo.md §3.2.
+timeouts:
+  agree_segundos: 5
+  informe_segundos: 90
+  consulta_estado_segundos: 2
+
+# ─── Inyección de incidentes ─────────────────────────────────────────────────
+inyeccion:
+  # Intervalo entre inyecciones consecutivas a un grupo (segundos).
+  intervalo_segundos: 30
+  # Si está activado, el supervisor inyecta automáticamente al arrancar.
+  # En la primera etapa se deja desactivado: la inyección se gobierna
+  # desde el dashboard o por comandos manuales en iteraciones
+  # posteriores.
+  automatica: false
+
+# ─── Grupos a corregir ───────────────────────────────────────────────────────
+# Lista de grupos sobre los que el supervisor inyecta incidentes. En
+# arranques sin grupos vivos esta lista puede quedar vacía: el dashboard
+# se alimenta entonces del catálogo de escenarios de muestra.
+grupos: []
+# Ejemplo de grupo real:
+# grupos:
+#   - id: "fenix"
+#     nombre: "Equipo Fénix"
+#     jid_centralita: "centralita_fenix@localhost"
+
+# ─── Modo de arranque por defecto ────────────────────────────────────────────
+# Se puede sobreescribir desde la línea de órdenes de profesor_main.py.
+# Modos disponibles:
+# - "consulta": no se conecta a XMPP, abre el dashboard sobre la BD
+#   SQLite y siembra una ejecución demo si está vacía.
+# - "activo":   se conecta a XMPP, crea una ejecución nueva en la BD
+#   y queda a la espera de inyectar incidentes a los grupos definidos
+#   arriba.
+modo_arranque: "consulta"
