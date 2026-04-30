@@ -95,6 +95,20 @@ Component "conference.localhost" "muc"
     -- Cualquier usuario puede crear salas (los agentes las crean al unirse)
     restrict_room_creation = false
 
+    -- ─── Supervisor único en cada sala recién creada ──────────────────────
+    -- Solo el JID indicado aquí recibe afiliación 'admin' al entrar en
+    -- cualquier sala MUC recién creada. Esa afiliación es persistente y
+    -- la asigna Prosody (no el cliente), por lo que un alumno no puede
+    -- obtenerla modificando código Python: garantiza que el "agente del
+    -- profesor" sea único en la sala y no pueda ser suplantado por otro
+    -- agente con el mismo nick.
+    --
+    -- En el servidor de la asignatura el JID equivalente sería:
+    --   "profesor_emergencias@sinbad2.ujaen.es"
+    -- (basta con tener registrada esa cuenta; la directiva equivalente se
+    -- aplicará en su prosody.cfg cuando se publique el escenario real).
+    muc_room_default_admins = { "profesor_emergencias@localhost" }
+
     -- Desactivar el bloqueo de salas recién creadas. Sin esto, Prosody
     -- deja la sala en estado "locked" hasta que el dueño envíe el
     -- formulario de configuración (cosa que SPADE no hace), impidiendo
