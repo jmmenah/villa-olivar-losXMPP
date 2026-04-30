@@ -11,7 +11,15 @@
 --     SPADE pueden crear sus propias cuentas al conectarse por primera vez.
 --   - Salas MUC (Multi-User Chat) en conference.localhost: permite el
 --     descubrimiento entre agentes mediante salas compartidas por rol.
---   - Sin cifrado TLS obligatorio: simplifica el desarrollo local.
+--   - STARTTLS opcional con certificado self-signed: el cifrado obligatorio
+--     queda desactivado, pero el servidor sí ofrece STARTTLS para que
+--     slixmpp ≥ 1.12 acepte SASL PLAIN/SCRAM (ver bloque "Seguridad").
+
+-- ─── Modo de ejecución ───────────────────────────────────────────────────────
+-- En el contenedor Docker el proceso debe permanecer en primer plano para
+-- que Docker lo gestione correctamente; si Prosody se demoniza, el
+-- contenedor cree que el proceso ha terminado y se reinicia en bucle.
+daemonize = false
 
 -- ─── Administradores ─────────────────────────────────────────────────────────
 -- En desarrollo local no se necesitan cuentas de administrador.
@@ -23,6 +31,7 @@ modules_enabled = {
     -- Módulos base de Prosody
     "roster";           -- Gestión de listas de contactos
     "saslauth";         -- Autenticación SASL
+    "tls";              -- STARTTLS (necesario para slixmpp ≥ 1.12)
     "disco";            -- Descubrimiento de servicios (XEP-0030)
     "posix";            -- Integración con sistemas POSIX (señales, PID)
     "register";         -- Registro de cuentas desde el cliente (in-band)
@@ -40,11 +49,24 @@ modules_enabled = {
 allow_registration = true
 
 -- ─── Seguridad ───────────────────────────────────────────────────────────────
--- Para desarrollo local se desactiva el cifrado obligatorio.
--- En el servidor de la asignatura (sinbad2.ujaen.es) el cifrado sí está activo.
+-- Para desarrollo local se desactiva el cifrado OBLIGATORIO, pero sí se
+-- ofrece STARTTLS opcional. slixmpp ≥ 1.12 (cliente XMPP de SPADE) rechaza
+-- los mecanismos SASL PLAIN y SCRAM-SHA-1 sobre TCP plano; con STARTTLS
+-- disponible, el cliente negocia un canal cifrado y los acepta sin
+-- necesidad de parches en el lado Python.
 c2s_require_encryption = false
 s2s_require_encryption = false
 allow_unencrypted_plain_auth = true
+
+-- ─── Certificado TLS para STARTTLS ───────────────────────────────────────────
+-- El certificado self-signed se genera en el entrypoint del contenedor
+-- (ver docker-compose.yml). Prosody 0.11 también lo detectaría
+-- automáticamente desde /etc/prosody/certs, pero lo declaramos explícito
+-- para que la configuración sea reproducible y autodocumentada.
+ssl = {
+    certificate = "/etc/prosody/certs/localhost.crt";
+    key = "/etc/prosody/certs/localhost.key";
+}
 
 -- ─── Autenticación ───────────────────────────────────────────────────────────
 -- Se usa autenticación interna en texto plano (adecuada para desarrollo local).
