@@ -16,11 +16,12 @@
 #   docker compose exec ollama ollama pull llama3.2:3b     # Descargar modelo
 #   docker compose logs -f                                 # Ver logs
 #   docker compose down                                    # Detener todo
+#   docker compose down -v                                 # Detener y borrar datos
 #
 # Verificación:
 #   curl http://localhost:11434/api/tags      # Modelos LLM disponibles
-#   nmap -p 5222 localhost                    # Puerto XMPP abierto
-#   python -c "import spade; print('OK')"    # Conexión SPADE
+#   nc -zv localhost 5222                     # Puerto XMPP abierto
+#   python verificar_conexion.py              # Pila completa XMPP + LLM
 #
 # Volúmenes compartidos:
 #   Los volúmenes usan nombres fijos (ssmmaa-*) para que todos los proyectos
@@ -34,7 +35,11 @@ services:
   #     crean su cuenta al conectarse por primera vez.
   #   - Salas MUC en conference.localhost: permiten el descubrimiento entre
   #     agentes mediante salas compartidas por rol (centralitas, bomberos, etc.).
-  #   - Sin cifrado TLS obligatorio (desarrollo local).
+  #   - STARTTLS opcional: el cifrado obligatorio queda desactivado, pero el
+  #     servidor sí ofrece STARTTLS porque slixmpp ≥ 1.12 (cliente XMPP de
+  #     SPADE) rechaza los mecanismos SASL PLAIN y SCRAM-SHA-1 sobre TCP
+  #     plano. Con STARTTLS disponible, el cliente negocia un canal cifrado
+  #     y los acepta.
   #
   # La configuración completa está en xmpp/prosody.cfg.lua.
   prosody:
@@ -47,6 +52,30 @@ services:
     volumes:
       - ./xmpp/prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro
       - prosody_data:/var/lib/prosody
+    # ── Certificado TLS self-signed para STARTTLS ──────────────────────────
+    # Se genera en el primer arranque (si aún no existe) y se deja en
+    # /etc/prosody/certs, donde Prosody lo detecta automáticamente al
+    # iniciar. El certificado autofirmado dura 10 años: válido para
+    # desarrollo local y reproducible entre arranques (gracias al volumen
+    # persistente prosody_data).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -f /etc/prosody/certs/localhost.crt ]; then
+          echo "[entrypoint] Generando certificado self-signed para localhost...";
+          mkdir -p /etc/prosody/certs;
+          openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -subj "/CN=localhost" \
+            -keyout /etc/prosody/certs/localhost.key \
+            -out /etc/prosody/certs/localhost.crt;
+        fi;
+        # Ajustar propietario y permisos para que el usuario "prosody"
+        # del contenedor pueda leer la clave privada en cada arranque.
+        chown -R prosody:prosody /etc/prosody/certs;
+        chmod 644 /etc/prosody/certs/localhost.crt;
+        chmod 640 /etc/prosody/certs/localhost.key;
+        exec /entrypoint.sh prosody
     restart: unless-stopped
 
   # ── Servidor LLM (Ollama) ──────────────────────────────────────────────────
