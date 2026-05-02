@@ -149,12 +149,15 @@ automáticamente si el grupo usa `reply_to()`.
 
 - **`timeout_agree`** (por defecto 5 s) — Si la Centralita no confirma en este
   plazo, el seguimiento pasa a estado `TIMEOUT` (ver §7).
-- **`timeout_informe`** (por defecto 90 s) — Tiempo máximo entre recibir el
+- **`timeout_informe`** (por defecto 180 s) — Tiempo máximo entre recibir el
   `agree` y recibir el `inform` con el informe final. El valor es generoso
   porque la coordinación interna del grupo incluye invocaciones al LLM, que
-  pueden tardar varios segundos por llamada.
+  son impredecibles: con los modelos que usan los alumnos (Ollama local, gama
+  3B–8B) una secuencia de varias llamadas puede acumular fácilmente decenas
+  de segundos.
 
-Ambos valores se leen de configuración. Los `90 s` son un punto de partida; se
+Ambos valores se leen de configuración. Los `180 s` son un punto de partida
+holgado para no penalizar a un grupo solo porque su LLM esté lento; se
 ajustarán cuando se disponga de medidas reales.
 
 ---
@@ -280,9 +283,9 @@ agente_profesor/
 │   └── sondeo.py ···················· SondeoEstadoBehaviour (opcional)
 └── tests/
     ├── __init__.py
-    ├── test_seguimientos.py ········· Tests del autómata (puros)
-    ├── test_parseo_respuestas.py ···· Tests de parseo Pydantic
-    └── test_supervisor_integracion.py Tests con Prosody local (marcados)
+    ├── test_seguimientos.py ········· Pruebas del autómata (puras)
+    ├── test_parseo_respuestas.py ···· Pruebas de parseo Pydantic
+    └── test_supervisor_integracion.py Pruebas con Prosody local (marcadas)
 
 docs/agente_profesor/
 ├── diseno_inicial.md ················ Este documento
@@ -293,13 +296,14 @@ docs/agente_profesor/
     └── ciclo_vida_seguimiento.svg
 ```
 
-Los tests se separan en dos niveles:
+Las pruebas se separan en dos niveles:
 
-- **Puros** (`test_seguimientos.py`, `test_parseo_respuestas.py`) — No requieren
-  servidor XMPP ni red. Se ejecutan siempre.
-- **Integración** (`test_supervisor_integracion.py`) — Arrancan Prosody en
-  Docker y uno o dos agentes ficticios que simulan un grupo. Se marcan con
-  `@pytest.mark.integration` para poder excluirlos cuando no hay Docker.
+- **Puras** (`test_seguimientos.py`, `test_parseo_respuestas.py`)
+  — No requieren servidor XMPP ni red. Se ejecutan siempre.
+- **Integración** (`test_supervisor_integracion.py`) — Arrancan
+  Prosody en Docker y uno o dos agentes ficticios que simulan un
+  grupo. Se marcan con `@pytest.mark.integration` para poder
+  excluirlas cuando no hay Docker.
 
 ---
 
@@ -309,10 +313,11 @@ Las siguientes cuestiones quedan intencionadamente sin resolver en este
 documento inicial. Se decidirán durante la implementación o después de las
 primeras ejecuciones reales.
 
-1. **Orquestación de múltiples grupos en paralelo.** ¿El supervisor inyecta a
-   todos los grupos en ronda (*round-robin*), por lotes, o permite inyecciones
-   simultáneas con control de contención? La primera versión usará
-   ronda simple para simplificar el diagnóstico.
+1. **Orquestación de múltiples grupos en paralelo.** ¿El supervisor
+   inyecta a todos los grupos por rotación cíclica (*round-robin*),
+   por lotes, o permite inyecciones simultáneas con control de
+   contención? La primera versión usará rotación cíclica simple para
+   simplificar el diagnóstico.
 
 2. **Persistencia de los resultados.** ¿Se vuelcan los seguimientos cerrados a
    un fichero JSON, a una base de datos SQLite o a un simple CSV? Un fichero
@@ -324,9 +329,10 @@ primeras ejecuciones reales.
    para poder verificar el Hito 5 del Nivel 2 (README §9).
 
 4. **Política frente a respuestas mal formadas.** Cuando llegue un `inform` no
-   parseable, el estado `FALLIDO` registra el cuerpo original. Queda por decidir
-   si además se envía al grupo una `not-understood` (útil pedagógicamente) o se
-   limita a anotar el fallo en el log (más neutro como banco de pruebas).
+   parseable, el estado `FALLIDO` registra el cuerpo original. Queda
+   por decidir si además se envía al grupo una `not-understood` (útil
+   pedagógicamente) o se limita a anotar el fallo en el registro
+   cronológico (*log*) (más neutro como banco de pruebas).
 
 5. **Modo de ejecución de las consultas de estado.** La versión inicial deja el
    sondeo como comportamiento opcional, desactivado por defecto, para evitar
@@ -356,13 +362,13 @@ previsible cuyo contrato está publicado.
 
 ## 12. Próximos pasos
 
-1. Implementar `seguimientos.py` con el autómata de la figura 4 y sus tests
-   puros. Es la pieza central y no depende de SPADE.
+1. Implementar `seguimientos.py` con el autómata de la figura 4 y
+   sus pruebas puras. Es la pieza central y no depende de SPADE.
 2. Definir `config_profesor.yaml` con un único grupo de prueba y un escenario
    inicial (`derrame_quimico`).
 3. Implementar `SupervisorEmergencias` con los comportamientos `Inyector`,
    `Receptor` y `Vigilante`. Dejar el `SondeoEstado` para una segunda iteración.
-4. Crear un test de integración con un grupo ficticio simulado, arrancado sobre
+4. Crear una prueba de integración con un grupo ficticio simulado, arrancada sobre
    el Prosody local del `docker-compose.yml` del proyecto.
 5. Revisar el documento tras la primera ejecución real y consolidar las
    decisiones abiertas de la sección §10.

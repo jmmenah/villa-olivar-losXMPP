@@ -45,7 +45,8 @@ docker compose up -d
 # Esperar 2-3 segundos a que Prosody arranque
 sleep 3
 
-# Ver el log del entrypoint: la primera vez genera el certificado
+# Ver el registro (*log*) del punto de entrada (*entrypoint*):
+# la primera vez genera el certificado.
 docker compose logs prosody | head -30
 ```
 
@@ -79,10 +80,11 @@ openssl s_client -connect localhost:5222 -starttls xmpp -quiet </dev/null \
   | head -20
 ```
 
-Debes ver el handshake TLS (cabeceras `CONNECTED`, certificado
-self-signed con `subject=CN=localhost`, `Verification: self-signed
-certificate`). Si recibes `connection refused` o `no STARTTLS`,
-revisa los pasos de la sección 3.
+Debes ver el saludo (en inglés *handshake*) TLS: cabeceras
+`CONNECTED`, certificado autofirmado (*self-signed*) con
+`subject=CN=localhost`, `Verification: self-signed certificate`.
+Si recibes `connection refused` o `no STARTTLS`, revisa los pasos
+de la sección 3.
 
 ### 2.4. Comprobación del certificado
 
@@ -101,7 +103,7 @@ validez de 10 años.
 
 | Síntoma | Causa probable | Solución |
 |---|---|---|
-| `not-authorized` al arrancar un agente | El parche de `utils.py` se quitó pero el contenedor **antiguo** (sin TLS) sigue corriendo. | `docker compose down -v && docker compose up -d` para regenerar el certificado y reiniciar Prosody con la nueva configuración. |
+| `not-authorized` al arrancar un agente | El parche de `utils.py` se retiró pero el contenedor **antiguo** (sin TLS) sigue en ejecución. | `docker compose down -v && docker compose up -d` para regenerar el certificado y reiniciar Prosody con la nueva configuración. |
 | `Connection refused` en `localhost:5222` | El contenedor no arranca. Mirar `docker compose logs prosody`: si Prosody se daemoniza, el contenedor entra en bucle. | Verificar que `daemonize = false` está en `xmpp/prosody.cfg.lua` (línea 24). |
 | `SSL: WRONG_VERSION_NUMBER` | El cliente espera TLS desde el primer byte (`xmpps://`) en lugar de STARTTLS. | SPADE usa STARTTLS por defecto en el puerto 5222; no cambies a 5223. |
 | Prosody arranca pero falla `openssl s_client … -starttls xmpp` | El módulo `tls` no está cargado. | Verificar que `"tls"` está en `modules_enabled` de `prosody.cfg.lua`. |
@@ -143,9 +145,10 @@ nada con el contenedor TLS y solo añaden ruido a `utils.py`.
 ### 5.1. Por qué slixmpp ≥ 1.12 rechaza SASL en TCP plano
 
 Es una decisión de seguridad: PLAIN expone la contraseña en claro
-y SCRAM-SHA-1 también es vulnerable a *downgrade* si no hay
-canal cifrado. La RFC 4422 recomienda no permitirlos sin TLS y los
-clientes modernos lo aplican por defecto.
+y SCRAM-SHA-1 también es vulnerable a un ataque de degradación
+(en inglés *downgrade*) si no hay canal cifrado. La RFC 4422
+recomienda no permitirlos sin TLS y los clientes modernos lo
+aplican por defecto.
 
 ### 5.2. Cómo se valida el certificado self-signed
 
@@ -159,12 +162,12 @@ y `verify_security=true`.
 ### 5.3. Persistencia del certificado entre reinicios
 
 El volumen `ssmmaa-prosody-data` (montado en `/var/lib/prosody`)
-**no** persiste `/etc/prosody/certs`. Por eso el entrypoint
-comprueba si el certificado ya existe y solo lo genera cuando
-falta. Como `/etc/prosody/certs` está dentro de la imagen — no
-en un volumen — al borrar el contenedor con `docker compose down`
-(sin `-v`) el certificado **se mantiene**; con `-v` se pierde y
-se regenera en el siguiente arranque.
+**no** persiste `/etc/prosody/certs`. Por eso el punto de entrada
+(*entrypoint*) comprueba si el certificado ya existe y solo lo
+genera cuando falta. Como `/etc/prosody/certs` está dentro de la
+imagen —no en un volumen—, al borrar el contenedor con
+`docker compose down` (sin `-v`) el certificado **se mantiene**;
+con `-v` se pierde y se regenera en el siguiente arranque.
 
 ### 5.4. Supervisor único en las salas MUC
 
@@ -212,13 +215,13 @@ laboratorio sigue funcionando igual.
 
 ---
 
-## 6. Checklist final
+## 6. Lista de comprobación final (*checklist*)
 
 - [ ] `docker compose down -v && docker compose up -d` no devuelve errores.
 - [ ] `docker compose logs prosody` muestra "Generando certificado…" la primera vez y "Started on listener: tcp ports 5222 5269" siempre.
 - [ ] `nc -zv localhost 5222` devuelve "Connection succeeded".
-- [ ] `openssl s_client -connect localhost:5222 -starttls xmpp` devuelve un certificado self-signed con `CN=localhost`.
-- [ ] `python verificar_conexion.py xmpp` pasa todos los chequeos.
+- [ ] `openssl s_client -connect localhost:5222 -starttls xmpp` devuelve un certificado autofirmado (*self-signed*) con `CN=localhost`.
+- [ ] `python verificar_conexion.py xmpp` pasa todas las comprobaciones.
 - [ ] `grep -c parche_xmpp utils.py` devuelve `0` (el parche obsoleto se ha retirado).
 - [ ] `python main.py` arranca el sistema sin errores de autenticación.
 - [ ] `grep muc_room_default_admins xmpp/prosody.cfg.lua` muestra el JID `profesor_emergencias@localhost` como único administrador.

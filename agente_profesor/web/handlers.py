@@ -19,7 +19,8 @@ Endpoints:
 - ``GET  /supervisor/api/stream``                   SSE en tiempo real.
 - ``GET  /supervisor/api/csv/{tipo}``               Exportación CSV en vivo.
 - ``GET  /supervisor/api/ejecuciones/{id}/csv/{t}`` Exportación CSV histórica.
-- ``POST /supervisor/api/finalizar``                Cierre desde el dashboard.
+- ``POST /supervisor/api/inyectar``                 Inyección manual desde el panel.
+- ``POST /supervisor/api/finalizar``                Cierre desde el panel.
 - ``GET  /supervisor/static/<fichero>``             Estáticos (CSS/JS).
 
 Los handlers acceden al supervisor mediante ``request.app["agente"]``,
@@ -27,15 +28,21 @@ que se inyecta al registrar las rutas.
 """
 import asyncio
 import base64
+import contextlib
 import csv
 import io
 import json
 import logging
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 from aiohttp import web
+
+from agente_profesor.persistencia.almacen_supervisor import (
+    AlmacenSupervisor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +57,14 @@ ESTADOS_OK = frozenset({"RESUELTO"})
 ESTADOS_KO = frozenset({"RECHAZADO", "TIMEOUT", "FALLIDO"})
 
 _TIPOS_CSV_VALIDOS = ("seguimientos", "resumen", "log")
+
+# Subdirectorio (relativo a la carpeta de la BD SQLite) donde se vuelcan
+# los CSV automáticos al pulsar Finalizar. Cada finalización crea su
+# propia carpeta con marca temporal para no sobrescribir las anteriores.
+NOMBRE_CARPETA_EXPORTACIONES = "exportaciones_csv"
+
+# Formato de la marca temporal usada como nombre de la subcarpeta.
+FORMATO_MARCA_CARPETA_EXPORT = "%Y%m%d-%H%M%S"
 
 _DIR_WEB = os.path.dirname(os.path.abspath(__file__))
 _DIR_TEMPLATES = os.path.join(_DIR_WEB, "templates")
@@ -228,6 +243,11 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         agente, "es_agente_vivo", True,
     )
 
+    # Estados de los agentes (sondeo de telemetría). Lo aplanamos a
+    # lista porque el frontend lo consume así.
+    estados_agentes_dict = getattr(agente, "estados_agentes", {}) or {}
+    estados_agentes = list(estados_agentes_dict.values())
+
     resultado = {
         "supervisor": {
             "jid": str(getattr(agente, "jid", "profesor_emergencias@—")),
@@ -237,6 +257,7 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         "grupos": grupos,
         "seguimientos": seguimientos,
         "resumen": _resumen_metricas(seguimientos),
+        "estados_agentes": estados_agentes,
         "log": log_eventos,
         "timestamp": datetime.now().strftime("%H:%M:%S"),
     }
@@ -325,18 +346,50 @@ def _almacen_de(agente):
     return resultado
 
 
+@contextlib.contextmanager
+def _almacen_lectura(agente):
+    """Devuelve un almacén apto para operaciones de solo lectura.
+
+    Si el agente conserva un almacén abierto se reutiliza tal cual y
+    no se cierra al salir del bloque ``with``. Si el almacén principal
+    ya se ha cerrado (por ejemplo tras pulsar Finalizar pero el panel
+    sigue abierto en el navegador), se abre una conexión transitoria
+    contra ``agente.ruta_db`` que se cierra al finalizar el bloque.
+    De este modo los endpoints de consulta histórica siguen
+    funcionando sin alterar la semántica del apagado ordenado.
+
+    Patrón tomado del supervisor de TicTacToe
+    (``web/supervisor_handlers.py::_almacen_lectura``).
+    """
+    almacen_vivo = getattr(agente, "almacen", None)
+    almacen_transitorio: Optional[AlmacenSupervisor] = None
+    try:
+        if almacen_vivo is not None:
+            yield almacen_vivo
+        else:
+            ruta_db = getattr(agente, "ruta_db", "")
+            if ruta_db and os.path.exists(ruta_db):
+                almacen_transitorio = AlmacenSupervisor(ruta_db)
+                yield almacen_transitorio
+            else:
+                yield None
+    finally:
+        if almacen_transitorio is not None:
+            almacen_transitorio.cerrar()
+
+
 async def handler_lista_ejecuciones(
     request: web.Request,
 ) -> web.Response:
     """Lista todas las ejecuciones almacenadas."""
     agente = request.app["agente"]
-    almacen = _almacen_de(agente)
 
     cuerpo: dict
-    if almacen is None:
-        cuerpo = {"ejecuciones": []}
-    else:
-        cuerpo = {"ejecuciones": almacen.listar_ejecuciones()}
+    with _almacen_lectura(agente) as almacen:
+        if almacen is None:
+            cuerpo = {"ejecuciones": []}
+        else:
+            cuerpo = {"ejecuciones": almacen.listar_ejecuciones()}
 
     respuesta = web.json_response(cuerpo)
     return respuesta
@@ -351,37 +404,43 @@ async def handler_detalle_ejecucion(
     frontend lo represente sin cambios.
     """
     agente = request.app["agente"]
-    almacen = _almacen_de(agente)
     id_texto = request.match_info.get("id", "")
 
     respuesta: web.Response
-    if almacen is None or not id_texto.isdigit():
+    if not id_texto.isdigit():
         respuesta = web.json_response(
             {"error": "Ejecución no disponible"}, status=404,
         )
-    else:
-        ejec_id = int(id_texto)
-        datos = almacen.obtener_ejecucion(ejec_id)
-        if not datos.get("metadatos"):
+        return respuesta
+
+    with _almacen_lectura(agente) as almacen:
+        if almacen is None:
             respuesta = web.json_response(
-                {"error": f"Ejecución #{ejec_id} no encontrada"},
-                status=404,
+                {"error": "Ejecución no disponible"}, status=404,
             )
         else:
-            cuerpo = {
-                "supervisor": {
-                    "jid": "profesor_emergencias@(histórico)",
-                    "modo": datos["metadatos"].get("modo", ""),
-                    "es_vivo": False,
-                    "ejecucion": datos["metadatos"],
-                },
-                "grupos": datos["grupos"],
-                "seguimientos": datos["seguimientos"],
-                "resumen": _resumen_metricas(datos["seguimientos"]),
-                "log": datos["log"],
-                "timestamp": datetime.now().strftime("%H:%M:%S"),
-            }
-            respuesta = web.json_response(cuerpo)
+            ejec_id = int(id_texto)
+            datos = almacen.obtener_ejecucion(ejec_id)
+            if not datos.get("metadatos"):
+                respuesta = web.json_response(
+                    {"error": f"Ejecución #{ejec_id} no encontrada"},
+                    status=404,
+                )
+            else:
+                cuerpo = {
+                    "supervisor": {
+                        "jid": "profesor_emergencias@(histórico)",
+                        "modo": datos["metadatos"].get("modo", ""),
+                        "es_vivo": False,
+                        "ejecucion": datos["metadatos"],
+                    },
+                    "grupos": datos["grupos"],
+                    "seguimientos": datos["seguimientos"],
+                    "resumen": _resumen_metricas(datos["seguimientos"]),
+                    "log": datos["log"],
+                    "timestamp": datetime.now().strftime("%H:%M:%S"),
+                }
+                respuesta = web.json_response(cuerpo)
     return respuesta
 
 
@@ -496,7 +555,6 @@ async def handler_csv(request: web.Request) -> web.Response:
 async def handler_csv_ejecucion(request: web.Request) -> web.Response:
     """Exporta seguimientos/resumen/log de una ejecución pasada."""
     agente = request.app["agente"]
-    almacen = _almacen_de(agente)
     id_texto = request.match_info.get("id", "")
     tipo = request.match_info.get("tipo", "")
 
@@ -505,33 +563,41 @@ async def handler_csv_ejecucion(request: web.Request) -> web.Response:
         respuesta = web.Response(
             text=f"Tipo '{tipo}' no válido", status=400,
         )
-    elif almacen is None or not id_texto.isdigit():
+        return respuesta
+    if not id_texto.isdigit():
         respuesta = web.Response(
             text="Ejecución no disponible", status=404,
         )
-    else:
-        ejec_id = int(id_texto)
-        datos = almacen.obtener_ejecucion(ejec_id)
-        if not datos.get("metadatos"):
+        return respuesta
+
+    with _almacen_lectura(agente) as almacen:
+        if almacen is None:
             respuesta = web.Response(
-                text=f"Ejecución #{ejec_id} no encontrada",
-                status=404,
+                text="Ejecución no disponible", status=404,
             )
         else:
-            seguimientos = datos["seguimientos"]
-            log_eventos = datos["log"]
-
-            if tipo == "seguimientos":
-                contenido = _csv_seguimientos(seguimientos)
-            elif tipo == "resumen":
-                contenido = _csv_resumen(seguimientos)
+            ejec_id = int(id_texto)
+            datos = almacen.obtener_ejecucion(ejec_id)
+            if not datos.get("metadatos"):
+                respuesta = web.Response(
+                    text=f"Ejecución #{ejec_id} no encontrada",
+                    status=404,
+                )
             else:
-                contenido = _csv_log(log_eventos)
+                seguimientos = datos["seguimientos"]
+                log_eventos = datos["log"]
 
-            respuesta = _respuesta_csv(
-                contenido,
-                f"supervisor_ejec{ejec_id}_{tipo}.csv",
-            )
+                if tipo == "seguimientos":
+                    contenido = _csv_seguimientos(seguimientos)
+                elif tipo == "resumen":
+                    contenido = _csv_resumen(seguimientos)
+                else:
+                    contenido = _csv_log(log_eventos)
+
+                respuesta = _respuesta_csv(
+                    contenido,
+                    f"supervisor_ejec{ejec_id}_{tipo}.csv",
+                )
     return respuesta
 
 
@@ -600,12 +666,156 @@ async def handler_sse(request: web.Request) -> web.StreamResponse:
     return respuesta
 
 
-# ─── Finalización desde el dashboard ────────────────────────────────────────
+# ─── Inyección manual desde el panel ────────────────────────────────────────
+
+async def handler_escenarios(request: web.Request) -> web.Response:
+    """Lista las claves del catálogo de escenarios.
+
+    El panel usa esta lista para alimentar el selector del mini
+    formulario que aparece al pulsar "Inyectar incidente". Vive como
+    endpoint independiente porque el catálogo es estático en
+    ejecución y así evitamos enviarlo en cada ``/api/state``.
+    """
+    # Importación local: el catálogo se construye al importar
+    # agente_profesor.escenarios; mantener el import a nivel de
+    # función evita arrastrar la dependencia en tests que no la
+    # necesitan (los handlers se importan desde varios sitios).
+    from agente_profesor.escenarios import _DEFINICIONES_ESCENARIOS
+
+    cuerpo = {
+        "escenarios": [
+            {
+                "clave": clave,
+                "tipo_emergencia": tipo,
+                "prioridad": prioridad,
+                "ubicacion": ubicacion,
+                "descripcion": descripcion,
+            }
+            for (clave, tipo, prioridad, ubicacion, descripcion)
+            in _DEFINICIONES_ESCENARIOS
+        ],
+    }
+    respuesta = web.json_response(cuerpo)
+    return respuesta
+
+
+async def handler_inyectar(request: web.Request) -> web.Response:
+    """Dispara una inyección manual a un grupo desde el botón del panel.
+
+    Cuerpo JSON esperado::
+
+        {
+          "grupo": "fenix",                  // obligatorio: id del grupo
+          "clave_escenario": "incendio_alta" // opcional; si falta, aleatorio
+        }
+    """
+    agente = request.app["agente"]
+
+    if getattr(agente, "modo", "") != "activo":
+        respuesta = web.json_response(
+            {
+                "error": "El supervisor está en modo consulta; "
+                         "no se pueden inyectar incidentes.",
+            },
+            status=409,
+        )
+        return respuesta
+
+    try:
+        cuerpo = await request.json()
+    except json.JSONDecodeError:
+        cuerpo = {}
+
+    id_grupo = cuerpo.get("grupo", "")
+    clave_escenario = cuerpo.get("clave_escenario") or None
+    if not id_grupo:
+        respuesta = web.json_response(
+            {"error": "Falta el campo 'grupo' en el cuerpo JSON."},
+            status=400,
+        )
+        return respuesta
+
+    seguimiento = await agente.inyectar_manualmente(
+        id_grupo=id_grupo, clave_escenario=clave_escenario,
+    )
+    if seguimiento is None:
+        respuesta = web.json_response(
+            {
+                "error": "No se ha podido inyectar (grupo o "
+                         "escenario desconocido).",
+            },
+            status=400,
+        )
+    else:
+        respuesta = web.json_response({
+            "estado": "inyectado",
+            "id_emergencia": seguimiento.id_emergencia,
+            "grupo": seguimiento.grupo,
+            "tipo_emergencia": seguimiento.tipo_emergencia,
+            "prioridad": seguimiento.prioridad,
+        })
+    return respuesta
+
+
+# ─── Finalización desde el panel ────────────────────────────────────────────
+
+def _volcar_csvs_a_disco(agente) -> Optional[Path]:
+    """Guarda los tres CSV en disco junto al archivo SQLite.
+
+    Crea una subcarpeta con marca temporal dentro de
+    ``<dir_db>/exportaciones_csv/`` y escribe en ella tres ficheros:
+    ``seguimientos.csv``, ``resumen.csv`` y ``log.csv``. Devuelve la
+    ruta absoluta de la carpeta creada, o ``None`` si el agente no
+    tiene una BD configurada (caso defensivo: en operación normal
+    siempre la tiene).
+    """
+    ruta_db = getattr(agente, "ruta_db", "")
+    if not ruta_db:
+        return None
+
+    seguimientos = _seguimientos_como_dicts(agente)
+    log_eventos = list(getattr(agente, "log_eventos", []))
+
+    marca = datetime.now().strftime(FORMATO_MARCA_CARPETA_EXPORT)
+    carpeta_destino = (
+        Path(ruta_db).resolve().parent
+        / NOMBRE_CARPETA_EXPORTACIONES
+        / marca
+    )
+    carpeta_destino.mkdir(parents=True, exist_ok=True)
+
+    contenidos = {
+        "seguimientos.csv": _csv_seguimientos(seguimientos),
+        "resumen.csv":      _csv_resumen(seguimientos),
+        "log.csv":          _csv_log(log_eventos),
+    }
+    for nombre, texto in contenidos.items():
+        (carpeta_destino / nombre).write_text(texto, encoding="utf-8")
+
+    return carpeta_destino
+
 
 async def handler_finalizar(request: web.Request) -> web.Response:
-    """Cierra el supervisor de forma ordenada desde el dashboard."""
+    """Cierra el supervisor de forma ordenada desde el panel.
+
+    Antes de detener el bucle principal, vuelca a disco los tres CSV
+    (seguimientos, resumen, registro) en una subcarpeta junto al
+    archivo SQLite, para que la sesión quede archivada aunque el
+    profesor no haya descargado los CSV manualmente desde el panel.
+    """
+    agente = request.app["agente"]
     evento_parada = request.app.get("evento_parada", None)
     ts = datetime.now().strftime("%H:%M:%S")
+
+    carpeta_export: Optional[Path] = None
+    try:
+        carpeta_export = _volcar_csvs_a_disco(agente)
+    except OSError as err:
+        # No bloqueamos el cierre por un error de E/S al exportar:
+        # registramos la incidencia y seguimos finalizando.
+        logger.error(
+            "No se pudieron volcar los CSV automáticos: %s", err,
+        )
 
     cerrar_todas_las_suscripciones_sse()
 
@@ -615,10 +825,18 @@ async def handler_finalizar(request: web.Request) -> web.Response:
         loop = asyncio.get_event_loop()
         loop.call_later(0.3, evento_parada.set)
 
-    respuesta = web.json_response({
+    cuerpo = {
         "estado": "finalizando",
         "timestamp": ts,
-    })
+        "csv_exportados": carpeta_export is not None,
+        "csv_carpeta": str(carpeta_export) if carpeta_export else "",
+    }
+    if carpeta_export is not None:
+        logger.info(
+            "CSV automáticos guardados en %s al finalizar el supervisor.",
+            carpeta_export,
+        )
+    respuesta = web.json_response(cuerpo)
     return respuesta
 
 
@@ -647,6 +865,12 @@ def registrar_rutas(app: web.Application) -> None:
     app.router.add_get(
         "/supervisor/api/ejecuciones/{id}/csv/{tipo}",
         handler_csv_ejecucion,
+    )
+    app.router.add_get(
+        "/supervisor/api/escenarios", handler_escenarios,
+    )
+    app.router.add_post(
+        "/supervisor/api/inyectar", handler_inyectar,
     )
     app.router.add_post(
         "/supervisor/api/finalizar", handler_finalizar,

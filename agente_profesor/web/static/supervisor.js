@@ -18,6 +18,8 @@
     const URL_STATE          = "/supervisor/api/state";
     const URL_STREAM         = "/supervisor/api/stream";
     const URL_FINALIZAR      = "/supervisor/api/finalizar";
+    const URL_INYECTAR       = "/supervisor/api/inyectar";
+    const URL_ESCENARIOS     = "/supervisor/api/escenarios";
     const URL_LISTA_EJEC     = "/supervisor/api/ejecuciones";
     const URL_DETALLE_EJEC   = (id) => `/supervisor/api/ejecuciones/${id}`;
     const URL_CSV_VIVO       = (t) => `/supervisor/api/csv/${t}`;
@@ -33,6 +35,7 @@
                    por_estado: {}, por_grupo: {}, por_tipo: {},
                    latencia_agree_ms: { mediana: 0, p95: 0, maximo: 0 },
                    latencia_informe_ms: { mediana: 0, p95: 0, maximo: 0 } },
+        estados_agentes: [],
         log: [],
         timestamp: "",
     };
@@ -46,7 +49,7 @@
         { id: "seguimientos", etiqueta: "Seguimientos" },
         { id: "estados",      etiqueta: "Estados de agentes" },
         { id: "resumen",      etiqueta: "Resumen" },
-        { id: "log",          etiqueta: "Log" },
+        { id: "log",          etiqueta: "Registro" },
     ];
 
     // ── Inicialización ────────────────────────────────────────────
@@ -54,6 +57,7 @@
     document.addEventListener("DOMContentLoaded", async () => {
         inicializarTema();
         inicializarReloj();
+        inicializarBotonInyectar();
         inicializarBotonFinalizar();
         inicializarSelectorEjecucion();
         renderizarTabs();
@@ -117,6 +121,151 @@
         setInterval(tick, 1000);
     }
 
+    // ── Botón Inyectar incidente ──────────────────────────────────
+    //
+    // Al pulsar el botón se abre un mini formulario en modal donde
+    // el profesor escoge el grupo destino y el escenario del
+    // catálogo. Si deja "Aleatorio", el backend elige un escenario
+    // al azar (compatibilidad con el comportamiento previo).
+
+    let escenariosCache = null;
+
+    async function cargarEscenariosUnaVez() {
+        if (escenariosCache !== null) return escenariosCache;
+        try {
+            const resp = await fetch(URL_ESCENARIOS);
+            const datos = await resp.json();
+            escenariosCache = datos.escenarios || [];
+        } catch (err) {
+            console.error("Fallo al cargar escenarios:", err);
+            escenariosCache = [];
+        }
+        return escenariosCache;
+    }
+
+    function rellenarSelectGrupo() {
+        const select = document.getElementById("inyectar-grupo");
+        select.innerHTML = "";
+        estado.grupos.forEach((grupo) => {
+            const opcion = document.createElement("option");
+            opcion.value = grupo.id;
+            opcion.textContent = grupo.nombre
+                ? `${grupo.id} — ${grupo.nombre}`
+                : grupo.id;
+            select.appendChild(opcion);
+        });
+    }
+
+    function rellenarSelectEscenario(escenarios) {
+        const select = document.getElementById("inyectar-escenario");
+        // Limpiamos todo menos la opción "aleatorio" que ya está en el HTML.
+        const opcionAleatorio = select.options[0];
+        select.innerHTML = "";
+        select.appendChild(opcionAleatorio);
+        escenarios.forEach((esc) => {
+            const opcion = document.createElement("option");
+            opcion.value = esc.clave;
+            opcion.textContent =
+                `${esc.clave} · ${esc.tipo_emergencia}/${esc.prioridad}`;
+            opcion.title = `${esc.ubicacion} — ${esc.descripcion}`;
+            select.appendChild(opcion);
+        });
+    }
+
+    function abrirDialogoInyectar() {
+        const overlay = document.getElementById("inyectar-overlay");
+        document.getElementById("inyectar-mensaje").textContent = "";
+        rellenarSelectGrupo();
+        overlay.classList.remove("hidden");
+        document.getElementById("inyectar-grupo").focus();
+    }
+
+    function cerrarDialogoInyectar() {
+        document.getElementById("inyectar-overlay")
+            .classList.add("hidden");
+    }
+
+    async function enviarInyeccion(evento) {
+        evento.preventDefault();
+        const idGrupo = document.getElementById("inyectar-grupo").value;
+        const claveEscenario =
+            document.getElementById("inyectar-escenario").value;
+        const boton = document.getElementById("inyectar-confirmar");
+        const mensajeEl = document.getElementById("inyectar-mensaje");
+
+        boton.disabled = true;
+        boton.textContent = "Inyectando…";
+        mensajeEl.textContent = "";
+
+        const cuerpo = { grupo: idGrupo };
+        if (claveEscenario) cuerpo.clave_escenario = claveEscenario;
+
+        try {
+            const resp = await fetch(URL_INYECTAR, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(cuerpo),
+            });
+            const datos = await resp.json().catch(() => ({}));
+            if (resp.ok) {
+                mensajeEl.textContent =
+                    `Inyectado: ${datos.tipo_emergencia}/`
+                    + `${datos.prioridad} a ${datos.grupo}`;
+                mensajeEl.dataset.tono = "ok";
+                setTimeout(cerrarDialogoInyectar, 900);
+            } else {
+                mensajeEl.textContent =
+                    "Error: " + (datos.error || resp.statusText);
+                mensajeEl.dataset.tono = "ko";
+            }
+        } catch (err) {
+            console.error("Fallo al inyectar:", err);
+            mensajeEl.textContent = "Fallo de red al inyectar.";
+            mensajeEl.dataset.tono = "ko";
+        } finally {
+            boton.disabled = false;
+            boton.textContent = "Inyectar";
+        }
+    }
+
+    function inicializarBotonInyectar() {
+        const boton = document.getElementById("sv-inyectar");
+        if (boton === null) return;
+
+        boton.addEventListener("click", async () => {
+            if (estado.supervisor.modo !== "activo") {
+                alert(
+                    "El supervisor está en modo consulta. Para "
+                    + "inyectar incidentes arráncalo con --modo activo.",
+                );
+                return;
+            }
+            if (estado.grupos.length === 0) {
+                alert(
+                    "No hay grupos configurados en "
+                    + "agente_profesor/config_profesor.yaml.",
+                );
+                return;
+            }
+            const escenarios = await cargarEscenariosUnaVez();
+            rellenarSelectEscenario(escenarios);
+            abrirDialogoInyectar();
+        });
+
+        document.getElementById("inyectar-form")
+            .addEventListener("submit", enviarInyeccion);
+        document.getElementById("inyectar-cerrar")
+            .addEventListener("click", cerrarDialogoInyectar);
+        document.getElementById("inyectar-cancelar")
+            .addEventListener("click", cerrarDialogoInyectar);
+        document.getElementById("inyectar-overlay")
+            .addEventListener("click", (ev) => {
+                if (ev.target.id === "inyectar-overlay") {
+                    cerrarDialogoInyectar();
+                }
+            });
+    }
+
     // ── Botón Finalizar ───────────────────────────────────────────
 
     function inicializarBotonFinalizar() {
@@ -126,15 +275,22 @@
 
             const confirmar = confirm(
                 "¿Finalizar el supervisor? Se cerrará el servidor "
-                + "y el dashboard dejará de actualizarse."
+                + "y el panel dejará de actualizarse."
             );
             if (!confirmar) return;
 
             boton.disabled = true;
             boton.textContent = "Finalizando…";
 
+            let carpetaCsv = "";
             try {
-                await fetch(URL_FINALIZAR, { method: "POST" });
+                const respuesta = await fetch(
+                    URL_FINALIZAR, { method: "POST" },
+                );
+                const datos = await respuesta.json().catch(() => ({}));
+                if (datos.csv_exportados) {
+                    carpetaCsv = datos.csv_carpeta || "";
+                }
             } catch (err) {
                 console.error("Fallo al finalizar:", err);
             }
@@ -143,16 +299,30 @@
             // Cerramos nosotros la suscripción SSE para no provocar
             // reintentos automáticos de EventSource.
             cerrarSSE();
-            mostrarOverlayFinalizado();
+            mostrarOverlayFinalizado(carpetaCsv);
         });
     }
 
-    function mostrarOverlayFinalizado() {
+    function mostrarOverlayFinalizado(carpetaCsv) {
         supervisorFinalizado = true;
         const overlay = document.getElementById("sv-fin-overlay");
         overlay.classList.remove("hidden");
         document.getElementById("sv-online-dot").style.background
             = "var(--ko)";
+
+        // Si el servidor ha guardado los CSV automáticos, mostramos
+        // la ruta al usuario para que sepa dónde encontrarlos sin
+        // tener que ir al terminal.
+        const aviso = document.getElementById("sv-fin-csv");
+        if (aviso) {
+            if (carpetaCsv) {
+                aviso.classList.remove("hidden");
+                aviso.querySelector(".sv-fin-csv-ruta").textContent
+                    = carpetaCsv;
+            } else {
+                aviso.classList.add("hidden");
+            }
+        }
     }
 
     // ── Selector de ejecuciones ──────────────────────────────────
@@ -401,9 +571,11 @@
               sub: porcentaje(ko, seguimientos.length) },
             { label: "En curso", value: enCurso, claseExtra: "warn",
               sub: porcentaje(enCurso, seguimientos.length) },
-            { label: "Mediana agree", value: formatearMs(latAgree),
+            { label: "Latencia agree (mediana)",
+              value: formatearMs(latAgree),
               sub: "request → agree" },
-            { label: "Mediana inform", value: formatearMs(latInforme),
+            { label: "Latencia informe (mediana)",
+              value: formatearMs(latInforme),
               sub: "agree → inform" },
         ];
 
@@ -555,6 +727,15 @@
                 + "empezar a sondearlos.",
             );
         }
+        const filas = (estado.estados_agentes || [])
+            .filter((e) => !grupoActivo || e.grupo === grupoActivo);
+        if (filas.length === 0) {
+            return crearVacio(
+                "Aún no se han recibido respuestas de sondeo. "
+                + "El supervisor envía un query-ref periódico a cada "
+                + "agente del grupo; aquí aparecerán las respuestas.",
+            );
+        }
         const wrap = document.createElement("div");
         wrap.className = "sv-table-wrap";
         wrap.innerHTML = `
@@ -562,22 +743,28 @@
                 <thead>
                     <tr>
                         <th>Grupo</th>
-                        <th>JID Centralita</th>
-                        <th>Última consulta</th>
+                        <th>Rol</th>
+                        <th>JID</th>
                         <th>Estado</th>
+                        <th>Emergencia actual</th>
+                        <th>Latencia</th>
+                        <th>Último sondeo</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
             </table>
         `;
         const tbody = wrap.querySelector("tbody");
-        for (const g of estado.grupos) {
+        for (const e of filas) {
             const tr = document.createElement("tr");
             tr.innerHTML = `
-                <td>${escaparHTML(g.nombre || g.id)}</td>
-                <td><span class="sv-id">${escaparHTML(g.jid_centralita || "—")}</span></td>
-                <td>${escaparHTML(g.ultimo_sondeo || "—")}</td>
-                <td>${escaparHTML(g.ultimo_estado || "(sin sondeo)")}</td>
+                <td>${escaparHTML(e.grupo)}</td>
+                <td>${escaparHTML(e.rol)}</td>
+                <td><span class="sv-id">${escaparHTML(e.jid)}</span></td>
+                <td>${escaparHTML(e.estado)}</td>
+                <td>${escaparHTML(e.emergencia_actual || "—")}</td>
+                <td>${formatearMs(e.latencia_ms)}</td>
+                <td>${escaparHTML(formatearISO(e.marca_temporal))}</td>
             `;
             tbody.appendChild(tr);
         }
@@ -599,11 +786,11 @@
                     <div class="sv-stat-value">${r.ko}</div>
                 </div>
                 <div class="sv-stat">
-                    <div class="sv-stat-label">p95 agree</div>
+                    <div class="sv-stat-label">Latencia agree (P95)</div>
                     <div class="sv-stat-value">${formatearMs(r.latencia_agree_ms.p95)}</div>
                 </div>
                 <div class="sv-stat">
-                    <div class="sv-stat-label">p95 inform</div>
+                    <div class="sv-stat-label">Latencia informe (P95)</div>
                     <div class="sv-stat-value">${formatearMs(r.latencia_informe_ms.p95)}</div>
                 </div>
             </div>
@@ -684,8 +871,7 @@
         `).join("");
 
         const informeHTML = s.informe
-            ? `<h4 style="margin-top:18px;color:var(--primary)">InformeResolucion recibido</h4>
-               <pre class="sv-json">${escaparHTML(JSON.stringify(s.informe, null, 2))}</pre>`
+            ? renderizarInforme(s.informe)
             : "";
 
         const errorHTML = s.error
@@ -720,6 +906,155 @@
 
     function cerrarModal() {
         document.getElementById("modal-overlay").classList.add("hidden");
+    }
+
+    // ── Render del InformeResolucion ─────────────────────────────
+    //
+    // El informe llega como dict con campos del modelo Pydantic
+    // InformeResolucion (ver ontologia/modelos_compartidos.py).
+    // En vez de volcar JSON crudo, lo presentamos como ficha
+    // legible: resumen destacado, metadatos en cuadrícula, agentes
+    // como chips y acciones como lista numerada.
+    //
+    // Campos conocidos que ya tienen su propio bloque visual:
+    const CAMPOS_INFORME_CONOCIDOS = new Set([
+        "tipo_mensaje", "id_emergencia", "tipo_emergencia",
+        "prioridad", "estado_final", "resumen",
+        "agentes_participantes", "acciones_realizadas",
+        "marca_temporal",
+    ]);
+
+    function renderizarInforme(informe) {
+        const resumen = informe.resumen || "";
+        const estadoFinal = informe.estado_final || "—";
+        const marca = informe.marca_temporal
+            ? formatearFechaCompleta(informe.marca_temporal)
+            : "—";
+
+        const agentes = Array.isArray(informe.agentes_participantes)
+            ? informe.agentes_participantes : [];
+        const acciones = Array.isArray(informe.acciones_realizadas)
+            ? informe.acciones_realizadas : [];
+
+        const chipsAgentes = agentes.length === 0
+            ? `<span class="sv-informe-vacio">
+                 No se ha indicado ningún agente.
+               </span>`
+            : agentes.map((jid) => {
+                const nombre = String(jid).split("@")[0] || jid;
+                return `<span class="sv-chip-agente"
+                              title="${escaparHTML(jid)}">
+                          ${escaparHTML(nombre)}
+                        </span>`;
+            }).join("");
+
+        const listaAcciones = acciones.length === 0
+            ? `<li class="sv-informe-vacio">
+                 No se han registrado acciones.
+               </li>`
+            : acciones.map((accion) => `
+                <li>${escaparHTML(accion)}</li>
+            `).join("");
+
+        // Campos que vengan en el informe pero que no encajen en
+        // ninguna sección dedicada se muestran en una tabla genérica
+        // para que no se pierda información.
+        const camposExtra = Object.entries(informe)
+            .filter(([clave]) => !CAMPOS_INFORME_CONOCIDOS.has(clave));
+        const tablaExtra = camposExtra.length === 0 ? "" : `
+            <h5 class="sv-informe-subtitulo">Datos adicionales</h5>
+            <table class="sv-informe-tabla">
+                ${camposExtra.map(([clave, valor]) => `
+                    <tr>
+                        <th>${escaparHTML(clave)}</th>
+                        <td>${escaparHTML(formatearValorInforme(valor))}</td>
+                    </tr>
+                `).join("")}
+            </table>
+        `;
+
+        const jsonOriginal = escaparHTML(
+            JSON.stringify(informe, null, 2),
+        );
+
+        const resultado = `
+            <h4 class="sv-informe-titulo">
+                Informe de resolución
+                <span class="sv-informe-estado">
+                    ${escaparHTML(estadoFinal)}
+                </span>
+            </h4>
+
+            ${resumen ? `
+                <div class="sv-informe-resumen">
+                    ${escaparHTML(resumen)}
+                </div>
+            ` : ""}
+
+            <dl class="sv-informe-meta">
+                <div>
+                    <dt>Tipo de emergencia</dt>
+                    <dd>${escaparHTML(informe.tipo_emergencia || "—")}</dd>
+                </div>
+                <div>
+                    <dt>Prioridad</dt>
+                    <dd>${escaparHTML(informe.prioridad || "—")}</dd>
+                </div>
+                <div>
+                    <dt>Cierre</dt>
+                    <dd>${escaparHTML(marca)}</dd>
+                </div>
+                <div>
+                    <dt>ID de emergencia</dt>
+                    <dd class="sv-informe-mono">
+                        ${escaparHTML(informe.id_emergencia || "—")}
+                    </dd>
+                </div>
+            </dl>
+
+            <h5 class="sv-informe-subtitulo">
+                Agentes participantes
+                <span class="sv-informe-contador">
+                    (${agentes.length})
+                </span>
+            </h5>
+            <div class="sv-chips-agentes">${chipsAgentes}</div>
+
+            <h5 class="sv-informe-subtitulo">
+                Acciones realizadas
+                <span class="sv-informe-contador">
+                    (${acciones.length})
+                </span>
+            </h5>
+            <ol class="sv-informe-acciones">${listaAcciones}</ol>
+
+            ${tablaExtra}
+
+            <details class="sv-informe-json">
+                <summary>Ver JSON original</summary>
+                <pre class="sv-json">${jsonOriginal}</pre>
+            </details>
+        `;
+        return resultado;
+    }
+
+    function formatearFechaCompleta(iso) {
+        const fecha = new Date(iso);
+        if (isNaN(fecha.getTime())) return iso;
+        const dd = String(fecha.getDate()).padStart(2, "0");
+        const mm = String(fecha.getMonth() + 1).padStart(2, "0");
+        const yyyy = fecha.getFullYear();
+        const hh = String(fecha.getHours()).padStart(2, "0");
+        const mi = String(fecha.getMinutes()).padStart(2, "0");
+        const ss = String(fecha.getSeconds()).padStart(2, "0");
+        return `${dd}/${mm}/${yyyy} ${hh}:${mi}:${ss}`;
+    }
+
+    function formatearValorInforme(valor) {
+        if (valor == null) return "—";
+        if (Array.isArray(valor)) return valor.join(", ");
+        if (typeof valor === "object") return JSON.stringify(valor);
+        return String(valor);
     }
 
     // ── Helpers ──────────────────────────────────────────────────

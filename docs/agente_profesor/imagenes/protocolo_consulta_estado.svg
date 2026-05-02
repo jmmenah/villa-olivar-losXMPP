@@ -22,6 +22,9 @@
     .activation { fill: #e2e8f0; stroke: #64748b; stroke-width: 1; }
   </style>
 
+  <!-- Fondo claro: garantiza legibilidad sobre temas oscuros -->
+  <rect width="100%" height="100%" fill="#ffffff"/>
+
   <text x="360" y="28" text-anchor="middle" class="title">
     Protocolo de consulta de estado
   </text>

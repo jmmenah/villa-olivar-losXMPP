@@ -1,4 +1,4 @@
-# Características del agente supervisor para los tests de integración del grupo
+# Características del agente supervisor para las pruebas de integración del grupo
 
 **Agente:** `profesor_emergencias@<dominio_xmpp>`
 **Proyecto:** Villa Olivar — Nivel 2 (SPADE-LLM + ADK)
@@ -12,39 +12,44 @@
 
 ## 1. Propósito del documento
 
-El diseño inicial del agente supervisor (`diseno_inicial.md`) describe **qué hace
-el supervisor por dentro**. Este documento describe **qué contrato externo
-expone**, con el detalle suficiente para que los grupos puedan **escribir tests
-que verifiquen la integración de su sistema con el supervisor sin necesidad de
+El diseño inicial del agente supervisor (`diseno_inicial.md`)
+describe **qué hace el supervisor por dentro**. Este documento
+describe **qué contrato externo expone**, con el detalle suficiente
+para que los grupos puedan **escribir pruebas que verifiquen la
+integración de su sistema con el supervisor sin necesidad de
 disponer del supervisor real**.
 
 Es decir, este documento responde a tres preguntas:
 
-1. **Identidad y conexión.** ¿Cómo se identifica el supervisor en la red XMPP y
-   qué configuración necesita el grupo para hablar con él?
-2. **Contrato observable.** ¿Qué mensajes envía exactamente, con qué metadatos
-   FIPA-ACL y con qué cuerpo JSON? ¿Qué espera recibir y en qué plazo?
-3. **Interfaz visual y trazas.** ¿Qué muestra el supervisor en pantalla y en
-   sus ficheros de salida? Esto es importante porque los tests del grupo
-   pueden inspeccionar esas trazas para validar comportamientos que no son
-   directamente observables desde sus propios agentes.
+1. **Identidad y conexión.** ¿Cómo se identifica el supervisor en
+   la red XMPP y qué configuración necesita el grupo para hablar
+   con él?
+2. **Contrato observable.** ¿Qué mensajes envía exactamente, con
+   qué metadatos FIPA-ACL y con qué cuerpo JSON? ¿Qué espera
+   recibir y en qué plazo?
+3. **Interfaz visual y trazas.** ¿Qué muestra el supervisor en
+   pantalla y en sus ficheros de salida? Esto es importante porque
+   las pruebas del grupo pueden inspeccionar esas trazas para
+   validar comportamientos que no son directamente observables
+   desde sus propios agentes.
 
-El documento se organiza alrededor del Hito 4 del Nivel 2 (README §608–§623),
-en el que los grupos deben escribir, entre otros, los tests
-`test_centralita_protocolo_supervisor` y `test_consulta_estado_todos_agentes`.
+El documento se organiza alrededor del Hito 4 del Nivel 2 (README
+§608–§623), en el que los grupos deben escribir, entre otras, las
+pruebas `test_centralita_protocolo_supervisor` y
+`test_consulta_estado_todos_agentes`.
 
 ---
 
-## 2. Modos de uso del supervisor desde los tests del grupo
+## 2. Modos de uso del supervisor desde las pruebas del grupo
 
-El supervisor se puede usar en los tests del grupo en **dos modos**, que cubren
-distintos niveles de la pirámide de pruebas. Los grupos deben emplear el modo
-adecuado a cada test.
+El supervisor se puede usar en las pruebas del grupo en **dos
+modos**, que cubren distintos niveles de la pirámide de pruebas.
+Los grupos deben emplear el modo adecuado a cada prueba.
 
-### 2.1. Modo *fixture* (sin red, sin XMPP)
+### 2.1. Modo accesorio (*fixture*) — sin red, sin XMPP
 
-Es el modo recomendado para los tests del Hito 4. El grupo importa un módulo
-ligero distribuido junto con la ontología:
+Es el modo recomendado para las pruebas del Hito 4. El grupo
+importa un módulo ligero distribuido junto con la ontología:
 
 ```python
 from ontologia.fixtures_supervisor import (
@@ -55,25 +60,28 @@ from ontologia.fixtures_supervisor import (
 )
 ```
 
-Estos *helpers* construyen y validan los modelos Pydantic exactamente como lo
-haría el supervisor real, pero **sin necesidad de Prosody, sin red y sin
-agentes vivos**. Los tests instancian sus propios agentes con `aioxmpp` o con
-el bus de mensajes simulado de SPADE y verifican que el comportamiento
+Estos auxiliares (en inglés *helpers*) construyen y validan los
+modelos Pydantic exactamente como lo haría el supervisor real, pero
+**sin necesidad de Prosody, sin red y sin agentes vivos**. Las
+pruebas instancian sus propios agentes con `aioxmpp` o con el bus
+de mensajes simulado de SPADE y verifican que el comportamiento
 coincide con el contrato.
 
-El módulo `fixtures_supervisor` se distribuye como **solo lectura**, igual que
-`modelos_compartidos.py`. Garantiza que los tests del grupo se mantengan
-estables aunque el supervisor real evolucione.
+El módulo `fixtures_supervisor` se distribuye como **solo lectura**,
+igual que `modelos_compartidos.py`. Garantiza que las pruebas del
+grupo se mantengan estables aunque el supervisor real evolucione.
 
 ### 2.2. Modo banco de pruebas (con XMPP real)
 
-Es el modo que el profesor usa para corregir y el que los grupos pueden
-emplear opcionalmente para tests de extremo a extremo. Requiere arrancar el
-supervisor real contra el Prosody local de `docker-compose.yml`. Se marca con
+Es el modo que el profesor usa para corregir y el que los grupos
+pueden emplear opcionalmente para pruebas de extremo a extremo
+(en inglés *end-to-end*). Requiere arrancar el supervisor real
+contra el Prosody local de `docker-compose.yml`. Se marca con
 `@pytest.mark.integration` para poder excluirlo del lote rápido.
 
-Los grupos no necesitan este modo para superar el Hito 4: basta con el modo
-*fixture*. El supervisor real no se distribuye con el código del grupo.
+Los grupos no necesitan este modo para superar el Hito 4: basta
+con el modo accesorio (*fixture*). El supervisor real no se
+distribuye con el código del grupo.
 
 ---
 
@@ -91,33 +99,35 @@ en el `config.yaml` del grupo:
 | `docker`     | `localhost`            | `profesor_emergencias@localhost`         |
 | `servidor`   | `sinbad2.ujaen.es`     | `profesor_emergencias@sinbad2.ujaen.es`  |
 
-Los tests del grupo **no deben hardcodear** el JID. Lo deben construir leyendo
-el dominio del perfil XMPP activo, igual que se hace para los agentes del
-grupo (regla universal de `~/.claude/templates/sma-python.md`).
+Las pruebas del grupo **no deben fijar el JID directamente en el
+código** (en inglés *hardcode*). Lo deben construir leyendo el
+dominio del perfil XMPP activo, igual que se hace para los agentes
+del grupo (regla universal de `~/.claude/templates/sma-python.md`).
 
 ### 3.2. Variables de configuración relevantes para el grupo
 
-El grupo no necesita ningún campo adicional en su `config.yaml` para hablar
-con el supervisor. Sí se le permite añadir, opcionalmente, un bloque de
-constantes simbólicas para sus tests:
+El grupo no necesita ningún campo adicional en su `config.yaml`
+para hablar con el supervisor. Sí se le permite añadir,
+opcionalmente, un bloque de constantes simbólicas para sus pruebas:
 
 ```yaml
 supervisor:
   jid_local: "profesor_emergencias@localhost"
   timeout_agree_segundos: 5
-  timeout_informe_segundos: 90
+  timeout_informe_segundos: 180
 ```
 
-Estos valores **espejan** los del supervisor (sección 5.4) y permiten al
-grupo elegir umbrales de test sin acoplarse al fichero de configuración
-interno del profesor.
+Estos valores **reflejan** los del supervisor (sección 5.4) y
+permiten al grupo elegir umbrales de prueba sin acoplarse al
+fichero de configuración interno del profesor.
 
 ---
 
 ## 4. Contrato del Protocolo 1 — Inyección de incidentes
 
-El protocolo principal. Lo que el grupo debe verificar en sus tests es que la
-**Centralita responde correctamente** a un `request` de inyección.
+El protocolo principal. Lo que el grupo debe verificar en sus
+pruebas es que la **Centralita responde correctamente** a un
+`request` de inyección.
 
 ### 4.1. Mensaje entrante (Supervisor → Centralita)
 
@@ -149,7 +159,7 @@ modelo; los grupos no deben asumir valores por defecto:
 }
 ```
 
-**Invariantes que los tests pueden y deben verificar:**
+**Invariantes que las pruebas pueden y deben verificar:**
 
 1. `id_emergencia` es un UUID v4 sintácticamente válido.
 2. `tipo_emergencia` pertenece al enum `TipoEmergencia`.
@@ -168,8 +178,9 @@ modelo; los grupos no deben asumir valores por defecto:
 | `body`          | Vacío o cadena corta ignorable.                      |
 | **Plazo**       | ≤ 5 s desde la recepción del `request`.              |
 
-El test típico del grupo (`test_centralita_protocolo_supervisor`) verifica que
-la Centralita produce un `agree` con esos metadatos antes del *timeout*.
+La prueba típica del grupo (`test_centralita_protocolo_supervisor`)
+verifica que la Centralita produce un `agree` con esos metadatos
+antes del plazo (*timeout*).
 
 ### 4.3. Informe final esperado (Centralita → Supervisor)
 
@@ -181,7 +192,7 @@ la Centralita produce un `agree` con esos metadatos antes del *timeout*.
 | `language`      | `application/json`                                   |
 | `conversation_id` | El mismo que el del `request` recibido.            |
 | `body`          | JSON serializado del modelo `InformeResolucion`.     |
-| **Plazo**       | ≤ 90 s desde el envío del `agree`.                   |
+| **Plazo**       | ≤ 180 s desde el envío del `agree`.                  |
 
 El cuerpo del informe debe satisfacer:
 
@@ -202,7 +213,7 @@ protocolo (aunque puntúan negativamente en la corrección):
 - `not-understood` — La Centralita declara no entender el contenido. Mismo
   efecto que `refuse`.
 
-Los grupos pueden incluir tests negativos que comprueben que su Centralita
+Los grupos pueden incluir pruebas negativas que comprueben que su Centralita
 **nunca** envía estas dos performativas frente a un `DatosEmergencia` válido.
 
 ---
@@ -236,15 +247,15 @@ Invariantes verificables:
    `id_emergencia` previamente recibido.
 4. `EstadoAgente.model_validate_json(body)` no lanza `ValidationError`.
 
-El test `test_consulta_estado_todos_agentes` (README §622) recorre los cinco
+La prueba `test_consulta_estado_todos_agentes` (README §622) recorre los cinco
 agentes del grupo y verifica las cuatro invariantes en cada uno.
 
 ---
 
-## 6. Catálogo de escenarios deterministas para tests
+## 6. Catálogo de escenarios deterministas para las pruebas
 
 El supervisor expone un catálogo cerrado y reproducible de escenarios. Los
-tests del grupo lo importan así:
+las pruebas del grupo lo importan así:
 
 ```python
 from ontologia.fixtures_supervisor import escenarios_referencia
@@ -269,7 +280,7 @@ emergencia, dos para los más frecuentes):
 
 **Determinismo:** todos los escenarios devueltos por el catálogo tienen
 `id_emergencia` y `marca_temporal` reproducibles a partir de la clave (UUID v5
-con un *namespace* fijo). Eso permite usar `pytest.mark.parametrize` sin
+con un espacio de nombres (*namespace*) fijo). Eso permite usar `pytest.mark.parametrize` sin
 introducir dependencias temporales.
 
 ---
@@ -284,15 +295,16 @@ está disponible mientras el supervisor está vivo.
 La interfaz cumple un doble papel:
 
 - Para el profesor, es el cuadro de mando de la corrección.
-- Para el grupo, es **un oráculo legible** que los tests pueden usar como
+- Para el grupo, es **un oráculo legible** que las pruebas pueden usar como
   fuente de verdad cuando necesiten verificar comportamientos no observables
   desde sus propios agentes (por ejemplo, qué llegó al supervisor y en qué
   plazo).
 
-### 7.1. Páginas y endpoints obligatorios
+### 7.1. Páginas y puntos de acceso (*endpoints*) obligatorios
 
-La interfaz expone cuatro páginas y tres *endpoints* JSON estables. Los
-*endpoints* son los que los tests del grupo pueden consumir.
+La interfaz expone cuatro páginas y tres puntos de acceso
+(*endpoints*) JSON estables. Los puntos de acceso son los que las
+pruebas del grupo pueden consumir.
 
 | Ruta                                | Tipo  | Contenido                                       |
 |-------------------------------------|-------|--------------------------------------------------|
@@ -335,7 +347,7 @@ La página `/seguimientos/<id_emergencia>` muestra:
 
 ### 7.4. Visualización del resumen de sesión
 
-La página `/` (y el *endpoint* `/api/resumen`) muestran:
+La página `/` (y el punto de acceso `/api/resumen`) muestran:
 
 1. Número total de incidentes inyectados.
 2. Reparto por estado terminal (`RESUELTO`, `RECHAZADO`, `TIMEOUT`, `FALLIDO`).
@@ -349,12 +361,12 @@ La página `/agentes` lista, por cada agente sondeado, la **última**
 respuesta `EstadoAgente` recibida y la marca temporal de la consulta. Permite
 detectar de un vistazo qué agentes no han contestado nunca.
 
-### 7.6. Compromiso de estabilidad de los *endpoints* JSON
+### 7.6. Compromiso de estabilidad de los puntos de acceso JSON
 
-La forma de los tres *endpoints* JSON (`/api/seguimientos`,
+La forma de los tres puntos de acceso JSON (`/api/seguimientos`,
 `/api/seguimientos/<id>`, `/api/resumen`) se considera parte del contrato
 público del supervisor. Su esquema solo cambiará por **versión mayor** y se
-documentará en `diseno_inicial.md`. Los tests del grupo pueden consumirlos
+documentará en `diseno_inicial.md`. Las pruebas del grupo pueden consumirlos
 con confianza desde `httpx` o `requests` sin acoplarse a la representación
 HTML.
 
@@ -382,7 +394,7 @@ Esquema mínimo de un seguimiento serializado:
 ## 8. Trazas y ficheros de salida
 
 Independientemente de la interfaz web, el supervisor escribe dos clases de
-artefactos en disco. Los tests del grupo pueden inspeccionarlos.
+artefactos en disco. Las pruebas del grupo pueden inspeccionarlos.
 
 ### 8.1. Log estructurado
 
@@ -412,10 +424,11 @@ esquema que `/api/seguimientos`.
 
 ---
 
-## 9. API programática para los tests del grupo
+## 9. API programática para las pruebas del grupo
 
-El módulo `ontologia/fixtures_supervisor.py` (solo lectura) expone una API
-mínima pensada para los tests del Hito 4. No requiere XMPP ni red.
+El módulo `ontologia/fixtures_supervisor.py` (solo lectura) expone
+una API mínima pensada para las pruebas del Hito 4. No requiere
+XMPP ni red.
 
 ```python
 from ontologia.fixtures_supervisor import (
@@ -441,20 +454,20 @@ Funciones disponibles:
   `EstadoAgente`.
 - `escenarios_referencia: dict[str, DatosEmergencia]` — Catálogo completo.
 - `JID_SUPERVISOR_LOCAL: str` — Constante simbólica
-  `"profesor_emergencias@localhost"`, útil como `to`/`sender` simulado en
-  tests con `aioxmpp.Message` o `spade.message.Message`.
+  `"profesor_emergencias@localhost"`, útil como `to`/`sender`
+  simulado en pruebas con `aioxmpp.Message` o `spade.message.Message`.
 
-Estas piezas son intencionadamente pequeñas: el grupo construye el resto del
-test usando las herramientas estándar de SPADE (mensajes, plantillas,
-*behaviours*).
+Estas piezas son intencionadamente pequeñas: el grupo construye el
+resto de la prueba usando las herramientas estándar de SPADE
+(mensajes, plantillas y comportamientos —en inglés *behaviours*—).
 
 ---
 
-## 10. Plantilla de tests del grupo
+## 10. Plantilla de pruebas del grupo
 
 Las plantillas siguientes ilustran cómo las características anteriores se
-traducen en código pytest. **No son código del supervisor**, son código que
-el grupo añade en `tests/test_integracion.py`.
+traducen en código `pytest`. **No son código del supervisor**, son
+código que el grupo añade en `tests/test_integracion.py`.
 
 ### 10.1. `test_centralita_protocolo_supervisor`
 
@@ -470,7 +483,7 @@ from ontologia.fixtures_supervisor import (
 @pytest.mark.asyncio
 async def test_centralita_protocolo_supervisor(centralita_arrancada):
     """La Centralita debe responder con `agree` en ≤ 5 s y con un
-    `inform` que contenga un InformeResolucion válido en ≤ 90 s."""
+    `inform` que contenga un InformeResolucion válido en ≤ 180 s."""
     datos = construir_datos_emergencia("incendio_alta")
 
     mensaje = Message(to=str(centralita_arrancada.jid), sender=JID_SUPERVISOR_LOCAL)
@@ -518,7 +531,7 @@ async def test_consulta_estado_todos_agentes(sistema_arrancado, rol):
 
 ### 10.3. Verificación opcional de la interfaz web
 
-Test marcado como `integration`, que el grupo solo ejecuta cuando el
+Prueba marcada como `integration`, que el grupo solo ejecuta cuando el
 supervisor real está vivo:
 
 ```python
@@ -536,16 +549,18 @@ def test_endpoint_resumen_es_estable():
 
 ## 11. Compromiso de estabilidad
 
-Para que los tests del grupo se mantengan estables a lo largo del curso, el
-supervisor garantiza que **no cambiará** los siguientes puntos sin avisar
-con una versión mayor:
+Para que las pruebas del grupo se mantengan estables a lo largo
+del curso, el supervisor garantiza que **no cambiará** los
+siguientes puntos sin avisar con una versión mayor:
 
 1. La forma de los modelos en `ontologia/modelos_compartidos.py`.
 2. Las claves del catálogo en `escenarios_referencia` (sección 6).
 3. Las performativas FIPA-ACL y los nombres de metadatos
    (`ontology`, `language`, `conversation-id`).
-4. El esquema mínimo de los *endpoints* JSON (sección 7.6).
-5. El esquema mínimo del log estructurado (sección 8.1).
+4. El esquema mínimo de los puntos de acceso (*endpoints*) JSON
+   (sección 7.6).
+5. El esquema mínimo del registro cronológico (*log*) estructurado
+   (sección 8.1).
 
 Lo que sí puede cambiar sin previo aviso:
 
@@ -553,15 +568,15 @@ Lo que sí puede cambiar sin previo aviso:
 - El catálogo *interno* del profesor para corregir, distinto del catálogo
   público de referencia.
 - Los tiempos `timeout_agree` y `timeout_informe` exactos. Los grupos deben
-  leerlos de su propia configuración (sección 3.2), no asumir 5 s y 90 s
+  leerlos de su propia configuración (sección 3.2), no asumir 5 s y 180 s
   literales en sus aserciones.
 
 ---
 
 ## 12. Resumen para el grupo
 
-Si el grupo quiere superar el Hito 4 con seguridad, debe asegurarse de que
-sus tests verifican, como mínimo, los siguientes puntos:
+Si el grupo quiere superar el Hito 4 con seguridad, debe asegurarse
+de que sus pruebas verifican, como mínimo, los siguientes puntos:
 
 1. La Centralita responde con `agree` a un `DatosEmergencia` válido,
    propagando el `conversation-id`.
@@ -575,10 +590,10 @@ sus tests verifican, como mínimo, los siguientes puntos:
 5. La Centralita **nunca** responde con `refuse` o `not-understood` a un
    `DatosEmergencia` válido del catálogo de referencia.
 
-Si los cinco puntos pasan en modo *fixture*, el sistema del grupo será
-compatible con el supervisor real por construcción.
+Si los cinco puntos pasan en modo accesorio (*fixture*), el sistema
+del grupo será compatible con el supervisor real por construcción.
 
 ---
 
-*Documento de características del supervisor para los tests del grupo —
-Villa Olivar — Nivel 2*
+*Documento de características del supervisor para las pruebas del
+grupo — Villa Olivar — Nivel 2*

@@ -303,7 +303,7 @@ docker compose exec ollama ollama pull llama3:8b
 docker compose exec ollama ollama list
 ```
 
-**Test rápido:**
+**Prueba rápida:**
 
 ```bash
 docker compose exec ollama ollama run llama3.2:3b "Di hola en español en una sola frase"

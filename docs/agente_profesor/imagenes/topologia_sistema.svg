@@ -21,6 +21,9 @@
     .bg-centralita { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
   </style>
 
+  <!-- Fondo claro: garantiza legibilidad sobre temas oscuros -->
+  <rect width="100%" height="100%" fill="#ffffff"/>
+
   <text x="450" y="30" text-anchor="middle" class="title">
     Topología del sistema: supervisor del profesor y grupos de alumnos
   </text>

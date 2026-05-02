@@ -3,17 +3,25 @@
 El supervisor inyecta escenarios tomados de un catálogo cerrado y
 reproducible. Esta misma colección se usa para alimentar el modo
 demo de la interfaz cuando se arranca sin XMPP, de manera que el
-profesor pueda explorar el dashboard sin necesidad de un grupo vivo.
+profesor pueda explorar el panel sin necesidad de un grupo vivo.
 
-Cada escenario reutiliza un UUID v5 con un *namespace* fijo, de modo
-que la clave del catálogo determina el ``id_emergencia`` resultante:
-dos arranques producen exactamente los mismos identificadores y la
-batería de tests del grupo puede usarlos con
-``pytest.mark.parametrize`` sin sorpresas temporales.
+Cada escenario reutiliza un UUID v5 con un *espacio de nombres*
+fijo, de modo que la clave del catálogo determina el
+``id_emergencia`` resultante: dos arranques producen exactamente
+los mismos identificadores y la batería de pruebas del grupo puede
+usarlos con ``pytest.mark.parametrize`` sin sorpresas temporales.
+
+El catálogo se carga desde ``dataset_incidencias.yaml`` (situado en
+la carpeta del agente del profesor), que es la fuente de verdad
+externa: añadir o ampliar incidencias se hace editando ese fichero,
+sin tocar código Python.
 """
 import random
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
+
+import yaml
 
 from agente_profesor.seguimientos import (
     EstadoSeguimiento,
@@ -23,9 +31,9 @@ from agente_profesor.seguimientos import (
 
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
 
-# Namespace UUID v5 para generar id_emergencia reproducibles a partir
-# de la clave del catálogo. No tiene significado externo: solo asegura
-# que dos invocaciones produzcan el mismo identificador.
+# Espacio de nombres UUID v5 para generar id_emergencia reproducibles
+# a partir de la clave del catálogo. No tiene significado externo:
+# solo asegura que dos invocaciones produzcan el mismo identificador.
 NAMESPACE_ESCENARIOS_VILLAOLIVAR = uuid.UUID(
     "ec7d1f3a-2c4f-5e6a-9b8c-0d1e2f3a4b5c",
 )
@@ -33,62 +41,73 @@ NAMESPACE_ESCENARIOS_VILLAOLIVAR = uuid.UUID(
 GRUPO_DEMO_PRIMERO = "g04-fenix"
 GRUPO_DEMO_SEGUNDO = "g11-olivar42"
 
+# Ruta al fichero del catálogo de incidencias. Vive junto a este módulo
+# para que el catálogo viaje con el código del supervisor del profesor.
+RUTA_CATALOGO_INCIDENCIAS = (
+    Path(__file__).resolve().parent / "dataset_incidencias.yaml"
+)
 
-# ─── Definición del catálogo ────────────────────────────────────────────────
+# Campos obligatorios que cada incidencia del catálogo debe declarar.
+CAMPOS_OBLIGATORIOS_INCIDENCIA = (
+    "clave", "tipo_emergencia", "prioridad", "ubicacion", "descripcion",
+)
+
+
+# ─── Carga del catálogo desde el fichero YAML ───────────────────────────────
+
+def _cargar_definiciones_escenarios() -> list[tuple[str, str, str, str, str]]:
+    """Lee el catálogo de incidencias y devuelve la lista de tuplas.
+
+    Validamos cada entrada para que un catálogo mal formado falle
+    pronto y con un mensaje claro, en vez de propagar el error a la
+    inyección del supervisor.
+    """
+    contenido = RUTA_CATALOGO_INCIDENCIAS.read_text(encoding="utf-8")
+    datos = yaml.safe_load(contenido) or {}
+    incidencias_brutas = datos.get("incidencias", [])
+
+    definiciones: list[tuple[str, str, str, str, str]] = []
+    claves_vistas: set[str] = set()
+    for indice, entrada in enumerate(incidencias_brutas):
+        for campo in CAMPOS_OBLIGATORIOS_INCIDENCIA:
+            if campo not in entrada:
+                raise ValueError(
+                    f"Catálogo {RUTA_CATALOGO_INCIDENCIAS.name}: la "
+                    f"incidencia #{indice} no declara el campo "
+                    f"obligatorio '{campo}'.",
+                )
+        clave = entrada["clave"]
+        if clave in claves_vistas:
+            raise ValueError(
+                f"Catálogo {RUTA_CATALOGO_INCIDENCIAS.name}: la clave "
+                f"'{clave}' está duplicada. Las claves deben ser "
+                "únicas porque alimentan el UUID v5 del id_emergencia.",
+            )
+        claves_vistas.add(clave)
+        definiciones.append((
+            clave,
+            entrada["tipo_emergencia"],
+            entrada["prioridad"],
+            entrada["ubicacion"],
+            entrada["descripcion"],
+        ))
+
+    if not definiciones:
+        raise ValueError(
+            f"Catálogo {RUTA_CATALOGO_INCIDENCIAS.name}: el catálogo "
+            "está vacío. Define al menos una incidencia.",
+        )
+    return definiciones
+
 
 # Cada entrada es (clave, tipo_emergencia, prioridad, ubicacion, descripcion).
 # El orden y las claves se consideran parte del contrato público del
-# supervisor (ver caracteristicas_para_tests_grupo.md §6).
-_DEFINICIONES_ESCENARIOS: list[tuple[str, str, str, str, str]] = [
-    (
-        "incendio_alta",
-        "incendio", "alta",
-        "Calle Mayor 14, Villa Olivar",
-        "Humo denso en planta segunda, vecinos evacuados.",
-    ),
-    (
-        "incendio_critica",
-        "incendio", "critica",
-        "Polígono Industrial El Olivar, nave 7",
-        "Incendio en almacén con materiales inflamables.",
-    ),
-    (
-        "derrame_quimico_media",
-        "derrame_quimico", "media",
-        "Carretera A-316, km 32",
-        "Derrame de combustible tras accidente de cisterna.",
-    ),
-    (
-        "accidente_trafico_media",
-        "accidente_trafico", "media",
-        "Glorieta de la Constitución",
-        "Colisión entre dos turismos sin heridos graves.",
-    ),
-    (
-        "accidente_trafico_alta",
-        "accidente_trafico", "alta",
-        "Avenida de Andalucía, 45",
-        "Atropello con peatón herido grave.",
-    ),
-    (
-        "inundacion_alta",
-        "inundacion", "alta",
-        "Calle del Río, números pares",
-        "Crecida del arroyo tras tormenta intensa.",
-    ),
-    (
-        "derrumbe_critica",
-        "derrumbe", "critica",
-        "Calle del Convento, 3",
-        "Colapso parcial de fachada en edificio antiguo.",
-    ),
-    (
-        "otro_baja",
-        "otro", "baja",
-        "Plaza de la Iglesia",
-        "Aviso de gato atrapado en árbol.",
-    ),
-]
+# supervisor (ver caracteristicas_para_tests_grupo.md §6). La fuente
+# de verdad es el fichero YAML del catálogo; aquí guardamos la carga
+# en caché al importar el módulo.
+_DEFINICIONES_ESCENARIOS: list[tuple[str, str, str, str, str]] = (
+    _cargar_definiciones_escenarios()
+)
 
 
 def construir_id_emergencia(clave: str) -> str:
@@ -154,7 +173,7 @@ def _seguimiento_demo(
         instante_informe=instante_informe,
     )
 
-    # Eventos coherentes con los timestamps de arriba
+    # Eventos coherentes con las marcas temporales de arriba
     seguimiento.eventos.append(EventoTimeline(
         instante=instante_creacion,
         tipo="estado:PREPARADO",
@@ -163,12 +182,12 @@ def _seguimiento_demo(
     seguimiento.eventos.append(EventoTimeline(
         instante=instante_envio,
         tipo="estado:ENVIADO",
-        detalle="request enviado a la Centralita",
+        detalle="Petición (request) enviada a la Centralita",
     ))
     seguimiento.eventos.append(EventoTimeline(
         instante=instante_agree,
         tipo="estado:ACEPTADO",
-        detalle=f"agree recibido en {latencia_agree_ms} ms",
+        detalle=f"Aceptación (agree) recibida en {latencia_agree_ms} ms",
     ))
     if estado == EstadoSeguimiento.RESUELTO:
         seguimiento.eventos.append(EventoTimeline(
@@ -182,7 +201,10 @@ def _seguimiento_demo(
             "tipo_emergencia": tipo_emergencia,
             "prioridad": prioridad,
             "estado_final": "resuelto",
-            "resumen": f"Demo: respuesta coordinada para {tipo_emergencia}.",
+            "resumen": (
+                f"Datos de muestra: respuesta coordinada para "
+                f"{tipo_emergencia}."
+            ),
             "agentes_participantes": [
                 f"bomberos@{grupo}.localhost",
                 f"sanitario@{grupo}.localhost",
@@ -208,7 +230,7 @@ def _seguimiento_demo(
 def construir_seguimientos_demo() -> list[Seguimiento]:
     """Genera una colección de seguimientos demo para el arranque.
 
-    El objetivo es que el profesor vea el dashboard "vivo" desde el
+    El objetivo es que el profesor vea el panel "vivo" desde el
     primer segundo, con incidentes en distintos estados terminales y
     de varios grupos. Los datos son deterministas: la misma invocación
     produce siempre la misma colección.
@@ -235,7 +257,7 @@ def construir_seguimientos_demo() -> list[Seguimiento]:
             EstadoSeguimiento.TIMEOUT,
             minutos_atras=5.5,
             latencia_agree_ms=510,
-            error="No llegó InformeResolucion en 90 s",
+            error="No llegó InformeResolucion en 180 s",
         ),
         _seguimiento_demo(
             "incendio_critica", GRUPO_DEMO_SEGUNDO,
@@ -249,7 +271,10 @@ def construir_seguimientos_demo() -> list[Seguimiento]:
             EstadoSeguimiento.FALLIDO,
             minutos_atras=2.5,
             latencia_agree_ms=470,
-            error="Cuerpo no parseable como InformeResolucion",
+            error=(
+                "El cuerpo del mensaje no se puede interpretar "
+                "como InformeResolucion."
+            ),
         ),
         _seguimiento_demo(
             "otro_baja", GRUPO_DEMO_SEGUNDO,
@@ -265,8 +290,8 @@ def construir_seguimientos_demo() -> list[Seguimiento]:
 def grupos_demo() -> list[dict]:
     """Lista de grupos demo presentes en los seguimientos de muestra.
 
-    Cada entrada incluye el JID supuesto de la Centralita para que el
-    sidebar del dashboard muestre la información completa.
+    Cada entrada incluye el JID supuesto de la Centralita para que la
+    barra lateral del panel muestre la información completa.
     """
     resultado = [
         {

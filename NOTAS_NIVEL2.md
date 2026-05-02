@@ -70,7 +70,7 @@ automaticas al importarse (patron identico al del Guion 7):
 2. **Metodo `llm_chat()`:** la version actual de spade-llm no lo
    expone en `LLMAgent`. `utils.py` lo inyecta encapsulando la API
    real (`ContextManager` + `get_llm_response()`) con el ciclo
-   completo de tool calling.
+   completo de llamadas a herramientas (en ingles *tool calling*).
 
 Ambas adaptaciones se desactivan automaticamente si versiones
 futuras de las bibliotecas las hacen innecesarias.

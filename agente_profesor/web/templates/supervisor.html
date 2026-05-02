@@ -56,6 +56,10 @@
             <div class="sv-global-stats" id="sv-global-stats">
                 0 grupos · 0 seguimientos
             </div>
+            <button class="sv-inyectar-btn" id="sv-inyectar"
+                    title="Abrir formulario de inyección de incidentes">
+                ⚡ Inyectar incidente
+            </button>
             <button class="sv-finalizar-btn" id="sv-finalizar"
                     title="Finalizar el supervisor de forma ordenada">
                 ⏹ Finalizar
@@ -70,10 +74,10 @@
         </div>
     </header>
 
-    <!-- ─── LAYOUT: SIDEBAR + MAIN ────────────────────────────────── -->
+    <!-- ─── DISPOSICIÓN: BARRA LATERAL + ZONA PRINCIPAL ─────────────── -->
     <div class="sv-layout">
 
-        <!-- ─── SIDEBAR: GRUPOS BAJO PRUEBA ────────────────────── -->
+        <!-- ─── BARRA LATERAL: GRUPOS BAJO PRUEBA ───────────────── -->
         <aside class="sv-sidebar">
             <div class="sv-sidebar-title">Grupos bajo prueba</div>
             <div id="sv-grupos-list"></div>
@@ -103,9 +107,9 @@
             <!-- Tarjetas de métricas agregadas -->
             <div class="sv-stats-grid" id="sv-stats"></div>
 
-            <!-- Pestañas: Seguimientos | Estados | Resumen | Log -->
+            <!-- Pestañas: Seguimientos | Estados | Resumen | Registro -->
             <div class="sv-tabs" id="sv-tabs" role="tablist"
-                 aria-label="Secciones del dashboard"></div>
+                 aria-label="Secciones del panel"></div>
 
             <div id="sv-panel-content" role="tabpanel"></div>
 
@@ -132,10 +136,54 @@
                 cerrar esta pestaña o volver a arrancarlo desde la
                 terminal.
             </p>
+            <div class="sv-fin-csv hidden" id="sv-fin-csv">
+                <p class="sv-fin-csv-titulo">
+                    Copia automática de los CSV de la sesión:
+                </p>
+                <code class="sv-fin-csv-ruta"></code>
+                <p class="sv-fin-csv-detalle">
+                    Contiene <code>seguimientos.csv</code>,
+                    <code>resumen.csv</code> y <code>log.csv</code>.
+                </p>
+            </div>
         </div>
     </div>
 
-    <!-- ─── MODAL: DETALLE DE SEGUIMIENTO ───────────────────────────── -->
+    <!-- ─── DIÁLOGO DE INYECCIÓN MANUAL ─────────────────────────────── -->
+    <div class="sv-modal-overlay hidden" id="inyectar-overlay"
+         role="dialog" aria-label="Formulario de inyección manual">
+        <div class="sv-modal sv-modal-form" onclick="event.stopPropagation()">
+            <div class="sv-modal-close-row">
+                <h3 class="sv-modal-title">⚡ Inyectar incidente</h3>
+                <button class="sv-modal-close" id="inyectar-cerrar"
+                        aria-label="Cerrar formulario">✕</button>
+            </div>
+            <p class="sv-modal-desc">
+                Elige un grupo y un escenario del catálogo. Si dejas
+                "Aleatorio", el supervisor selecciona uno al azar.
+            </p>
+            <form class="sv-form" id="inyectar-form">
+                <label for="inyectar-grupo">Grupo destino</label>
+                <select id="inyectar-grupo" required></select>
+
+                <label for="inyectar-escenario">Escenario</label>
+                <select id="inyectar-escenario">
+                    <option value="">Aleatorio del catálogo</option>
+                </select>
+
+                <div class="sv-form-actions">
+                    <button type="button" class="sv-btn-secundario"
+                            id="inyectar-cancelar">Cancelar</button>
+                    <button type="submit" class="sv-inyectar-btn"
+                            id="inyectar-confirmar">Inyectar</button>
+                </div>
+                <div class="sv-form-mensaje" id="inyectar-mensaje"
+                     aria-live="polite"></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ─── VENTANA DE DETALLE DEL SEGUIMIENTO ──────────────────────── -->
     <div class="sv-modal-overlay hidden" id="modal-overlay"
          role="dialog" aria-label="Detalle del seguimiento">
         <div class="sv-modal" onclick="event.stopPropagation()">

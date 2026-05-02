@@ -24,6 +24,9 @@
     .note { fill: #fef9c3; stroke: #ca8a04; stroke-width: 1; }
   </style>
 
+  <!-- Fondo claro: garantiza legibilidad sobre temas oscuros -->
+  <rect width="100%" height="100%" fill="#ffffff"/>
+
   <text x="410" y="28" text-anchor="middle" class="title">
     Protocolo de inyección de incidentes
   </text>

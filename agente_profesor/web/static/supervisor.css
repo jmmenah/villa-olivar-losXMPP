@@ -20,32 +20,46 @@
 }
 
 [data-theme="dark"] {
-    --body:          #1a2024;
-    --card:          #232b30;
-    --panel:         #1f262b;
-    --inner:         #1a2024;
-    --border:        #324048;
-    --border-hover:  #4a6072;
-    --primary:       #eef2f5;
-    --body-text:     #c9d2d8;
-    --secondary:     #95a3ad;
-    --muted:         #7d8a93;
-    --accent:        #5ab8e8;
-    --accent-bg:     #5ab8e814;
-    --ok:            #4dd6a5;
-    --ok-bg:         #4dd6a514;
-    --ko:            #e85a6e;
-    --ko-bg:         #e85a6e14;
-    --warn:          #d4c05e;
-    --warn-bg:       #d4c05e14;
-    --info:          #b8a0d8;
-    --alert-color:   #e88a5a;
-    --hover-bg:      #2a343a;
-    --active-bg:     #2c4540;
-    --shadow:        0 2px 12px rgba(0, 0, 0, 0.35);
-    --header-grad:   linear-gradient(180deg, #1f262b 0%, #1a2024 100%);
-    --scroll-thumb:  #324048;
-    --toggle-bg:     #324048;
+    /* Tema nocturno con contrastes WCAG AA reforzados:
+       - Texto principal/secundario/atenuado más claros para que se
+         lean cómodamente sobre el fondo oscuro.
+       - Bordes y separadores más visibles para que paneles, tarjetas
+         y celdas de tabla se distingan sin esforzar la vista.
+       - --inner ahora es DISTINTO de --body (más oscuro) para que las
+         cajas internas queden delimitadas en lugar de "fundirse". */
+    --body:          #161c20;
+    --card:          #242d33;
+    --panel:         #1d252a;
+    --inner:         #11171b;
+    --border:        #3f515b;
+    --border-hover:  #5e7684;
+    --primary:       #f1f5f8;
+    --body-text:     #dae1e7;
+    --secondary:     #abb6bf;
+    --muted:         #98a4ad;
+    --accent:        #74c4ec;
+    --accent-bg:     #74c4ec1f;
+    --ok:            #5fdaa8;
+    --ok-bg:         #5fdaa81f;
+    --ko:            #ee6e80;
+    --ko-bg:         #ee6e801f;
+    --warn:          #e0c969;
+    --warn-bg:       #e0c9691f;
+    --info:          #c5acdf;
+    --alert-color:   #f0a058;
+    /* Botón "Finalizar" — usa un ámbar saturado e independiente del
+       eje rojo/verde, perceptible en deuteranopía, protanopía y
+       tritanopía. El relleno sólido + texto oscuro asegura un
+       contraste de luminancia >7:1, que ningún tipo de daltonismo
+       puede confundir con otros estados del dashboard. */
+    --danger:        #f0a058;
+    --danger-text:   #1a1208;
+    --hover-bg:      #2c3740;
+    --active-bg:     #344e48;
+    --shadow:        0 2px 14px rgba(0, 0, 0, 0.5);
+    --header-grad:   linear-gradient(180deg, #1f272d 0%, #161c20 100%);
+    --scroll-thumb:  #3f515b;
+    --toggle-bg:     #3f515b;
     --theme-name:    "nocturno";
 }
 
@@ -70,6 +84,10 @@
     --warn-bg:       #8a710012;
     --info:          #7a4ea3;
     --alert-color:   #c25b1f;
+    /* Mismo razonamiento que en el tema oscuro: ámbar saturado para
+       Finalizar, en vez de un rojo que se confunde con --ko. */
+    --danger:        #b35a10;
+    --danger-text:   #ffffff;
     --hover-bg:      #eef1f4;
     --active-bg:     #dde6ec;
     --shadow:        0 2px 10px rgba(0, 0, 0, 0.06);
@@ -243,20 +261,63 @@ code, pre {
     white-space: nowrap;
 }
 
-.sv-finalizar-btn {
+.sv-inyectar-btn {
+    /* Botón de acción positiva: usa el verde --ok como relleno
+       sólido. Combinado con el icono ⚡ y el texto explícito,
+       queda claro que es la acción "lanzar inyección". */
     padding: 7px 14px;
-    background: var(--ko-bg);
-    color: var(--ko);
-    border: 1px solid var(--ko);
+    background: var(--ok);
+    color: var(--card);
+    border: 1px solid var(--ok);
     border-radius: var(--radius-sm);
     font-size: 0.82rem;
-    font-weight: 600;
-    transition: background 0.15s;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    transition: filter 0.15s, transform 0.15s;
+    margin-right: 6px;
+}
+
+.sv-inyectar-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+}
+
+.sv-inyectar-btn:focus-visible {
+    outline: 3px solid var(--ok);
+    outline-offset: 2px;
+}
+
+.sv-inyectar-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.sv-finalizar-btn {
+    /* Botón destructivo accesible para personas con daltonismo:
+       relleno sólido ámbar + texto oscuro (>7:1 de contraste por
+       luminancia, no por tono). El icono ⏹ y el peso 700 actúan
+       como pistas redundantes a la del color. */
+    padding: 7px 14px;
+    background: var(--danger);
+    color: var(--danger-text);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-sm);
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    transition: filter 0.15s, transform 0.15s;
 }
 
 .sv-finalizar-btn:hover {
-    background: var(--ko);
-    color: var(--card);
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+}
+
+.sv-finalizar-btn:focus-visible {
+    outline: 3px solid var(--danger);
+    outline-offset: 2px;
 }
 
 .sv-theme-toggle {
@@ -667,6 +728,83 @@ code, pre {
     margin-bottom: 16px;
 }
 
+/* ── Modal con formulario (inyección manual) ─────────────────── */
+
+.sv-modal-form {
+    width: min(520px, 100%);
+}
+
+.sv-modal-form .sv-modal-close-row {
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.sv-modal-title {
+    margin: 0;
+    color: var(--primary);
+    font-size: 1.05rem;
+}
+
+.sv-modal-desc {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin: 0 0 14px 0;
+}
+
+.sv-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sv-form label {
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin-top: 6px;
+}
+
+.sv-form select {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 0.9rem;
+}
+
+.sv-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.sv-btn-secundario {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 14px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.sv-btn-secundario:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.sv-form-mensaje {
+    margin-top: 10px;
+    font-size: 0.85rem;
+    min-height: 1.2em;
+}
+
+.sv-form-mensaje[data-tono="ok"] { color: var(--ok-color, #4ade80); }
+.sv-form-mensaje[data-tono="ko"] { color: var(--ko-color, #f87171); }
+
 .sv-timeline {
     border-left: 2px solid var(--border);
     margin-left: 4px;
@@ -718,6 +856,179 @@ code, pre {
     overflow-x: auto;
     white-space: pre;
     margin-top: 10px;
+}
+
+/* ── Render del InformeResolucion ─────────────────────────────────────── */
+
+.sv-informe-titulo {
+    margin: 22px 0 10px 0;
+    color: var(--primary);
+    font-size: 0.98rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sv-informe-estado {
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    color: var(--ok);
+    border: 1px solid var(--ok);
+    background: var(--ok-bg);
+    font-weight: 600;
+}
+
+.sv-informe-resumen {
+    background: var(--inner);
+    border-left: 3px solid var(--ok);
+    border-radius: var(--radius-sm);
+    padding: 10px 14px;
+    color: var(--body-text);
+    font-size: 0.92rem;
+    line-height: 1.45;
+    margin-bottom: 14px;
+}
+
+.sv-informe-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px 18px;
+    margin: 0 0 16px 0;
+    padding: 0;
+}
+
+.sv-informe-meta > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sv-informe-meta dt {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.sv-informe-meta dd {
+    margin: 0;
+    color: var(--primary);
+    font-size: 0.88rem;
+    font-weight: 500;
+}
+
+.sv-informe-mono {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    word-break: break-all;
+}
+
+.sv-informe-subtitulo {
+    margin: 14px 0 8px 0;
+    color: var(--primary);
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.sv-informe-contador {
+    color: var(--muted);
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    margin-left: 4px;
+}
+
+.sv-chips-agentes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.sv-chip-agente {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.78rem;
+    font-family: var(--mono);
+}
+
+.sv-informe-acciones {
+    margin: 0 0 8px 0;
+    padding-left: 22px;
+    color: var(--body-text);
+    font-size: 0.88rem;
+    line-height: 1.55;
+}
+
+.sv-informe-acciones li {
+    margin-bottom: 4px;
+}
+
+.sv-informe-vacio {
+    color: var(--muted);
+    font-style: italic;
+    font-size: 0.84rem;
+}
+
+.sv-informe-tabla {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    margin-top: 4px;
+}
+
+.sv-informe-tabla th,
+.sv-informe-tabla td {
+    text-align: left;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+}
+
+.sv-informe-tabla th {
+    color: var(--muted);
+    font-weight: 500;
+    width: 38%;
+    font-family: var(--mono);
+}
+
+.sv-informe-tabla td {
+    color: var(--body-text);
+}
+
+.sv-informe-json {
+    margin-top: 16px;
+    border-top: 1px dashed var(--border);
+    padding-top: 8px;
+}
+
+.sv-informe-json summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.78rem;
+    user-select: none;
+    list-style: none;
+}
+
+.sv-informe-json summary::before {
+    content: "▸ ";
+    margin-right: 2px;
+}
+
+.sv-informe-json[open] summary::before {
+    content: "▾ ";
+}
+
+.sv-informe-json summary:hover {
+    color: var(--primary);
 }
 
 /* ── Acciones del panel ───────────────────────────────────────────────── */
@@ -784,4 +1095,51 @@ code, pre {
     margin: 0;
     color: var(--secondary);
     line-height: 1.55;
+}
+
+/* Aviso opcional con la ruta de los CSV exportados al finalizar.
+   Solo se muestra si el servidor confirma que el volcado a disco
+   ha tenido éxito; en caso contrario queda oculto con .hidden. */
+.sv-fin-csv {
+    margin-top: 18px;
+    padding: 12px 14px;
+    background: var(--inner);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    text-align: left;
+}
+
+.sv-fin-csv.hidden {
+    display: none;
+}
+
+.sv-fin-csv-titulo {
+    margin: 0 0 6px 0;
+    color: var(--primary);
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.sv-fin-csv-ruta {
+    display: block;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 6px 8px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--body-text);
+    word-break: break-all;
+}
+
+.sv-fin-csv-detalle {
+    margin: 8px 0 0 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.sv-fin-csv-detalle code {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--body-text);
 }
