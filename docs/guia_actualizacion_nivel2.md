@@ -20,7 +20,7 @@ requisitos:
   - **Windows / macOS:** [Docker Desktop](https://www.docker.com/products/docker-desktop/)
     (en Windows requiere WSL2).
   - **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) con
-    el plugin Compose.
+    el complemento (*plugin*) Compose.
 - Tenéis **Git** configurado y acceso de escritura al repositorio del grupo.
 
 ---
@@ -138,10 +138,10 @@ curl http://localhost:11434
 # Salida esperada: Ollama is running
 
 # 4. Descargar el modelo recomendado para desarrollo
-docker exec ollama-ssmmaa ollama pull llama3.2:3b
+docker compose exec ollama ollama pull llama3.2:3b
 
 # 5. Verificar que el modelo está disponible
-docker exec ollama-ssmmaa ollama list
+docker compose exec ollama ollama list
 ```
 
 El perfil de conexión se controla en `config.yaml`. Para desarrollo local:
@@ -155,9 +155,9 @@ perfil_llm_activo: "local"     # Ollama en Docker (localhost:11434)
 
 | Modelo | Descarga | RAM necesaria | Equipo mínimo |
 |---|---|---|---|
-| `llama3.2:3b` | ~2.0 GB | ~5 GB | 8 GB RAM, 4 cores |
-| `gemma3:4b` | ~3.3 GB | ~6 GB | 8 GB RAM, 4 cores |
-| `llama3:8b` | ~4.7 GB | ~10 GB | 16 GB RAM, 8 cores |
+| `llama3.2:3b` | ~2,0 GB | ~5 GB | 8 GB RAM, 4 núcleos (*cores*) |
+| `gemma3:4b`   | ~3,3 GB | ~6 GB | 8 GB RAM, 4 núcleos (*cores*) |
+| `llama3:8b`   | ~4,7 GB | ~10 GB | 16 GB RAM, 8 núcleos (*cores*) |
 
 Para la mayoría de los portátiles, `llama3.2:3b` es la opción más adecuada.
 
@@ -165,11 +165,16 @@ Para la mayoría de los portátiles, `llama3.2:3b` es la opción más adecuada.
 
 ```python
 import asyncio
-from spade_llm import LLMProvider
+from spade_llm import LLMProvider, ContextManager
+from spade_llm.context._types import UserMessage
 
 async def verificar():
     proveedor = LLMProvider.create_ollama(model="llama3.2:3b")
-    respuesta = await proveedor.chat("Hola, responde con una frase corta.")
+    contexto = ContextManager(system_prompt="Responde en espanol, brevemente.")
+    mensaje = UserMessage(role="user", content="Hola, responde con una frase corta.")
+    contexto.add_message_dict(mensaje, conversation_id="verificacion")
+    contexto.set_current_conversation("verificacion")
+    respuesta = await proveedor.get_response(contexto)
     print(respuesta)
 
 asyncio.run(verificar())
@@ -177,6 +182,15 @@ asyncio.run(verificar())
 
 Si obtenéis una respuesta coherente, la cadena completa
 Python → LLMProvider → Ollama → modelo funciona correctamente.
+
+> **Capas de compatibilidad (`utils.py`):** el módulo `utils.py` aplica
+> automáticamente dos adaptaciones al importarse: (1) habilita SASL
+> PLAIN/SCRAM-SHA-1 sobre conexiones XMPP sin TLS (necesario para Prosody
+> en Docker sin STARTTLS), y (2) inyecta el método `llm_chat()` en
+> `LLMAgent` si la versión de SPADE-LLM no lo proporciona. Sin el primer
+> parche, los agentes fallan con `No appropriate login method`. Ambas
+> adaptaciones se desactivan solas si versiones futuras las hacen
+> innecesarias. Patrón idéntico al del Guión 7 (`configuracion.py`).
 
 ---
 
@@ -192,10 +206,39 @@ programar:
 | `docker-compose.yml` | Contenedores Docker para Prosody (XMPP) y Ollama (LLM). |
 | `requirements.txt` | Dependencias de Python para el Nivel 2 (preserva las del Nivel 1). |
 | `ontologia/modelos_compartidos.py` | Modelos Pydantic compartidos. **Solo lectura** — no modificar. |
-| `ontologia/esquema_emergencias.json` | Esquema JSON de la ontología (preservado del Nivel 1). |
+| `ontologia/esquema_emergencias.json` | Esquema JSON de la mensajería **interna** del grupo (preservado del Nivel 1). |
+| `ontologia/esquema_supervisor.json` | Esquema JSON de los mensajes que viajan entre el **supervisor del profesor** y los agentes del grupo. |
+| `docs/contrato_supervisor.md` | **Contrato observable** del supervisor: performativas FIPA-ACL, plazos, cabeceras y batería de tests obligatoria. |
 | `herramientas/__init__.py` | Paquete donde implementar las `FunctionTool` de ADK. |
 | `prompts/` | Directorio donde crear los ficheros de *prompt* de cada agente. |
 | `xmpp/prosody.cfg.lua` | Configuración del servidor XMPP local con MUC y registro automático. |
+
+### 6.1. Protocolos del supervisor del profesor
+
+El supervisor del profesor es el agente externo que evalúa el sistema
+del grupo en el Hito 4. Habla **FIPA-ACL estándar** y se reduce a
+**dos protocolos**, que el grupo debe atender obligatoriamente:
+
+1. **Inyección de incidentes** (`fipa-request`) — El supervisor envía
+   un `request` con `DatosEmergencia` a la **Centralita** del grupo.
+   La Centralita responde con `agree` (≤ 5 s) y, tras la actuación
+   interna, envía un `inform` con `InformeResolucion` (≤ 180 s).
+
+2. **Consulta de estado** (`fipa-query`) — El supervisor envía un
+   `query-ref` con `ConsultaEstado` a **cualquier agente** del grupo
+   (Centralita, Bomberos, Sanitario, Policía, Municipal). El agente
+   responde con un `inform` que lleva un `EstadoAgente` (≤ 2 s).
+
+Las cabeceras FIPA-ACL exactas (`performative`, `conversation_id`,
+`in_reply_to`, `protocol`, `ontology`, `language`), los modelos
+Pydantic implicados, los plazos, los ejemplos de mensajes y los
+tests automáticos que el grupo debe escribir están detallados en
+[`docs/contrato_supervisor.md`](contrato_supervisor.md).
+
+> **Importante:** los modelos Pydantic ya están en
+> `ontologia/modelos_compartidos.py`. La equivalencia en JSON-Schema
+> está en `ontologia/esquema_supervisor.json`. El grupo no debe
+> redefinir estos modelos: debe importarlos y usarlos tal cual.
 
 ---
 
@@ -206,7 +249,8 @@ para los detalles completos y los hitos de evaluación):
 
 1. **Clase base `agentes/base_agente_llm.py`** — Hereda de `LLMAgent`,
    centraliza la configuración LLM, la carga de *prompts* y la respuesta
-   a consultas de estado del supervisor.
+   a las consultas de estado del supervisor (protocolo `fipa-query`
+   descrito en `docs/contrato_supervisor.md`).
 
 2. **Migrar los agentes** de `Agent` a la clase base: cambiar la herencia,
    añadir la configuración LLM y sustituir la lógica `if/elif` por
