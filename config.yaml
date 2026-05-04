@@ -4,144 +4,147 @@
 # Este fichero centraliza toda la configuración del proyecto.
 # NUNCA se deben escribir directamente en el código URLs, puertos,
 # credenciales ni nombres de servidor: siempre leer de aquí.
+#
+# Estructura del fichero:
+#   1. perfiles_a2a       — perfiles de despliegue (rangos de IP/puerto)
+#   2. agentes_a2a        — los cinco agentes con su visibilidad pública/privada
+#   3. centralita         — configuración interna (privados que orquesta)
+#   4. perfiles_llm       — proveedores de modelo de lenguaje (Ollama / Gemini)
+#   5. registro           — servicio REST de registro en sinbad2.ujaen.es
+#
+# Documentación de referencia:
+#   - doc/ARQUITECTURA.md  §5.2 (topología) · §5.3 (LLM) · §5.4 (registro)
+#   - doc/AGENTES_A2A.md   §1.1 (visibilidad) · §7 (config.yaml)
 
-# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
-# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
-# y "servidor" para ejecución en el laboratorio con el servidor del grupo
-# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
-perfiles_xmpp:
-  local:
-    servidor: "localhost"
-    puerto: 5222
-    registro_automatico: true
-    verificar_seguridad: false
-  servidor:
-    servidor: "sinbad2.ujaen.es"
-    puerto: 8022
-    registro_automatico: true
-    verificar_seguridad: false
 
-# Perfil activo (cambiar según el entorno de ejecución)
-perfil_xmpp_activo: "local"
-
-# ─── Agentes del sistema ─────────────────────────────────────────────────────
+# ─── 1. Perfiles A2A ─────────────────────────────────────────────────────────
+# Los puertos asignados a cada grupo viven dentro del rango 8100-8200.
+# El profesor asigna a cada grupo un bloque de 10 puertos (G1 → 8110-8119,
+# G2 → 8120-8129, ..., G9 → 8190-8199). El puerto 8100 queda reservado para
+# el coordinador del profesor.
 #
-# ¡¡ IMPORTANTE — LEER ANTES DE DESCOMENTAR !!
-#
-# Cada grupo DEBE personalizar los nombres de usuario de sus agentes
-# añadiendo un SUFIJO con la denominación que el grupo elija, para
-# evitar colisiones con los agentes de otros grupos cuando se trabaje
-# en el servidor compartido (sinbad2.ujaen.es). Todos los grupos
-# comparten el mismo servidor XMPP, así que si dos grupos usan
-# "centralita" como usuario, sus agentes entrarán en conflicto.
-#
-# Formato obligatorio:  <rol>_<denominacion_del_grupo>
-#
-# La denominación debe ser breve, sin espacios ni caracteres especiales,
-# en minúsculas. Puede ser un nombre, un acrónimo o cualquier
-# identificador que el grupo acuerde.
-#
-# Ejemplos para un grupo que se denomine "fenix":
-#   centralita_fenix, bomberos_fenix, sanitario_fenix, policia_fenix, municipal_fenix
-#
-# Ejemplos para un grupo que se denomine "olivar42":
-#   centralita_olivar42, bomberos_olivar42, sanitario_olivar42, ...
-#
-# El JID completo se construirá automáticamente como:
-#   centralita_fenix@localhost           (perfil local)
-#   centralita_fenix@sinbad2.ujaen.es   (perfil servidor)
-#
-# Para activar los agentes: descomentar las líneas eliminando el "#"
-# y sustituir "MIGRUPO" por la denominación elegida por vuestro grupo.
-#
-# ─── Descomentar y personalizar a partir de aquí ─────────────────────────────
-
-#agentes:
-#  centralita:
-#    usuario: "centralita_MIGRUPO"
-#    contrasena: "centralita_MIGRUPO_pass"
-#    modulo: "agentes.agente_centralita"
-#    clase: "AgenteCentralita"
-#    activo: true
-#  bomberos:
-#    usuario: "bomberos_MIGRUPO"
-#    contrasena: "bomberos_MIGRUPO_pass"
-#    modulo: "agentes.agente_bomberos"
-#    clase: "AgenteBomberos"
-#    activo: true
-#  sanitario:
-#    usuario: "sanitario_MIGRUPO"
-#    contrasena: "sanitario_MIGRUPO_pass"
-#    modulo: "agentes.agente_sanitario"
-#    clase: "AgenteSanitario"
-#    activo: true
-#  policia:
-#    usuario: "policia_MIGRUPO"
-#    contrasena: "policia_MIGRUPO_pass"
-#    modulo: "agentes.agente_policia"
-#    clase: "AgentePolicia"
-#    activo: true
-#  municipal:
-#    usuario: "municipal_MIGRUPO"
-#    contrasena: "municipal_MIGRUPO_pass"
-#    modulo: "agentes.agente_municipal"
-#    clase: "AgenteMunicipal"
-#    activo: true
-
-# ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
-# Se definen dos perfiles: "local" para desarrollo con Ollama en Docker y
-# "servidor" para ejecución en el laboratorio con el servidor de la asignatura.
-# IMPORTANTE: el perfil "servidor" solo es accesible desde la red del laboratorio.
-# Para desarrollo fuera del laboratorio, usar SIEMPRE el perfil "local" con
-# Ollama en un contenedor Docker (ver docker-compose.yml).
-perfiles_llm:
-  local:
-    url_base: "http://localhost:11434"
-    modelo: "ollama/llama3.2:3b"
-  servidor:
-    url_base: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "ollama/llama3:8b"
-
-# Perfil LLM activo (cambiar según el entorno de ejecución)
-perfil_llm_activo: "local"
-
-# ─── Perfiles de conexión A2A (nuevo en Nivel 3) ────────────────────────────
-# Se definen dos perfiles: "local" para desarrollo con Ollama en Docker y
-# "servidor" para ejecución en el laboratorio con el servidor de la asignatura.
-# Cada grupo recibe un puerto_base del profesor dentro del rango 8000-8100.
-# Los cinco agentes usan puertos consecutivos: base+0, base+1, ..., base+4.
+# Cada grupo personaliza "host" y "puerto_base" según el PC del aula y el
+# bloque que le haya asignado el profesor.
 perfiles_a2a:
   local:
-    host: "localhost"
-    puerto_base: 8010              # Ajustar según asignación del profesor
-    ollama_url: "http://localhost:11434"
-    modelo: "ollama/llama3.2:3b"
-  servidor:
-    host: "0.0.0.0"                # Accesible desde la red del laboratorio
-    puerto_base: 8010              # Ajustar según asignación del profesor
-    ollama_url: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "ollama/llama3:8b"
+    # Ejecución en el PC del propio alumno; la Centralita escucha en localhost
+    # y los públicos también (útil para depurar antes de salir al aula).
+    host: "127.0.0.1"
+    puerto_base: 8110
+  laboratorio:
+    # Ejecución en el aula: los agentes públicos escuchan en la IP del PC.
+    # Cada alumno sustituye "192.168.1.11" por la IP real de su ordenador.
+    host: "192.168.1.11"
+    puerto_base: 8110
 
 # Perfil A2A activo (cambiar según el entorno de ejecución)
 perfil_a2a_activo: "local"
 
-# ─── Agentes A2A del sistema (nuevo en Nivel 3) ─────────────────────────────
-# Cada agente se despliega como un servidor HTTP independiente.
-# El puerto de cada agente se calcula como: puerto_base + puerto_offset.
-# La Agent Card se carga desde el fichero indicado en "card".
+
+# ─── 2. Agentes A2A del sistema ──────────────────────────────────────────────
+# Regla de visibilidad (ver doc/AGENTES_A2A.md §1.1):
+#   • La Centralita 112 es SIEMPRE pública (obligatoria).
+#   • De los cuatro especialistas (Bomberos, Sanitario, Policía, Servicios
+#     Municipales), el grupo elige DOS como públicos y los otros DOS quedan
+#     privados. Total por grupo: 3 públicos + 2 privados.
+#   • La elección debe justificarse en la memoria.
+#
+# Los públicos escuchan en host=<perfiles_a2a.*.host> (alcanzables desde
+# otros PC del aula y registrados en sinbad2.ujaen.es).
+# Los privados escuchan en host=localhost (sólo procesos del propio PC).
+#
+# El ejemplo siguiente muestra la combinación {Bomberos, Sanitario} pública
+# y {Policía, Municipal} privada. Cada grupo cambia los valores de
+# "visibilidad" según su decisión.
 agentes_a2a:
   centralita:
-    puerto_offset: 0               # puerto_base + 0
+    visibilidad: "publica"           # OBLIGATORIA — no editar
+    puerto_offset: 0                 # puerto = puerto_base + 0 = 8110
     card: "agent_cards/card_centralita.json"
+    modulo: "agentes.agente_centralita"
+    clase: "AgenteCentralita"
+    activo: true
+
   bomberos:
-    puerto_offset: 1               # puerto_base + 1
+    visibilidad: "publica"           # decisión del grupo (ejemplo)
+    puerto_offset: 1                 # 8111
     card: "agent_cards/card_bomberos.json"
+    modulo: "agentes.agente_bomberos"
+    clase: "AgenteBomberos"
+    activo: true
+
   sanitario:
-    puerto_offset: 2               # puerto_base + 2
+    visibilidad: "publica"           # decisión del grupo (ejemplo)
+    puerto_offset: 2                 # 8112
     card: "agent_cards/card_sanitario.json"
+    modulo: "agentes.agente_sanitario"
+    clase: "AgenteSanitario"
+    activo: true
+
   policia:
-    puerto_offset: 3               # puerto_base + 3
-    card: "agent_cards/card_policia.json"
+    visibilidad: "privada"           # decisión del grupo (ejemplo)
+    puerto_offset: 3                 # 8113
+    card: null                       # los privados no publican tarjeta
+    modulo: "agentes.agente_policia"
+    clase: "AgentePolicia"
+    activo: true
+
   municipal:
-    puerto_offset: 4               # puerto_base + 4
-    card: "agent_cards/card_municipal.json"
+    visibilidad: "privada"           # decisión del grupo (ejemplo)
+    puerto_offset: 4                 # 8114
+    card: null                       # los privados no publican tarjeta
+    modulo: "agentes.agente_municipal"
+    clase: "AgenteMunicipal"
+    activo: true
+
+
+# ─── 3. Configuración interna de la Centralita ───────────────────────────────
+# La Centralita es el único agente del grupo que conoce las URL de los
+# privados (que no se publican en el registro). Aquí se enumeran los
+# privados con su URL local. El lanzador main.py puede generar este bloque
+# automáticamente a partir de "agentes_a2a", pero se mantiene explícito
+# para que el alumno sepa qué información necesita la Centralita.
+centralita:
+  privados:
+    - rol: "policia"
+      url: "http://127.0.0.1:8113"
+    - rol: "municipal"
+      url: "http://127.0.0.1:8114"
+
+
+# ─── 4. Perfiles del modelo de lenguaje (LLM) ────────────────────────────────
+# Tres opciones (ver doc/ARQUITECTURA.md §5.3):
+#   • ollama_local      — Ollama en Docker en un PC del aula (baja latencia).
+#   • ollama_servidor   — Ollama en sinbad2ia.ujaen.es (compartido por la
+#                          asignatura; modelos grandes; riesgo de saturación).
+#   • gemini            — API de Gemini en la nube; opción por defecto en la
+#                          prueba evaluativa para garantizar EQUIDAD: todos
+#                          los grupos consumen exactamente el mismo modelo.
+#
+# IMPORTANTE: para usar Gemini hay que exportar previamente la variable de
+# entorno indicada en api_key_env. Sin esa variable, la conexión fallará.
+perfiles_llm:
+  ollama_local:
+    base_url: "http://localhost:11434"
+    modelo: "ollama/llama3.2:3b"
+  ollama_servidor:
+    base_url: "http://sinbad2ia.ujaen.es:8050"
+    modelo: "ollama/llama3:8b"
+  gemini:
+    api_key_env: "GOOGLE_API_KEY"    # variable de entorno con la clave
+    modelo: "gemini/gemini-2.5-flash"
+
+# Perfil LLM activo (cambiar según el entorno; "gemini" es el por defecto
+# en la prueba evaluativa).
+perfil_llm_activo: "gemini"
+
+
+# ─── 5. Servicio REST de registro de agentes ─────────────────────────────────
+# Hospedado por el profesor en sinbad2.ujaen.es. Cada agente público se da
+# de alta al arrancar (POST /agentes), mantiene un heartbeat periódico y se
+# da de baja al apagarse (DELETE /agentes/{id}). El descubrimiento se hace
+# con GET /agentes (ver doc/ARQUITECTURA.md §5.4).
+registro:
+  base_url: "http://sinbad2.ujaen.es:8200"
+  heartbeat_segundos: 30             # frecuencia de los heartbeats
+  ttl_segundos: 90                   # TTL antes de baja automática (3 × heartbeat)

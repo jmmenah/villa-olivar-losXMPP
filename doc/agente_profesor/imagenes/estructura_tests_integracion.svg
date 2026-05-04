@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Árbol de directorios sobre fondo claro.
+  El símbolo ★ se usa además del color para marcar prioridad alta:
+  los lectores con dificultades cromáticas perciben la marca por la
+  forma del símbolo, no solo por el tono naranja.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400"
+     font-family="JetBrains Mono, Menlo, Consolas, monospace"
+     font-size="13" role="img"
+     aria-label="Estructura propuesta del directorio tests/agente_profesor/integracion/">
+  <title>Estructura propuesta del directorio tests de integración</title>
+  <defs>
+    <style>
+      .fondo   { fill: #ffffff; stroke: #cccccc; stroke-width: 1; }
+      .marco   { fill: #f7f7f7; stroke: #555555; stroke-width: 1.5; rx: 10; ry: 10; }
+      .raiz    { font-weight: 700; fill: #111111; }
+      .file    { fill: #111111; }
+      .star    { fill: #8C4A00; font-weight: 700; }
+      .coment  { fill: #555555; font-style: italic; }
+    </style>
+  </defs>
+
+  <rect class="fondo" x="0" y="0" width="760" height="400"/>
+  <rect class="marco" x="10" y="10" width="740" height="380"/>
+
+  <text class="raiz"   x="30" y="40">tests/agente_profesor/integracion/</text>
+  <text class="file"   x="30" y="62">├── __init__.py</text>
+  <text class="file"   x="30" y="84">├── conftest.py</text>
+  <text class="coment" x="290" y="84">       # CentralitaGuion + fixtures comunes</text>
+  <text class="file"   x="30" y="106">├── test_e1_camino_feliz.py</text>
+  <text class="star"   x="290" y="106">★</text>
+  <text class="coment" x="305" y="106">RESUELTO + informe</text>
+  <text class="file"   x="30" y="128">├── test_e2_timeout_agree.py</text>
+  <text class="star"   x="290" y="128">★</text>
+  <text class="coment" x="305" y="128">TIMEOUT (sin agree)</text>
+  <text class="file"   x="30" y="150">├── test_e3_timeout_informe.py</text>
+  <text class="star"   x="290" y="150">★</text>
+  <text class="coment" x="305" y="150">TIMEOUT (con agree)</text>
+  <text class="file"   x="30" y="172">├── test_e4_rechazo.py</text>
+  <text class="star"   x="290" y="172">★</text>
+  <text class="coment" x="305" y="172">RECHAZADO (refuse)</text>
+  <text class="file"   x="30" y="194">├── test_e5_inform_no_parseable.py</text>
+  <text class="star"   x="290" y="194">★</text>
+  <text class="coment" x="305" y="194">FALLIDO (JSON inválido)</text>
+  <text class="file"   x="30" y="216">├── test_e6_inform_incoherente.py</text>
+  <text class="star"   x="290" y="216">★</text>
+  <text class="coment" x="305" y="216">FALLIDO (incoherencia)</text>
+  <text class="file"   x="30" y="238">├── test_e9_persistencia_entre_arranques.py</text>
+  <text class="star"   x="290" y="238">★</text>
+  <text class="coment" x="305" y="238">cierre + reapertura BD</text>
+  <text class="file"   x="30" y="260">└── test_e10_almacen_lectura.py</text>
+  <text class="star"   x="290" y="260">★</text>
+  <text class="coment" x="305" y="260">consulta tras Finalizar</text>
+
+  <text class="coment" x="30" y="320">Cada test sigue el patrón Arrange / Act / Assert</text>
+  <text class="coment" x="30" y="342">y verifica tres niveles: memoria, SQLite y API HTTP.</text>
+  <text class="coment" x="30" y="364">Los marcados con ★ son la cobertura mínima recomendada.</text>
+</svg>
