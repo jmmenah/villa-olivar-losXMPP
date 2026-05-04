@@ -418,4 +418,4 @@ para considerar la ontología «probada» en la entrega.
 Cuando se confirme este documento, los grupos pueden empezar a
 implementar el conjunto de pruebas siguiendo la estructura del §7 y
 los patrones del documento gemelo
-[`docs/agente_profesor/testing_profesor.md`](../agente_profesor/testing_profesor.md).
+[`doc/agente_profesor/testing_profesor.md`](../agente_profesor/testing_profesor.md).

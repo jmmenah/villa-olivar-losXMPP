@@ -14,23 +14,7 @@ El sistema multiagente de Villa Olivar modela la coordinación de emergencias en
 
 A lo largo de los tres niveles de la asignatura, la **arquitectura interna** de cada agente ha evolucionado manteniendo una separación en capas que ha permitido reutilizar el trabajo de cada nivel en el siguiente:
 
-```
-Nivel 1                    Nivel 2                    Nivel 3
-┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐
-│   SPADE/XMPP    │   │   SPADE-LLM     │   │   ADK + A2A     │
-│   FIPA-ACL      │   │   FIPA-ACL      │   │   HTTP + SSE    │
-│   (Comunicación)│   │   (Comunicación) │   │   (Comunicación)│
-├─────────────────┤   ├─────────────────┤   ├─────────────────┤
-│   if/elif       │   │   llm_chat()    │   │   LlmAgent ADK  │
-│   determinista  │   │   + FunctionTool│   │   + FunctionTool │
-│   (Razonam.)    │   │   (Razonam.)    │   │   (Razonam.)     │
-├─────────────────┤   ├─────────────────┤   ├─────────────────┤
-│   logica/*.py   │   │   logica/*.py   │   │   logica/*.py    │
-│   funciones     │   │   preservado    │   │   preservado     │
-│   puras         │   │   intacto       │   │   intacto        │
-│   (Dominio)     │   │   (Dominio)     │   │   (Dominio)      │
-└─────────────────┘   └─────────────────┘   └─────────────────┘
-```
+![Evolución de la arquitectura por capas — Nivel 1 → Nivel 2 → Nivel 3](img/evolucion_capas.svg)
 
 ---
 
@@ -42,29 +26,7 @@ El principio fundamental del Nivel 1 es la **separación entre lógica de domini
 
 ### 2.2. Arquitectura de comunicación
 
-```
-┌──────────────┐     FIPA-ACL      ┌──────────────┐
-│  Centralita  │◄─────────────────►│   Bomberos   │
-│  @sinbad2    │     (XMPP)        │  @sinbad2    │
-└──────┬───────┘                   └──────────────┘
-       │
-       │  FIPA-ACL                 ┌──────────────┐
-       ├──────────────────────────►│  Sanitario   │
-       │                           │  @sinbad2    │
-       │                           └──────────────┘
-       │  FIPA-ACL                 ┌──────────────┐
-       ├──────────────────────────►│   Policía    │
-       │                           │  @sinbad2    │
-       │                           └──────────────┘
-       │  FIPA-ACL                 ┌──────────────┐
-       └──────────────────────────►│  Municipal   │
-                                   │  @sinbad2    │
-                                   └──────────────┘
-
-Servidor XMPP: sinbad2.ujaen.es (compartido entre grupos)
-Protocolo: FIPA-ACL sobre XMPP
-Descubrimiento: Directory Facilitator + Presencia XMPP + Salas MUC
-```
+![Arquitectura de comunicación — Nivel 1 (FIPA/SPADE)](img/arquitectura_nivel1.svg)
 
 ### 2.3. Componentes clave
 
@@ -97,47 +59,13 @@ Descubrimiento: Directory Facilitator + Presencia XMPP + Salas MUC
 
 ### 3.2. Arquitectura interna de un agente
 
-```
-┌─────────────────────────────────────────────────┐
-│              Agente SPADE-LLM                    │
-│                                                  │
-│  ┌──────────────────────────────────────────┐    │
-│  │         Capa SPADE (superior)            │    │
-│  │  - Identidad XMPP (JID)                 │    │
-│  │  - Behaviours (Cyclic, FSM, OneShot)     │    │
-│  │  - Mensajes FIPA-ACL                     │    │
-│  │  - Templates de filtrado                 │    │
-│  │  - Presencia XMPP + Salas MUC           │    │
-│  └──────────────────┬───────────────────────┘    │
-│                     │ llm_chat()                  │
-│  ┌──────────────────▼───────────────────────┐    │
-│  │         Capa LLM (intermedia)            │    │
-│  │  - LLMProvider → Ollama                  │    │
-│  │  - System prompt (prompts/{rol}.txt)     │    │
-│  │  - FunctionTool ADK                      │    │
-│  │  - Selección autónoma de herramientas    │    │
-│  └──────────────────┬───────────────────────┘    │
-│                     │ invocación                  │
-│  ┌──────────────────▼───────────────────────┐    │
-│  │        Capa Dominio (inferior)           │    │
-│  │  - logica/*.py (funciones puras)         │    │
-│  │  - Sin dependencias de SPADE ni LLM      │    │
-│  └──────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────┘
-```
+![Arquitectura interna de un agente — Nivel 2 (SPADE-LLM + ADK)](img/arquitectura_nivel2_capas.svg)
 
 ### 3.3. Integración ADK
 
 Las funciones puras de `logica/` se envuelven como `FunctionTool` de ADK sin modificar su código:
 
-```
-logica/logica_bomberos.py          herramientas/herramientas_bomberos.py
-┌───────────────────────┐          ┌─────────────────────────────┐
-│ def evaluar_riesgo(): │ ──wrap──►│ FunctionTool(evaluar_riesgo)│
-│ def planificar():     │ ──wrap──►│ FunctionTool(planificar)    │
-└───────────────────────┘          └─────────────────────────────┘
-         (Nivel 1)                         (Nivel 2)
-```
+![Integración ADK — funciones puras de logica/ envueltas como FunctionTool](img/integracion_adk.svg)
 
 El LLM lee los docstrings de las funciones envueltas para decidir autónomamente cuál invocar ante cada situación.
 
@@ -160,62 +88,13 @@ Los agentes se convierten en **servicios HTTP independientes** comunicados vía 
 
 ### 4.2. Arquitectura interna de un agente
 
-```
-┌─────────────────────────────────────────────────┐
-│              Agente A2A                          │
-│                                                  │
-│  ┌──────────────────────────────────────────┐    │
-│  │     Capa Transporte (superior)           │    │
-│  │  - A2AStarletteApplication + uvicorn     │    │
-│  │  - Agent Card en /.well-known/agent.json │    │
-│  │  - JSON-RPC 2.0 (tasks/send, tasks/get)  │    │
-│  │  - SSE para streaming                    │    │
-│  └──────────────────┬───────────────────────┘    │
-│                     │ Task A2A                    │
-│  ┌──────────────────▼───────────────────────┐    │
-│  │     Capa Ejecución (intermedia-sup.)     │    │
-│  │  - AgentExecutor                         │    │
-│  │  - Traduce Tasks A2A ↔ Sesiones ADK      │    │
-│  └──────────────────┬───────────────────────┘    │
-│                     │                             │
-│  ┌──────────────────▼───────────────────────┐    │
-│  │     Capa Razonamiento (intermedia)       │    │
-│  │  - LlmAgent de ADK                      │    │
-│  │  - instruction (del prompt del Nivel 2)  │    │
-│  │  - FunctionTool (del Nivel 2)            │    │
-│  │  - Ollama vía LiteLLM                    │    │
-│  └──────────────────┬───────────────────────┘    │
-│                     │ invocación                  │
-│  ┌──────────────────▼───────────────────────┐    │
-│  │        Capa Dominio (inferior)           │    │
-│  │  - logica/*.py (funciones puras)         │    │
-│  │  - Sin dependencias de frameworks        │    │
-│  └──────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────┘
-```
+![Arquitectura interna de un agente — Nivel 3 (ADK + A2A)](img/arquitectura_nivel3_capas.svg)
 
 ### 4.3. Arquitectura distribuida
 
-A diferencia de los niveles anteriores donde todos los agentes corrían en un mismo proceso Python compartiendo un servidor XMPP, en el Nivel 3 cada agente es un servidor HTTP independiente:
+A diferencia de los niveles anteriores donde todos los agentes corrían en un mismo proceso Python compartiendo un servidor XMPP, en el Nivel 3 cada agente es un servidor HTTP independiente. La distribución, la frontera público/privado y los puertos asignados al grupo se ilustran en el diagrama del despliegue (ver §5.2 y el diagrama detallado siguiente):
 
-```
-Proceso 1 (:8010)     Proceso 2 (:8011)     Proceso 3 (:8012)
-┌───────────────┐     ┌───────────────┐     ┌───────────────┐
-│  Centralita   │     │   Bomberos    │     │  Sanitario    │
-│  LlmAgent     │     │  LlmAgent    │     │  LlmAgent     │
-│  AgentExec    │     │  AgentExec   │     │  AgentExec    │
-│  uvicorn      │     │  uvicorn     │     │  uvicorn      │
-└───────┬───────┘     └───────┬───────┘     └───────┬───────┘
-        │                     │                     │
-        └─────────┬───────────┴─────────┬───────────┘
-                  │     HTTP / A2A      │
-        ┌─────────┴───────────┬─────────┴───────────┐
-        │                     │                     │
-┌───────┴───────┐     ┌───────┴───────┐     ┌───────┴───────┐
-│   Policía     │     │  Municipal    │     │ Coordinador   │
-│   :8013       │     │   :8014       │     │  (profesor)   │
-└───────────────┘     └───────────────┘     └───────────────┘
-```
+![Arquitectura de despliegue del sistema Villa Olivar — Nivel 3](img/arquitectura_red.svg)
 
 ### 4.4. Flujo de un incidente (Nivel 3)
 
@@ -232,42 +111,135 @@ Proceso 1 (:8010)     Proceso 2 (:8011)     Proceso 3 (:8012)
 
 ### 4.5. Flujo de comunicación A2A (detalle)
 
-```
-Coordinador                Centralita                 Bomberos
-    │                          │                          │
-    │  tasks/send              │                          │
-    │  {DatosEmergencia}       │                          │
-    │─────────────────────────►│                          │
-    │                          │                          │
-    │  Task: working           │                          │
-    │◄─────────────────────────│                          │
-    │                          │                          │
-    │                          │  GET /.well-known/       │
-    │                          │  agent.json              │
-    │                          │─────────────────────────►│
-    │                          │                          │
-    │                          │  Agent Card              │
-    │                          │◄─────────────────────────│
-    │                          │                          │
-    │                          │  tasks/send              │
-    │                          │  {alerta_emergencia}     │
-    │                          │─────────────────────────►│
-    │                          │                          │
-    │                          │  Task: completed         │
-    │                          │  {informe_actuacion}     │
-    │                          │◄─────────────────────────│
-    │                          │                          │
-    │  Task: completed         │                          │
-    │  {InformeResolucion}     │                          │
-    │◄─────────────────────────│                          │
-    │                          │                          │
-```
+![Flujo de comunicación A2A — diagrama de secuencia](img/flujo_comunicacion_a2a.svg)
 
 ---
 
-## 5. Comparación de arquitecturas
+## 5. Despliegue del Nivel 3 en el laboratorio
 
-### 5.1. Tabla comparativa por nivel
+Esta sección documenta la **arquitectura concreta de la prueba evaluativa** del Nivel 3, que se ejecuta sobre la red privada del aula del laboratorio.
+
+### 5.1. Premisas del entorno
+
+| # | Premisa | Implicación técnica |
+|---|---------|---------------------|
+| P1 | El laboratorio es una **red privada** del aula (rango 192.168.X.Y). | Los PC sólo son alcanzables entre sí dentro de esa red; el cortafuegos del aula bloquea el tráfico entrante desde Internet. |
+| P2 | El **Coordinador del profesor se ejecuta en un PC del aula** (no en `sinbad2.ujaen.es`). | El Coordinador participa de la red privada como un agente más; no requiere NAT inverso ni túneles. |
+| P3 | Cada **alumno trabaja en un PC** y **sólo ejecuta agentes de su grupo**. | Los agentes de grupos distintos nunca conviven en el mismo PC (un PC, un grupo). |
+| P4 | Cada agente está marcado como **público** o **privado**. | Los públicos colaboran entre grupos; los privados son exclusivos del grupo. |
+| P5 | El servidor **`sinbad2.ujaen.es`** (IP pública) hospeda el **registro de agentes públicos**. | Permite a los grupos descubrirse mutuamente para cooperar. |
+| P6 | El servidor **`sinbad2ia.ujaen.es`** (distinto del anterior, también con IP pública) hospeda el **modelo de lenguaje (Ollama)** de la asignatura. | Es uno de los proveedores de LLM disponibles, no el único (ver §5.3). |
+| P7 | El LLM puede aprovisionarse en **tres modalidades**: Ollama local, Ollama en `sinbad2ia` o **API de Gemini**. | La elección se documenta en `config.yaml` y en la memoria del grupo. |
+
+### 5.2. Topología: un PC, un grupo
+
+![Topología del laboratorio — un PC, un grupo](img/arquitectura_lab_grupos.svg)
+
+**Reglas de despliegue:**
+
+- Un PC nunca aloja agentes de grupos distintos.
+- Un grupo puede repartir sus cinco agentes entre uno o varios PC, según el número de alumnos del grupo. La asignación física se configura en el **`config.yaml` del proyecto**.
+- La separación pública/privada del Nivel 3 se mantiene: los públicos escuchan en la **IP del PC en la red del aula** (alcanzables desde otros PC del aula), los privados sólo en `localhost` (alcanzables únicamente desde procesos del propio PC).
+- Cada agente del grupo se asigna un puerto del bloque del grupo dentro del rango `8100-8200`. El bloque es de **diez puertos** por grupo (G1 → 8110-8119, G2 → 8120-8129, etc.). El Coordinador del profesor reserva el puerto `8100`.
+- Los **agentes privados** de cada grupo (Policía, Servicios Municipales) **se configuran dentro del agente Centralita** del propio grupo, ya que la Centralita es la única que necesita conocer su localización: es ella quien orquesta y coordina internamente la actuación de los privados.
+
+### 5.3. Aprovisionamiento del modelo de lenguaje (LLM)
+
+![Opciones de aprovisionamiento del modelo de lenguaje (LLM)](img/arquitectura_llm.svg)
+
+| Opción | Endpoint típico | Pros | Contras |
+|--------|-----------------|------|---------|
+| **A. Ollama local en un PC del aula** | `http://192.168.1.X:11434` | Latencia muy baja (red local). No depende de Internet. | Cada grupo puede acabar usando un modelo distinto (poca equidad). Carga sobre el PC anfitrión. |
+| **B. Ollama en `sinbad2ia.ujaen.es`** | `http://sinbad2ia.ujaen.es:8050` | Servicio centralizado mantenido por la asignatura. Modelos grandes (qwen3:32b). | Riesgo de saturación si toda la clase prueba a la vez. Cuello de botella en latencia. |
+| **C. API de Gemini en la nube** | `generativelanguage.googleapis.com` | **Equidad garantizada**: todos los grupos consumen exactamente el mismo modelo. Capacidad elástica. | Requiere Internet y clave API. Cuotas y posible coste. |
+
+**Configuración por defecto: Opción C (Gemini)** para la prueba evaluativa, por garantizar equidad entre grupos. **Recordatorio para el alumno:** debe configurar la **variable de entorno** que contiene la clave de la API antes de arrancar los agentes; sin esa variable la conexión fallará. Las opciones A y B siguen siendo válidas para desarrollo y depuración.
+
+Extensión propuesta del `config.yaml`:
+
+```yaml
+llm:
+  perfil_activo: "gemini"     # "ollama_local" | "ollama_servidor" | "gemini"
+  perfiles:
+    ollama_local:
+      base_url: "http://192.168.1.10:11434"
+      modelo: "ollama/llama3.2:3b"
+    ollama_servidor:
+      base_url: "http://sinbad2ia.ujaen.es:8050"
+      modelo: "ollama/llama3:8b"
+    gemini:
+      api_key_env: "GOOGLE_API_KEY"
+      modelo: "gemini/gemini-2.5-flash"
+```
+
+### 5.4. Registro central de agentes públicos
+
+![Registro central de agentes públicos en sinbad2.ujaen.es](img/arquitectura_registro.svg)
+
+El servidor `sinbad2.ujaen.es` hospeda un **servicio REST** que actúa como directorio de agentes públicos. Sus endpoints:
+
+- `POST /agentes` — alta de un agente público al arrancar.
+- `GET /agentes` — consulta de la lista vigente de agentes públicos registrados.
+- `DELETE /agentes/{id}` — baja explícita al apagarse.
+
+**Esquema mínimo de un registro:**
+
+```json
+{
+  "id": "g1.bomberos",
+  "grupo": 1,
+  "rol": "bomberos",
+  "url": "http://192.168.1.11:8111",
+  "agent_card": "http://192.168.1.11:8111/.well-known/agent.json",
+  "alta": "2026-05-12T10:24:18Z"
+}
+```
+
+La entrada del registro siempre incluye el par **`IP:puerto`** del agente, lo que da flexibilidad para que dos grupos distintos (con distinto `config.yaml`) puedan convivir sin colisionar en su asignación local.
+
+**Flujo operativo durante la prueba:**
+
+1. **Alta:** al arrancar, cada agente público envía `POST /agentes` con su URL del aula. La conectividad funciona porque el tráfico saliente desde el laboratorio hacia Internet está permitido.
+2. **Heartbeat:** el agente público debe **demostrar periódicamente que sigue activo** contra el registro. Si deja de hacerlo en el plazo configurado, el registro **elimina automáticamente** la entrada.
+3. **Descubrimiento:** cuando un agente necesita cooperar con otros grupos, consulta `GET /agentes` para obtener las URL públicas vigentes en ese momento.
+4. **Cooperación A2A:** con la URL obtenida, los agentes se comunican **directamente** entre sí dentro de la red del aula. `sinbad2.ujaen.es` no participa en el plano de datos.
+5. **Baja:** al apagarse ordenadamente, el agente envía `DELETE /agentes/{id}`.
+
+**Privacidad:** los agentes **privados nunca se registran**. Se respeta así la frontera público/privado del Nivel 3: lo que vive en `sinbad2.ujaen.es` es exclusivamente la "yellow pages" de servicios cooperativos.
+
+**Implementación del registro:** el servicio lo desarrolla el **profesor** y se incluirá en una rama de desarrollo del proyecto. El servidor `sinbad2.ujaen.es` lo tendrá activo durante la prueba evaluativa, y la misma utilidad se distribuirá dentro de un **contenedor Docker** para que los grupos puedan ejercitar el flujo en pruebas locales sin depender del servidor.
+
+### 5.5. Cooperación cruzada entre grupos
+
+La cooperación entre agentes de distintos grupos es uno de los objetivos pedagógicos del Nivel 3 (Hito 5). Sus reglas:
+
+- La cooperación se **documenta** en la memoria y se **demuestra** en la implementación.
+- La iniciativa la fija el **agente coordinador del profesor** en el momento de **inyectar la incidencia**: es el escenario inyectado el que determina si la resolución requiere consultar a agentes públicos de otros grupos o si se completa internamente al grupo.
+- Sólo los agentes **públicos** participan en escenarios cruzados (los privados de un grupo no son visibles para otros grupos).
+- La cooperación atraviesa el flujo: la Centralita consulta el registro, descubre URL públicas de otros grupos y envía Tasks A2A a los agentes correspondientes.
+
+### 5.6. Rol del Coordinador del profesor
+
+El Coordinador del profesor tiene un rol acotado:
+
+- **Inyecta** las incidencias enviando Tasks A2A a la Centralita del grupo correspondiente.
+- **Recibe** los informes de resolución como respuesta a esos Tasks.
+- **No es localizable** por los demás agentes: no se publica en el registro, no expone su tarjeta de agente para descubrimiento. Actúa siempre como cliente que inicia la interacción.
+- Adicionalmente puede **solicitar el estado** a cualquier agente que el grupo haya publicado en el registro, como verificación de disponibilidad.
+
+### 5.7. Estructura común de configuración
+
+Todos los proyectos de los grupos comparten **la misma estructura de `config.yaml`** (mismas claves, misma forma de definir perfiles XMPP/A2A, LLM, asignación de puertos, agentes activos, etc.). Esta uniformidad:
+
+- Se materializa en la rama de desarrollo del proyecto que distribuye el profesor.
+- Permite que el profesor pueda arrancar y evaluar cualquier grupo sin tener que aprender un esquema distinto cada vez.
+- Facilita la migración entre los tres niveles de la asignatura: la sección de `config.yaml` que cambia es la mínima imprescindible.
+
+---
+
+## 6. Comparación de arquitecturas
+
+### 6.1. Tabla comparativa por nivel
 
 | Aspecto | Nivel 1 | Nivel 2 | Nivel 3 |
 |---------|---------|---------|---------|
@@ -282,7 +254,7 @@ Coordinador                Centralita                 Bomberos
 | **Interoperabilidad** | Mismo servidor XMPP | Mismo servidor XMPP | HTTP estándar (cross-group) |
 | **Estándar** | IEEE FIPA (2005) | MCP (Anthropic, 2024) | A2A (Google/LF, 2025) |
 
-### 5.2. Qué se preserva en cada transición
+### 6.2. Qué se preserva en cada transición
 
 | Transición | Se preserva | Se modifica | Se añade |
 |------------|-------------|-------------|----------|
@@ -291,9 +263,9 @@ Coordinador                Centralita                 Bomberos
 
 ---
 
-## 6. Decisiones de diseño transversales
+## 7. Decisiones de diseño transversales
 
-### 6.1. Separación de capas
+### 7.1. Separación de capas
 
 La decisión arquitectónica más importante del proyecto es la **separación estricta entre lógica de dominio y plataforma**. Las funciones de `logica/` no contienen `import spade`, `import spade_llm`, `import google.adk` ni `import a2a`. Son funciones Python puras que:
 
@@ -304,7 +276,7 @@ La decisión arquitectónica más importante del proyecto es la **separación es
 
 Esta separación ha demostrado su valor en cada transición de nivel: el código de dominio se ha reutilizado intacto tres veces.
 
-### 6.2. Ontología compartida
+### 7.2. Ontología compartida
 
 La ontología del sistema ha evolucionado en formato pero no en semántica:
 
@@ -316,7 +288,7 @@ La ontología del sistema ha evolucionado en formato pero no en semántica:
 
 Los tipos de mensaje (alerta, informe, solicitud, respuesta) se mantienen a través de los tres niveles. Solo cambia el formato de serialización: de campos FIPA-ACL a JSON-RPC a DataPart.
 
-### 6.3. Configuración centralizada
+### 7.3. Configuración centralizada
 
 El fichero `config.yaml` ha crecido en cada nivel, pero siempre manteniendo la misma estructura de perfiles:
 
@@ -328,9 +300,9 @@ La regla de oro se mantiene: **ningún agente debe contener URLs ni puertos escr
 
 ---
 
-## 7. Patrones de coordinación
+## 8. Patrones de coordinación
 
-### 7.1. Patrón de despacho (Dispatch)
+### 8.1. Patrón de despacho (Dispatch)
 
 La Centralita actúa como coordinador central que recibe emergencias y las despacha al especialista adecuado:
 
@@ -340,7 +312,7 @@ La Centralita actúa como coordinador central que recibe emergencias y las despa
 | 2 | El LLM decide a quién despachar basándose en el prompt y las FunctionTool |
 | 3 | La Centralita descubre Agent Cards y envía Tasks A2A al especialista con skills relevantes |
 
-### 7.2. Patrón Contract Net
+### 8.2. Patrón Contract Net
 
 La negociación entre agentes se ha implementado de forma progresiva:
 
@@ -350,7 +322,7 @@ La negociación entre agentes se ha implementado de forma progresiva:
 | 2 | El LLM genera propuestas y evalúa respuestas de otros agentes |
 | 3 | Tasks A2A individuales a cada especialista, comparación de propuestas por la Centralita |
 
-### 7.3. Patrón de consulta de estado
+### 8.3. Patrón de consulta de estado
 
 El supervisor/coordinador puede consultar el estado de cualquier agente:
 

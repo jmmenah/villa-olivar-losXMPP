@@ -53,7 +53,7 @@ respuesta inválida.
 Tres mensajes en la frontera supervisor ↔ Centralita, con una fase
 intermedia de actuación interna del grupo:
 
-![Protocolo 1: inyección de incidentes](imagenes/contrato_protocolo_inyeccion.svg)
+![Protocolo 1: inyección de incidentes](img/contrato_protocolo_inyeccion.svg)
 
 ### 2.1. Mensaje (1) — `request` con `DatosEmergencia`
 
@@ -175,7 +175,7 @@ plazo, lo marca como `TIMEOUT`.
 Solo dos mensajes, dirigidos a **cualquiera** de los cinco roles
 del grupo (Centralita, Bomberos, Sanitario, Policía, Municipal):
 
-![Protocolo 2: consulta de estado](imagenes/contrato_protocolo_consulta_estado.svg)
+![Protocolo 2: consulta de estado](img/contrato_protocolo_consulta_estado.svg)
 
 ### 3.1. Mensaje (1) — `query-ref` con `ConsultaEstado`
 

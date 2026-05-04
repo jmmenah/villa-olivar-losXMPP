@@ -19,7 +19,7 @@ partir de la cual se irán tomando decisiones concretas. Su objetivo es fijar lo
 conceptos fundamentales (propósito, contrato de interfaz, protocolos y ciclo de
 vida del seguimiento de un incidente) antes de escribir la primera línea de código.
 
-El documento se acompaña de cuatro gráficos SVG en `docs/agente_profesor/imagenes/`
+El documento se acompaña de cuatro gráficos SVG en `doc/agente_profesor/imagenes/`
 que ilustran los conceptos clave desde distintos puntos de vista.
 
 ---
@@ -287,7 +287,7 @@ agente_profesor/
     ├── test_parseo_respuestas.py ···· Pruebas de parseo Pydantic
     └── test_supervisor_integracion.py Pruebas con Prosody local (marcadas)
 
-docs/agente_profesor/
+doc/agente_profesor/
 ├── diseno_inicial.md ················ Este documento
 └── imagenes/
     ├── topologia_sistema.svg

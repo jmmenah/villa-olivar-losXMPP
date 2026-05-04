@@ -5,7 +5,7 @@
 **Asignatura:** Sistemas Multiagente — Grado en Ingeniería Informática
 **Universidad de Jaén — Departamento de Informática**
 **Curso:** 2025-2026
-**Documento complementario a:** `docs/agente_profesor/diseno_inicial.md`
+**Documento complementario a:** `doc/agente_profesor/diseno_inicial.md`
 **Fecha:** 2026-04-30
 
 ---

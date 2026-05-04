@@ -208,7 +208,7 @@ programar:
 | `ontologia/modelos_compartidos.py` | Modelos Pydantic compartidos. **Solo lectura** — no modificar. |
 | `ontologia/esquema_emergencias.json` | Esquema JSON de la mensajería **interna** del grupo (preservado del Nivel 1). |
 | `ontologia/esquema_supervisor.json` | Esquema JSON de los mensajes que viajan entre el **supervisor del profesor** y los agentes del grupo. |
-| `docs/contrato_supervisor.md` | **Contrato observable** del supervisor: performativas FIPA-ACL, plazos, cabeceras y batería de tests obligatoria. |
+| `doc/contrato_supervisor.md` | **Contrato observable** del supervisor: performativas FIPA-ACL, plazos, cabeceras y batería de tests obligatoria. |
 | `herramientas/__init__.py` | Paquete donde implementar las `FunctionTool` de ADK. |
 | `prompts/` | Directorio donde crear los ficheros de *prompt* de cada agente. |
 | `xmpp/prosody.cfg.lua` | Configuración del servidor XMPP local con MUC y registro automático. |
@@ -233,7 +233,7 @@ Las cabeceras FIPA-ACL exactas (`performative`, `conversation_id`,
 `in_reply_to`, `protocol`, `ontology`, `language`), los modelos
 Pydantic implicados, los plazos, los ejemplos de mensajes y los
 tests automáticos que el grupo debe escribir están detallados en
-[`docs/contrato_supervisor.md`](contrato_supervisor.md).
+[`doc/contrato_supervisor.md`](contrato_supervisor.md).
 
 > **Importante:** los modelos Pydantic ya están en
 > `ontologia/modelos_compartidos.py`. La equivalencia en JSON-Schema
@@ -250,7 +250,7 @@ para los detalles completos y los hitos de evaluación):
 1. **Clase base `agentes/base_agente_llm.py`** — Hereda de `LLMAgent`,
    centraliza la configuración LLM, la carga de *prompts* y la respuesta
    a las consultas de estado del supervisor (protocolo `fipa-query`
-   descrito en `docs/contrato_supervisor.md`).
+   descrito en `doc/contrato_supervisor.md`).
 
 2. **Migrar los agentes** de `Agent` a la clase base: cambiar la herencia,
    añadir la configuración LLM y sustituir la lógica `if/elif` por
@@ -265,7 +265,7 @@ para los detalles completos y los hitos de evaluación):
 5. **Pruebas automatizadas** (`tests/`) — Ampliar la batería de pruebas
    según los hitos.
 
-6. **Documento de verificación** (`docs/guia_verificacion_nivel2.md`) —
+6. **Documento de verificación** (`doc/guia_verificacion_nivel2.md`) —
    Instrucciones para que el profesor reproduzca la ejecución.
 
 > **Importante:** los módulos de `logica/` **no se modifican**. Son funciones
@@ -318,7 +318,7 @@ entregar:
 - [ ] `utils.py` — Funciones factoría.
 - [ ] `requirements.txt` — Dependencias.
 - [ ] `resultado_tests_nivel2.txt` — Salida de las pruebas.
-- [ ] `docs/guia_verificacion_nivel2.md` — Documento de verificación.
+- [ ] `doc/guia_verificacion_nivel2.md` — Documento de verificación.
 
 ### 8.3. Qué subir a PLATEA
 

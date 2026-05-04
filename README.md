@@ -3,42 +3,38 @@
 ## Coordinación de Emergencias en Villa Olivar (ADK + A2A + Ollama)
 
 **Asignatura:** Sistemas Multiagente — Grado en Ingeniería Informática
+
 **Universidad de Jaén — Departamento de Informática**
+
 **Curso:** 2025-2026
+
 **Nivel:** 3 — Coordinación multiagente distribuida con protocolo A2A
+
 **Modalidad:** Grupal (los mismos equipos de los Niveles 1 y 2)
+
+> ⚠️ **ENTREGA OBLIGATORIA — DOCUMENTACIÓN.** Esta práctica del Nivel 3 es de entrega obligatoria para superar la asignatura. La entrega obligatoria es la **memoria documental del proyecto** (Actividad 1, §4). La parte de **implementación** del código es **opcional en profundidad** y se desarrolla en la rama `desarrollo-nivel3`, que contiene su propia evaluación por hitos. Los grupos que no aborden la implementación deben dejar constancia explícita en la memoria y argumentar el diseño que **habrían** seguido.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 ---
 
-## 1. Descripción general
+## 1. Descripción del problema
 
-En esta práctica el grupo completa la evolución del sistema multiagente de Villa Olivar llevándolo al estándar industrial **A2A (Agent-to-Agent Protocol)**. Los cinco agentes de emergencias (Centralita 112, Bomberos, Sanitario, Policía y Servicios Municipales) abandonan la infraestructura XMPP/FIPA-ACL de los Niveles 1 y 2 y se convierten en **servicios A2A independientes**, cada uno con su propio servidor HTTP, su **Agent Card** publicada y su ciclo de vida de **Tasks**.
+El sistema multiagente de Villa Olivar modela la coordinación de emergencias en una localidad ficticia. Cinco agentes especializados cooperan para gestionar incidentes:
 
-El Nivel 3 cierra el arco pedagógico de la asignatura: los estudiantes aplican todo lo aprendido en los niveles anteriores para construir un sistema multiagente distribuido real donde múltiples agentes, desarrollados por diferentes equipos de trabajo, se comunican y coordinan mediante el protocolo A2A. Los patrones que se reconocen de FIPA (descubrimiento, negociación, Contract Net) se reimplementan sobre infraestructura web moderna.
+- **Centralita 112** — recibe alertas, clasifica y despacha a los especialistas.
+- **Bomberos** — extinción de incendios, control de derrames y rescate.
+- **Sanitario** — triaje de víctimas, atención sanitaria y evacuación.
+- **Policía** — perímetros de seguridad, control de tráfico y orden público.
+- **Servicios Municipales** — gestión de suministros, limpieza y apoyo logístico.
 
-### 1.1. Continuidad con los niveles anteriores
+A lo largo de la asignatura, este sistema se ha desarrollado en tres niveles que abordan progresivamente los principales paradigmas de los sistemas multiagente:
 
-La pila tecnológica de cada agente se estructura en **tres capas** que han evolucionado a lo largo de la asignatura:
+- **Nivel 1 (FIPA / SPADE)** — agentes con behaviours y mensajes FIPA-ACL sobre XMPP.
+- **Nivel 2 (MCP / ADK + SPADE-LLM)** — incorporación de razonamiento LLM con herramientas (FunctionTool) y MCP.
+- **Nivel 3 (A2A)** — agentes como servicios HTTP independientes que se descubren mediante tarjetas de agente y se comunican con el protocolo A2A.
 
-| Capa | Nivel 1 (FIPA/SPADE) | Nivel 2 (SPADE-LLM + ADK) | Nivel 3 (ADK + A2A) |
-|------|----------------------|---------------------------|----------------------|
-| **Dominio** (inferior) | `logica/*.py` — funciones puras | `logica/*.py` — preservado intacto | `logica/*.py` — preservado intacto |
-| **Razonamiento** (intermedia) | `if/elif` determinista | `llm_chat()` + `FunctionTool` ADK | `LlmAgent` ADK + `FunctionTool` |
-| **Comunicación** (superior) | XMPP + FIPA-ACL (SPADE) | XMPP + FIPA-ACL (SPADE-LLM) | **HTTP + A2A** (ADK + `a2a-sdk`) |
-
-**Lo que se preserva intacto:**
-- Las funciones puras de `logica/` (capa de Dominio).
-- Las `FunctionTool` de `herramientas/` (capa de Razonamiento).
-- Los prompts de `prompts/` (se trasladan como `instruction` de `LlmAgent`).
-- Los modelos Pydantic de `ontologia/modelos_compartidos.py` (se reutilizan como `DataPart` en Tasks A2A).
-
-**Lo que cambia:**
-- La capa de comunicación: de SPADE (XMPP + FIPA-ACL) a ADK+A2A (HTTP + JSON-RPC + SSE).
-- Los agentes ya no heredan de `LLMAgent` de SPADE-LLM, sino que se construyen como `LlmAgent` de Google ADK.
-- El descubrimiento pasa del Directory Facilitator / salas MUC a **Agent Cards** publicadas en `/.well-known/agent.json`.
-- Cada agente se despliega como un servidor HTTP independiente (con `uvicorn`).
+La memoria del Nivel 3 debe documentar el proyecto **en su conjunto** (los tres niveles), demostrando la asimilación del arco pedagógico de la asignatura.
 
 ---
 
@@ -46,447 +42,120 @@ La pila tecnológica de cada agente se estructura en **tres capas** que han evol
 
 El alumno llega a esta práctica habiendo completado:
 
-- **Nivel 1 completo:** cinco agentes SPADE funcionales con lógica de dominio separada, ontología JSON y sistema de descubrimiento.
-- **Nivel 2 completo:** cinco agentes SPADE-LLM con `FunctionTool` ADK, prompts de sistema y comunicación con el supervisor.
-- **Guión 8 (A2A básico):** agente echo A2A funcional con Agent Card publicada, siguiendo el tutorial oficial de A2A.
-- **Guión 9 (ADK + Ollama + A2A):** agente A2A inteligente con `LlmAgent` de ADK y herramientas de dominio.
-- **Temas 8, 9 y 10** de clases expositivas completados.
+- **Nivel 1** y **Nivel 2** del proyecto Villa Olivar (al menos su análisis y diseño; la implementación es opcional).
+- **Guiones 8 y 9** de prácticas individuales (eco A2A y agente A2A inteligente con ADK).
+- **Temas 8 y 9** de clases expositivas. El **Tema 10** corresponde con la documentación de esta misma práctica (este README y los documentos asociados en `doc/`).
 
 ---
 
-## 3. El protocolo A2A
+## 3. Documentos de referencia para la memoria
 
-### 3.1. Qué es A2A
+La carpeta [`doc/`](doc/) contiene la base teórica que el alumno debe estudiar para centrar su documentación. Cada fichero cubre un eje del proyecto y aporta los diagramas que el alumno puede citar y particularizar para su grupo.
 
-El protocolo **A2A (Agent-to-Agent)**, creado por Google en abril de 2025 y donado a la Linux Foundation, estandariza cómo agentes de IA independientes se descubren, comunican y coordinan entre sí. Con más de 150 organizaciones respaldándolo, A2A representa el estándar emergente que estos futuros ingenieros encontrarán en la industria.
+| Documento | Eje que cubre | Aportación a la memoria |
+|-----------|---------------|--------------------------|
+| [`doc/ARQUITECTURA.md`](doc/ARQUITECTURA.md) | Evolución arquitectónica N1 → N2 → N3, decisiones de diseño transversales y patrones de coordinación. | Marco para describir la **evolución del sistema** y las **decisiones de diseño** del grupo. Diagramas de capas, comunicación FIPA, integración ADK, despliegue A2A y flujo de comunicación. |
+| [`doc/PROTOCOLO_A2A.md`](doc/PROTOCOLO_A2A.md) | Especificación del protocolo A2A: conceptos (tarjeta de agente, tarea, habilidad), operaciones JSON-RPC, descubrimiento, Contract Net y manejo de errores. | Marco para describir el **protocolo de comunicación del Nivel 3** y su **mapeo con FIPA-ACL** del Nivel 1. |
+| [`doc/AGENTES_A2A.md`](doc/AGENTES_A2A.md) | Los cinco agentes del sistema, su contrato (tarjeta de agente, habilidades, herramientas) y la regla de visibilidad pública/privada (Centralita siempre pública, dos especialistas elegidos por el grupo). | Marco para las **fichas de agente** y la **justificación de la decisión pública/privada** del grupo. |
+| [`doc/contrato_supervisor.md`](doc/contrato_supervisor.md) | Contrato observable del supervisor del Nivel 2 (performativas, plazos, cabeceras y batería de tests). | Referencia para describir la **interacción con el supervisor** en el Nivel 2. |
 
-A2A es complementario a MCP: mientras **MCP** conecta un agente con sus herramientas (agente → herramienta), **A2A** conecta agentes entre sí (agente ↔ agente). En el Nivel 2, los agentes usaban MCP/ADK para acceder a herramientas; en el Nivel 3, usan A2A para comunicarse entre ellos.
-
-### 3.2. Conceptos fundamentales
-
-| Concepto A2A | Equivalente FIPA (Nivel 1) | Descripción |
-|--------------|---------------------------|-------------|
-| **Agent Card** | Directory Facilitator (DF) | Documento JSON publicado en `/.well-known/agent.json` que describe identidad, capacidades (skills) y endpoint del agente |
-| **Task** | Mensaje FIPA-ACL | Unidad de trabajo con ciclo de vida: `submitted` → `working` → `input-required` → `completed` / `failed` / `canceled` |
-| **Skill** | Behaviour | Capacidad declarada por un agente en su Agent Card |
-| **DataPart** | Contenido del mensaje ACL | Datos estructurados (JSON) o no estructurados (texto) dentro de un Task |
-| **Message** | Performativa + contenido | Comunicación dentro de un Task, con roles `user` (quien pide) y `agent` (quien ejecuta) |
-
-### 3.3. Ciclo de vida de un Task
-
-```
-submitted ──► working ──► completed
-                │              
-                ▼              
-          input-required       
-                │              
-                ▼              
-             working ──► failed
-                           │
-                           ▼
-                        canceled
-```
-
-Un Task A2A pasa por estados bien definidos:
-
-1. **submitted:** el cliente envía una petición al agente.
-2. **working:** el agente está procesando la petición.
-3. **input-required:** el agente necesita información adicional del cliente.
-4. **completed:** el agente ha terminado y devuelve el resultado.
-5. **failed:** la petición ha fallado.
-6. **canceled:** la petición fue cancelada.
-
-Este ciclo de vida es el equivalente moderno de las performativas FIPA-ACL: `submitted` equivale a `request`, `working` a `agree`, `completed` a `inform` y `failed` a `failure`.
-
-### 3.4. Arquitectura de tres capas A2A
-
-Cada agente A2A se estructura internamente en tres capas:
-
-**Capa de razonamiento:** un `LlmAgent` de Google ADK con Ollama como motor LLM. Contiene el prompt de sistema (`instruction`), las `FunctionTool` de dominio y la lógica de selección de herramientas. Esta capa se hereda directamente del Nivel 2.
-
-**Capa de ejecución:** el `AgentExecutor` que conecta ADK con A2A. Traduce los Tasks A2A entrantes en interacciones ADK (sesiones del Runner) y convierte las respuestas ADK en actualizaciones de Task A2A.
-
-**Capa de transporte:** `A2AStarletteApplication` + `uvicorn` que expone el agente como un servidor HTTP. Publica la Agent Card en `/.well-known/agent.json` y gestiona las peticiones JSON-RPC entrantes.
+> 📖 **Los diagramas SVG de cada documento ya están dentro de cada fichero `.md` correspondiente.** El alumno los cita desde su memoria con referencias del tipo *“ver §4.2 de `doc/ARQUITECTURA.md`”*; este README no los duplica para evitar inconsistencias.
 
 ---
 
-## 4. Arquitectura del sistema Villa Olivar — Nivel 3
+## 4. Actividad 1 — Memoria documental del proyecto (OBLIGATORIA)
 
-### 4.1. Visión general
+### 4.1. Descripción
 
-En el Nivel 3, cada agente de Villa Olivar es un **servidor HTTP independiente** que escucha en su propio puerto. El agente coordinador del profesor descubre las Agent Cards de todos los grupos, inyecta escenarios de emergencia y evalúa las respuestas.
+El grupo debe elaborar una **memoria de análisis y diseño** del sistema multiagente Villa Olivar **en su conjunto** (los tres niveles). El documento debe demostrar comprensión de los conceptos de agente, de los protocolos FIPA / MCP / A2A y de las decisiones de diseño multiagente. La memoria es el **artefacto que se evalúa con independencia del alcance de la implementación**.
 
-```
-┌─────────────────────────────────────────────────────────┐
-│                   Red del laboratorio                    │
-│                                                          │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐   │
-│  │ Centralita   │  │  Bomberos    │  │  Sanitario   │   │
-│  │  :8001       │  │   :8002      │  │   :8003      │   │
-│  │ Agent Card   │  │ Agent Card   │  │ Agent Card   │   │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘   │
-│         │                 │                 │            │
-│         └────────┬────────┴────────┬────────┘            │
-│                  │    HTTP/A2A     │                      │
-│         ┌────────┴────────┬────────┴────────┐            │
-│  ┌──────┴───────┐  ┌──────┴───────┐  ┌──────┴───────┐   │
-│  │   Policía    │  │  Municipal   │  │ Coordinador  │   │
-│  │    :8004     │  │   :8005      │  │  (profesor)  │   │
-│  │ Agent Card   │  │ Agent Card   │  │   :8000      │   │
-│  └──────────────┘  └──────────────┘  └──────────────┘   │
-│                                                          │
-│  ┌──────────────────────────────────────────────────┐    │
-│  │            Ollama (sinbad2ia.ujaen.es)           │    │
-│  │              o Docker local (:11434)              │    │
-│  └──────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────┘
-```
+La memoria se entrega en la rama `documentacion-nivel3` del repositorio del grupo, como conjunto de documentos Markdown bajo `doc/` (más diagramas complementarios si se desea).
 
-### 4.2. Puertos y convenciones
+### 4.2. Secciones obligatorias del documento
 
-Cada grupo recibe un rango de puertos dentro del rango 8000-8100 asignado por el profesor. La convención de nombres sigue el patrón de los niveles anteriores:
+El documento debe contener las siguientes secciones, organizadas en **dos fases** (análisis y diseño) y una fase final de **reflexión y trazabilidad**:
 
-| Agente | Puerto (ejemplo grupo 1) | Endpoint Agent Card |
-|--------|--------------------------|---------------------|
-| Centralita | 8010 | `http://localhost:8010/.well-known/agent.json` |
-| Bomberos | 8011 | `http://localhost:8011/.well-known/agent.json` |
-| Sanitario | 8012 | `http://localhost:8012/.well-known/agent.json` |
-| Policía | 8013 | `http://localhost:8013/.well-known/agent.json` |
-| Municipal | 8014 | `http://localhost:8014/.well-known/agent.json` |
+**Fase de Análisis**
 
-### 4.3. Descubrimiento de agentes: de DF a Agent Cards
+1. **Introducción y planteamiento del problema.** Descripción del dominio Villa Olivar, identificación de las entidades autónomas (los cinco agentes y el coordinador del profesor) y justificación del enfoque multiagente (autonomía, descubrimiento, concurrencia, cooperación cruzada).
 
-En el Nivel 1, los agentes se descubrían mediante el Directory Facilitator (DF) y la presencia XMPP en salas MUC. En el Nivel 3, el descubrimiento se realiza mediante **Agent Cards**: documentos JSON publicados en una URL conocida (`/.well-known/agent.json`) que describen la identidad, capacidades y endpoint de cada agente.
+2. **Identificación de agentes y responsabilidades.** Ficha descriptiva por cada uno de los cinco agentes: nombre, rol, recursos que gestiona, habilidades / herramientas, dependencias con otros agentes y **decisión de visibilidad** (pública u privada en el Nivel 3, con su justificación). Para esta sección, partir de la estructura de fichas de [`doc/AGENTES_A2A.md` §2-§6](doc/AGENTES_A2A.md).
 
-Ejemplo de Agent Card para el agente Bomberos:
+3. **Comportamientos y razonamiento.** Para cada agente, describir cómo razonaba en cada nivel: comportamientos SPADE en N1 (Cyclic / FSM / OneShot), invocación a `llm_chat()` con FunctionTool en N2, y `LlmAgent` con instrucción + FunctionTool en N3. Indicar qué se preservó y qué cambió en cada salto. Marco: [`doc/ARQUITECTURA.md` §2-§4](doc/ARQUITECTURA.md).
 
-```json
-{
-  "name": "bomberos_villa_olivar",
-  "description": "Agente especialista en extinción de incendios, derrames químicos y rescate del sistema de emergencias de Villa Olivar",
-  "url": "http://localhost:8011",
-  "version": "1.0.0",
-  "capabilities": {
-    "streaming": true,
-    "pushNotifications": false
-  },
-  "skills": [
-    {
-      "id": "evaluar_riesgo",
-      "name": "Evaluación de riesgo",
-      "description": "Evalúa el nivel de riesgo de un incidente para determinar los recursos necesarios",
-      "tags": ["emergencia", "riesgo", "evaluacion"]
-    },
-    {
-      "id": "planificar_intervencion",
-      "name": "Planificación de intervención",
-      "description": "Diseña un plan de intervención para el incidente reportado",
-      "tags": ["emergencia", "intervencion", "planificacion"]
-    }
-  ],
-  "defaultInputModes": ["application/json", "text/plain"],
-  "defaultOutputModes": ["application/json"]
-}
-```
+**Fase de Diseño**
 
-Las **skills** de la Agent Card son el equivalente moderno de los behaviours SPADE del Nivel 1 y de las `FunctionTool` ADK del Nivel 2. Describen qué sabe hacer el agente para que otros agentes (o el coordinador) puedan descubrirlo y decidir a quién dirigirse.
+4. **Arquitectura del sistema en cada nivel.** Diagrama de capas (Comunicación / Razonamiento / Dominio) y diagrama de comunicación correspondiente al nivel: bus XMPP en N1, mismo bus con LLM intermedio en N2 y servidores HTTP independientes con tarjeta de agente en N3. Particularizar para el grupo. Marco: [`doc/ARQUITECTURA.md` §1-§4](doc/ARQUITECTURA.md).
 
-### 4.4. Comunicación entre agentes: de FIPA-ACL a Tasks A2A
+5. **Necesidades de comunicación.** Tabla por nivel: emisor, receptor, contenido, performativa FIPA o tipo de tarea A2A, propósito y protocolo. Particularizar con los flujos del propio grupo. Marco: [`doc/PROTOCOLO_A2A.md` §3](doc/PROTOCOLO_A2A.md) y [`doc/contrato_supervisor.md`](doc/contrato_supervisor.md).
 
-La comunicación que en el Nivel 1 se realizaba mediante mensajes FIPA-ACL y en el Nivel 2 mediante `llm_chat()` sobre FIPA-ACL, ahora se realiza mediante **Tasks A2A** sobre HTTP.
+6. **Diagramas de secuencia.** Al menos tres flujos:
+   - Inyección de incidencia desde el coordinador a la Centralita y resolución completa (N1 con FIPA-Request, N2 con LLM intermedio, N3 con tareas A2A).
+   - Contract Net entre la Centralita y dos especialistas para asignar la emergencia.
+   - Cooperación cruzada con un agente público de **otro grupo** (en N3, a través del registro central). Marco: [`doc/PROTOCOLO_A2A.md` §5](doc/PROTOCOLO_A2A.md), [`doc/AGENTES_A2A.md` §9](doc/AGENTES_A2A.md).
 
-| Operación | Nivel 1 (FIPA-ACL) | Nivel 3 (A2A) |
-|-----------|---------------------|---------------|
-| Enviar petición | `msg.set_metadata("performative", "request")` | `POST /` con `tasks/send` (JSON-RPC) |
-| Recibir respuesta | `await self.receive()` con template | Respuesta JSON-RPC con Task actualizado |
-| Streaming | No disponible | `POST /` con `tasks/sendSubscribe` + SSE |
-| Cancelar | No estándar | `POST /` con `tasks/cancel` |
-| Consultar estado | `query-ref` | `POST /` con `tasks/get` |
+7. **Ontología y vocabulario compartido.** Inventario de mensajes y modelos del sistema: campos del esquema JSON, modelos Pydantic, correspondencia entre acciones y performativas. Cómo evolucionan los datos en cada salto (FIPA-ACL → JSON-RPC → tareas A2A con `DataPart`). Marco: [`doc/ontologia/`](doc/ontologia/).
 
-### 4.5. Negociación y Contract Net sobre A2A
+8. **Despliegue del Nivel 3 en el laboratorio.** Cómo se reparten los agentes del grupo en los PC del aula, qué visibilidad pública/privada se ha elegido, qué proveedor de LLM (Ollama local, Ollama en `sinbad2ia.ujaen.es` o Gemini) y cómo el grupo se da de alta en el registro central de `sinbad2.ujaen.es`. Marco: [`doc/ARQUITECTURA.md` §5](doc/ARQUITECTURA.md).
 
-El patrón Contract Net de FIPA se reimplementa sobre A2A. A diferencia de FIPA, A2A no tiene multicast nativo, por lo que el coordinador (Centralita) contacta individualmente a cada agente especialista:
+9. **Mapeo conceptual transversal FIPA → MCP → A2A.** Tabla de equivalencias entre los conceptos de los tres paradigmas (unidad de funcionalidad, mensaje, intención, descubrimiento, vocabulario, transporte…), particularizada con ejemplos del propio sistema Villa Olivar. Marco: [`doc/ARQUITECTURA.md` §6](doc/ARQUITECTURA.md).
 
-1. La Centralita recibe un `DatosEmergencia` del coordinador del profesor (Task A2A).
-2. La Centralita consulta las Agent Cards de los especialistas disponibles.
-3. La Centralita envía un Task A2A a cada especialista relevante solicitando una propuesta.
-4. Los especialistas responden con propuestas que incluyen recursos, tiempo estimado y disponibilidad.
-5. La Centralita compara las propuestas y asigna la emergencia al especialista más adecuado.
-6. La Centralita responde al coordinador con un `InformeResolucion`.
+**Fase de Reflexión y Trazabilidad**
 
-### 4.6. Interoperabilidad entre grupos
+10. **Reflexión crítica del grupo.** Lecciones aprendidas, dificultades encontradas, alternativas descartadas y propuestas de mejora a lo largo de los tres niveles.
 
-En el Nivel 3, los agentes de **diferentes grupos** deben poder comunicarse entre sí. Esto es posible porque todos comparten:
+11. **Trazabilidad con el alcance implementado.** Indicar explícitamente, **para cada uno de los tres niveles**, qué partes ha llegado a implementar el grupo y qué partes de la memoria se sustentan en código real frente a análisis teórico/diseño. Si en el Nivel 3 se ha implementado, indicar hasta qué hito de la rama `desarrollo-nivel3` se ha llegado.
 
-- La misma **ontología** (modelos Pydantic de `ontologia/modelos_compartidos.py`).
-- El mismo **esquema JSON** (`ontologia/esquema_emergencias.json`).
-- El mismo **protocolo** (A2A).
-- El mismo formato de **Agent Cards**.
+### 4.3. Rúbrica de evaluación — Actividad 1
 
-Las dependencias cruzadas entre agentes de distintos grupos son el motor pedagógico del sistema: si un agente de transporte del grupo A necesita datos meteorológicos del grupo B, los estudiantes experimentan en primera persona la necesidad de interoperabilidad.
+| Criterio | Peso | 5-6 (Aprobado) | 7-8 (Notable) | 9-10 (Sobresaliente) |
+|----------|------|----------------|---------------|---------------------|
+| **Análisis del dominio** | 10% | Identifica los agentes y justifica genéricamente el enfoque MAS | Justificación específica al dominio Villa Olivar con análisis de autonomía, descubrimiento y cooperación cruzada | Compara con alternativas centralizadas y argumenta ventajas concretas del enfoque MAS frente a un sistema monolítico |
+| **Fichas de agentes** | 15% | Fichas con campos mínimos (rol, dependencias) | Fichas completas con habilidades, herramientas y dependencias bien detalladas | Además incluye **justificación argumentada de la decisión pública/privada** del grupo y análisis de qué información necesita cada agente de los demás |
+| **Arquitectura por nivel** | 15% | Diagrama de comunicación de un nivel | Diagrama de capas + diagrama de comunicación para los **tres niveles** | Particularización del despliegue del grupo con asignación de PC, puertos y registro; explicación de qué se preserva, qué se evoluciona y qué se sustituye en cada salto |
+| **Comunicación y protocolos** | 15% | Tabla de comunicación básica del Nivel 3 | Tabla completa de los tres niveles + diagramas de secuencia para los tres flujos exigidos en §4.2 punto 6 | Diagramas con escenarios alternativos (timeout, cancelación, rechazo, indisponibilidad de un grupo externo) y cita exacta de los estados del ciclo de vida A2A |
+| **Ontología y datos** | 10% | Descripción del inventario de mensajes | Descripción detallada con correspondencia performativa-acción y evolución FIPA → JSON-RPC → DataPart | Análisis de las decisiones de diseño de la ontología, validación con Pydantic y propuesta de pruebas unitarias |
+| **Mapeo conceptual FIPA / MCP / A2A** | 10% | Tabla genérica de equivalencias | Tabla particularizada al sistema Villa Olivar con ejemplos concretos | Análisis crítico de qué se gana y qué se pierde en cada salto de paradigma; reflexión sobre la convergencia de FIPA con la web moderna |
+| **Despliegue en el laboratorio (Nivel 3)** | 10% | Describe la asignación de PC y puertos del grupo | Además justifica la elección del proveedor de LLM y el flujo de registro | Diagrama propio del despliegue del grupo con ejemplos de cooperación cruzada con grupos vecinos |
+| **Reflexión y trazabilidad** | 10% | Reflexión genérica de lecciones aprendidas | Reflexión específica con dificultades concretas y alternativas descartadas; trazabilidad por nivel | Análisis comparativo entre el diseño previsto y el resultado obtenido; propuestas de mejora justificadas |
+| **Calidad del documento** | 5% | Estructura aceptable, sin errores graves | Documento bien organizado con terminología correcta y coherente | Redacción profesional, diagramas de calidad propios, referencias cruzadas entre secciones y citas explícitas a los documentos de `doc/` |
+
+### 4.4. Formato y entrega
+
+- **Formato obligatorio: documento Markdown** en la rama `documentacion-nivel3`, **debidamente enlazado** con los documentos de apoyo de `doc/` (`ARQUITECTURA.md`, `PROTOCOLO_A2A.md`, `AGENTES_A2A.md`, `contrato_supervisor.md`, etc.) que sirven de marco para las distintas secciones de la memoria. Las citas a esos documentos deben hacerse mediante **enlaces relativos Markdown** (por ejemplo `[§4.2 de ARQUITECTURA.md](ARQUITECTURA.md#42-arquitectura-interna-de-un-agente)`) y no mediante referencias en prosa sin enlace.
+- **Cómo organizar el documento (un único fichero o varios, qué nombres dar a las secciones, cómo intercalar enlaces, qué diagramas embeber, etc.) es responsabilidad del grupo:** parte del criterio *"Calidad del documento"* (§4.3) evalúa precisamente el **estilo, la coherencia y la navegabilidad** que el grupo decide darle a su memoria.
+- Los diagramas pueden realizarse con cualquier herramienta (draw.io, PlantUML, Mermaid, SVG a mano o adaptación de los SVG ya existentes en `doc/img/`). Se valoran los diagramas **propios** que particularicen la arquitectura del grupo.
+- Entrega a través de **PLATEA** en la actividad correspondiente: subir un **PDF** que contenga el **enlace al repositorio del grupo**.
+- **Planificación temporal:** la indicada en la actividad de PLATEA. El plazo **no será ampliable**.
+- **Requisito de completitud:** deben completarse **ambas entregas** (PLATEA y repositorio) para considerar la entrega global como realizada.
 
 ---
 
-## 5. Estructura de ficheros del proyecto
+## 5. Flujo de trabajo en equipo con Git
 
-```
-villa-olivar/
-│
-├── README.md ······························ Este fichero
-├── config.yaml ···························· Perfiles XMPP + LLM + A2A (extendido)
-├── docker-compose.yml ····················· Contenedores Docker (Prosody + Ollama)
-├── main.py ································ Lanzador de agentes A2A (adaptado)
-├── utils.py ······························· Funciones factoría (preservado)
-├── requirements.txt ······················· Dependencias del Nivel 3
-│
-├── ontologia/
-│   ├── esquema_emergencias.json ··········· Esquema JSON (preservado)
-│   └── modelos_compartidos.py ············· Modelos Pydantic compartidos (profesor, solo lectura)
-│
-├── logica/ ································ Módulos PUROS (preservados, sin cambios)
-│   ├── __init__.py
-│   ├── logica_centralita.py
-│   ├── logica_bomberos.py
-│   ├── logica_sanitario.py
-│   ├── logica_policia.py
-│   └── logica_municipal.py
-│
-├── agentes/ ······························· Agentes ADK + A2A (evolucionados desde Nivel 2)
-│   ├── __init__.py
-│   ├── base_agente_a2a.py ················· Clase base con AgentExecutor + A2A (nuevo)
-│   ├── agente_centralita.py ··············· LlmAgent ADK con A2A
-│   ├── agente_bomberos.py
-│   ├── agente_sanitario.py
-│   ├── agente_policia.py
-│   └── agente_municipal.py
-│
-├── prompts/ ······························· Prompts → instruction de LlmAgent (preservados)
-│   ├── centralita.txt
-│   ├── bomberos.txt
-│   ├── sanitario.txt
-│   ├── policia.txt
-│   └── municipal.txt
-│
-├── herramientas/ ·························· FunctionTool de ADK (preservadas del Nivel 2)
-│   ├── __init__.py
-│   ├── herramientas_centralita.py
-│   ├── herramientas_bomberos.py
-│   ├── herramientas_sanitario.py
-│   ├── herramientas_policia.py
-│   └── herramientas_municipal.py
-│
-├── agent_cards/ ··························· Agent Cards A2A (nuevo)
-│   ├── __init__.py
-│   ├── card_centralita.json
-│   ├── card_bomberos.json
-│   ├── card_sanitario.json
-│   ├── card_policia.json
-│   └── card_municipal.json
-│
-├── descubrimiento/ ························ Descubrimiento A2A (evolucionado)
-│   ├── __init__.py
-│   └── descubrimiento_a2a.py ·············· Cliente para descubrir Agent Cards
-│
-├── tests/ ································· Pruebas automatizadas (ampliadas)
-│   ├── __init__.py
-│   ├── test_ontologia.py
-│   ├── test_logica_centralita.py
-│   ├── test_logica_bomberos.py
-│   ├── test_logica_sanitario.py
-│   ├── test_logica_policia.py
-│   ├── test_logica_municipal.py
-│   ├── test_herramientas_adk.py
-│   ├── test_agent_cards.py ················ Validación de Agent Cards (nuevo)
-│   ├── test_agente_a2a.py ················· Pruebas de agentes A2A (nuevo)
-│   ├── test_integracion_a2a.py ············ Pruebas de integración A2A (nuevo)
-│   ├── test_negociacion_a2a.py ············ Pruebas de Contract Net sobre A2A (nuevo)
-│   └── test_interoperabilidad.py ·········· Pruebas cross-domain (nuevo)
-│
-├── xmpp/ ·································· (preservado para referencia, no se usa en Nivel 3)
-│   └── prosody.cfg.lua
-│
-├── doc/ ··································· Documentación del proyecto (nuevo)
-│   ├── ARQUITECTURA.md ···················· Evolución arquitectónica Nivel 1 → 2 → 3
-│   ├── PROTOCOLO_A2A.md ·················· Documentación del protocolo A2A
-│   ├── AGENTES_A2A.md ···················· Documentación de los agentes A2A
-│   └── HITOS_EVALUACION.md ··············· Criterios de evaluación del Nivel 3
-│
-├── docs/
-│   ├── guia_actualizacion_nivel2.md ······· Guía de actualización al Nivel 2 (referencia)
-│   └── guia_actualizacion_nivel3.md ······· Guía de actualización al Nivel 3 (nuevo)
-│
-└── ejemplos/
-    └── traza_ejecucion_nivel3.txt ········· Salida de consola esperada (orientativa)
-```
+### 5.1. Paso previo: descargar la rama al repositorio del grupo en GitLab
 
-**Anotaciones sobre el origen de cada directorio:**
+Esta práctica se distribuye desde el repositorio común de la asignatura en el **GitLab institucional** (donde actualmente se encuentra este README). Antes de empezar, **cada grupo debe disponer de la rama `documentacion-nivel3` en su propio repositorio del proyecto** dentro del **mismo GitLab de la asignatura**, no en un servicio externo.
 
-- `logica/` → Preservado íntegramente desde el Nivel 1. No debe contener dependencias de SPADE, SPADE-LLM, ADK ni A2A.
-- `herramientas/` → Preservado del Nivel 2. Las `FunctionTool` se reutilizan directamente en los `LlmAgent` de ADK.
-- `prompts/` → Preservado del Nivel 2. El contenido se traslada como `instruction` del `LlmAgent` de ADK.
-- `agentes/` → Evolucionado. Los agentes SPADE-LLM del Nivel 2 se reescriben como `LlmAgent` de ADK con transporte A2A.
-- `agent_cards/` → Nuevo en el Nivel 3. Contiene las Agent Cards JSON de cada agente.
-- `descubrimiento/` → Evolucionado. El descubrimiento por DF/MUC se sustituye por descubrimiento de Agent Cards.
-- `doc/` → Nuevo en el Nivel 3. Documentación exhaustiva del proyecto completo.
+El procedimiento de incorporación es:
 
----
+1. **Clonar localmente** el repositorio común de la asignatura (si aún no se tiene) y obtener la rama `documentacion-nivel3`:
+   ```bash
+   git clone <URL_GitLab_asignatura>/villa-olivar.git
+   cd villa-olivar
+   git fetch origin
+   git checkout documentacion-nivel3
+   ```
 
-## 6. Elementos nuevos que debe implementar el grupo
+2. **Empujar** la rama `documentacion-nivel3` al **repositorio del grupo** dentro del GitLab de la asignatura (ya creado por el profesor):
+   ```bash
+   git remote add grupo <URL_GitLab_asignatura>/<grupo>/villa-olivar.git
+   git push grupo documentacion-nivel3
+   ```
 
-### 6.1. Fichero `config.yaml` extendido
+3. A partir de aquí, todo el trabajo de la memoria se hace contra el remoto `grupo` en GitLab. La rama `documentacion-nivel3` queda como **rama de integración** del grupo, donde se hará el *merge* final con la entrega definitiva.
 
-El fichero `config.yaml` se extiende con una sección de configuración A2A:
-
-```yaml
-# Sección A2A (nueva en el Nivel 3)
-perfiles_a2a:
-  local:
-    host: "localhost"
-    puerto_base: 8010          # Se asigna por grupo
-    ollama_url: "http://localhost:11434"
-    modelo: "ollama/llama3.2:3b"
-  servidor:
-    host: "0.0.0.0"            # Accesible desde la red del laboratorio
-    puerto_base: 8010
-    ollama_url: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "ollama/llama3:8b"
-
-perfil_a2a_activo: "local"
-
-# Asignación de puertos por agente (offset desde puerto_base)
-agentes_a2a:
-  centralita:
-    puerto_offset: 0           # puerto_base + 0 = 8010
-    card: "agent_cards/card_centralita.json"
-  bomberos:
-    puerto_offset: 1           # puerto_base + 1 = 8011
-    card: "agent_cards/card_bomberos.json"
-  sanitario:
-    puerto_offset: 2
-    card: "agent_cards/card_sanitario.json"
-  policia:
-    puerto_offset: 3
-    card: "agent_cards/card_policia.json"
-  municipal:
-    puerto_offset: 4
-    card: "agent_cards/card_municipal.json"
-```
-
-### 6.2. Clase base `agentes/base_agente_a2a.py`
-
-La clase base del Nivel 3 factoriza la infraestructura A2A común a todos los agentes:
-
-- Creación del `LlmAgent` de ADK con el prompt de `prompts/{rol}.txt` como `instruction`.
-- Registro de las `FunctionTool` del módulo `herramientas/{rol}.py`.
-- Implementación del `AgentExecutor` que conecta ADK con A2A.
-- Configuración de `A2AStarletteApplication` con `uvicorn`.
-- Publicación de la Agent Card en `/.well-known/agent.json`.
-- Conexión a Ollama (local o servidor) vía LiteLLM.
-
-La cadena de herencia del Nivel 2 (`Agent` → `LLMAgent` → `AgenteVillaOlivarLLM`) se sustituye por la composición ADK+A2A. Ya no se usa herencia de clases SPADE; en su lugar, cada agente es una composición de `LlmAgent` (ADK) + `AgentExecutor` (A2A) + `A2AStarletteApplication` (transporte).
-
-### 6.3. Agent Cards (`agent_cards/`)
-
-Cada agente debe tener su Agent Card en formato JSON. La Agent Card es el contrato público que describe qué sabe hacer el agente. Las skills declaradas en la card deben corresponder a las `FunctionTool` implementadas en `herramientas/`.
-
-Las Agent Cards se publican automáticamente en `/.well-known/agent.json` cuando el agente arranca. El coordinador del profesor las descubre para saber qué agentes están disponibles y qué capacidades tienen.
-
-### 6.4. Migración de los agentes: Nivel 2 → Nivel 3
-
-La migración de un agente del Nivel 2 al Nivel 3 afecta a la capa de comunicación:
-
-**Lo que cambia:**
-
-1. La clase del agente: de `AgenteVillaOlivarLLM` (SPADE-LLM) a composición `LlmAgent` + `AgentExecutor` + `A2AStarletteApplication`.
-2. La comunicación: de mensajes FIPA-ACL sobre XMPP a Tasks A2A sobre HTTP.
-3. El descubrimiento: de DF/MUC a Agent Cards.
-4. El despliegue: de un proceso SPADE a un servidor HTTP independiente por agente.
-
-**Lo que NO cambia:**
-
-- Las funciones de `logica/` (capa de Dominio).
-- Las `FunctionTool` de `herramientas/` (se reutilizan directamente).
-- Los prompts de `prompts/` (se trasladan como `instruction`).
-- Los modelos Pydantic de `ontologia/modelos_compartidos.py`.
-- La lógica de razonamiento del LLM.
-
-### 6.5. Lanzador `main.py` adaptado
-
-El `main.py` del Nivel 3 arranca cada agente como un servidor HTTP independiente. A diferencia de los niveles anteriores, donde todos los agentes corrían en el mismo proceso, en el Nivel 3 cada agente es un servicio independiente.
-
-```python
-# Ejemplo conceptual del lanzador Nivel 3
-import asyncio
-import uvicorn
-
-async def main():
-    # Cargar configuración
-    config = cargar_configuracion("config.yaml")
-    perfil = config["perfiles_a2a"][config["perfil_a2a_activo"]]
-
-    # Crear y arrancar cada agente en su puerto
-    servidores = []
-    for nombre, agente_config in config["agentes_a2a"].items():
-        puerto = perfil["puerto_base"] + agente_config["puerto_offset"]
-        servidor = crear_servidor_a2a(nombre, puerto, perfil)
-        servidores.append(servidor)
-
-    # Ejecutar todos los servidores concurrentemente
-    await asyncio.gather(*[s.serve() for s in servidores])
-```
-
-### 6.6. Descubrimiento A2A (`descubrimiento/descubrimiento_a2a.py`)
-
-El módulo de descubrimiento del Nivel 3 sustituye al del Nivel 1 (DF/MUC). Su función es localizar Agent Cards de otros agentes (del mismo grupo o de otros grupos) mediante peticiones HTTP:
-
-```python
-import httpx
-
-async def descubrir_agente(url_base: str) -> dict:
-    """Descubre un agente A2A leyendo su Agent Card."""
-    async with httpx.AsyncClient() as client:
-        respuesta = await client.get(f"{url_base}/.well-known/agent.json")
-        return respuesta.json()
-
-async def descubrir_agentes_grupo(puerto_base: int, num_agentes: int = 5) -> list:
-    """Descubre todos los agentes de un grupo dado su puerto base."""
-    agentes = []
-    for offset in range(num_agentes):
-        card = await descubrir_agente(f"http://localhost:{puerto_base + offset}")
-        agentes.append(card)
-    return agentes
-```
-
----
-
-## 7. Interacción con el agente coordinador del profesor
-
-El agente coordinador del profesor es un agente A2A que ejecuta dos funciones principales:
-
-### 7.1. Inyección de escenarios
-
-El coordinador envía Tasks A2A a la Centralita de cada grupo con escenarios de emergencia:
-
-1. **Consultas de latencia** (20): peticiones simples para medir el tiempo de respuesta.
-2. **Consultas de completitud** (15): escenarios que requieren coordinación con especialistas.
-3. **Consultas de precisión** (10): escenarios específicos donde se evalúa la calidad de la respuesta del LLM.
-4. **Peticiones malformadas** (5): para verificar el manejo de errores.
-5. **Negociación competitiva** (3): Contract Net entre agentes de diferentes grupos.
-
-### 7.2. Evaluación automática
-
-El coordinador genera métricas objetivas para cada grupo:
-
-- **Latencia:** tiempo desde el envío del Task hasta la recepción de la respuesta.
-- **Completitud:** porcentaje de campos obligatorios presentes en la respuesta.
-- **Precisión:** corrección del contenido respecto al escenario planteado.
-- **Robustez:** manejo correcto de peticiones malformadas y timeouts.
-
----
-
-## 8. Flujo de trabajo en equipo con Git
-
-### 8.1. Estructura de ramas
+### 5.2. Estructura de ramas dentro del repositorio del grupo
 
 ```
 main
@@ -495,332 +164,103 @@ main
 │
 ├── desarrollo-nivel2 ·················· (cerrada, entregada)
 │
-├── documentacion-nivel3 ··············· Documentación completa del proyecto
+├── documentacion-nivel3 ··············· Rama de integración: aquí se hace el merge
+│   │                                    de la entrega definitiva de la memoria.
+│   ├── doc-nombre-apellido1 ··········· Rama personal del alumno 1 (su parte de la memoria)
+│   ├── doc-nombre-apellido2 ··········· Rama personal del alumno 2
+│   ├── doc-nombre-apellido3 ··········· Rama personal del alumno 3
+│   └── doc-nombre-apellido4 ··········· Rama personal del alumno 4
 │
-├── desarrollo-nivel3 ·················· Rama de integración para el Nivel 3
-│   ├── nombre-apellido1
-│   ├── nombre-apellido2
-│   ├── nombre-apellido3
-│   └── nombre-apellido4
+└── desarrollo-nivel3 ·················· Implementación opcional con sus hitos
+    ├── nombre-apellido1
+    ├── nombre-apellido2
+    ├── nombre-apellido3
+    └── nombre-apellido4
 ```
 
-### 8.2. Flujo de trabajo
+> 📌 **Cada miembro debe crear su propia rama** colgando de `documentacion-nivel3` (con el prefijo `doc-` para distinguirla claramente de la rama de implementación de ese mismo alumno). Sólo en la rama `documentacion-nivel3` se integra el *merge* con la entrega **definitiva** de la memoria.
 
-El ciclo de trabajo es idéntico al de los niveles anteriores:
+### 5.3. Flujo de trabajo
 
-1. **Actualizar** la rama personal con los últimos cambios integrados:
+1. **Crear** la rama personal de documentación (una sola vez, partiendo de `documentacion-nivel3`):
    ```bash
-   git checkout nombre-apellido
-   git pull origin desarrollo-nivel3
+   git checkout documentacion-nivel3
+   git pull grupo documentacion-nivel3
+   git checkout -b doc-nombre-apellido
+   git push -u grupo doc-nombre-apellido
    ```
 
-2. **Desarrollar** en la rama personal:
+2. **Actualizar** la rama personal con los últimos cambios integrados (en cada sesión de trabajo):
    ```bash
-   git add agentes/agente_bomberos.py agent_cards/card_bomberos.json
-   git commit -m "Implementar agente Bomberos como servidor A2A con Agent Card"
+   git checkout doc-nombre-apellido
+   git pull grupo documentacion-nivel3
    ```
 
-3. **Integrar** en la rama de nivel:
+3. **Desarrollar** en la rama personal:
    ```bash
-   git checkout desarrollo-nivel3
-   git pull origin desarrollo-nivel3
-   git merge nombre-apellido
-   git push origin desarrollo-nivel3
+   git add doc/mi_seccion.md
+   git commit -m "Memoria: redactar sección de fichas de agente"
+   git push grupo doc-nombre-apellido
    ```
 
-### 8.3. Organización del trabajo en equipo
-
-Se enfatiza que cada miembro se encarga de **tareas independientes que abarcan múltiples agentes**, en lugar de que cada persona sea responsable de un único agente. Esto evita bloqueos y fomenta que todos comprendan el sistema completo.
-
----
-
-## 9. Hitos de evaluación
-
-La nota depende de la profundidad funcional alcanzada. Cada hito incluye los requisitos funcionales y las pruebas automatizadas que el grupo debe implementar.
-
----
-
-### Hito 1 — Infraestructura A2A y primer agente desplegado (nota: 5)
-
-**Requisitos funcionales:**
-
-- La rama `desarrollo-nivel3` existe y contiene la extensión del `config.yaml` con la sección A2A.
-- El SDK A2A está instalado (`pip install "a2a-sdk[http-server]"`).
-- Al menos **un agente** (se recomienda la Centralita) está desplegado como servidor A2A con:
-  - Agent Card publicada en `/.well-known/agent.json`.
-  - `AgentExecutor` implementado con `LlmAgent` de ADK.
-  - Servidor HTTP activo con `uvicorn`.
-- El agente responde a peticiones `tasks/send` con un Task en estado `completed`.
-- Las `FunctionTool` del Nivel 2 están integradas en el `LlmAgent`.
-
-**Pruebas:**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_agent_card_centralita_valida` | `test_agent_cards.py` | La Agent Card de la Centralita es JSON válido y contiene los campos obligatorios. |
-| `test_servidor_a2a_responde` | `test_agente_a2a.py` | El servidor A2A de la Centralita responde a `GET /.well-known/agent.json`. |
-| `test_task_send_devuelve_completed` | `test_agente_a2a.py` | Un Task enviado con `tasks/send` devuelve un Task con estado `completed`. |
-| `test_functiontools_integradas` | `test_herramientas_adk.py` | Las herramientas del Nivel 2 están registradas en el `LlmAgent`. |
-| `test_logica_sin_dependencias` | `test_logica_*.py` | Los módulos `logica/` no contienen dependencias de frameworks. |
-
----
-
-### Hito 2 — Tres agentes A2A con comunicación (nota: 6)
-
-**Requisitos funcionales (acumulativo):**
-
-- Al menos **tres agentes** están desplegados como servidores A2A con Agent Cards.
-- La Centralita puede descubrir las Agent Cards de los especialistas.
-- La Centralita puede enviar Tasks A2A a los especialistas y recibir respuestas.
-- Los agentes utilizan los modelos Pydantic como `DataPart` en los Tasks.
-
-**Pruebas (adicionales):**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_tres_agent_cards_validas` | `test_agent_cards.py` | Tres Agent Cards son JSON válido con skills declaradas. |
-| `test_descubrimiento_agent_cards` | `test_agente_a2a.py` | La Centralita descubre las Agent Cards de dos especialistas. |
-| `test_centralita_envia_task_a_especialista` | `test_integracion_a2a.py` | La Centralita envía un Task a Bomberos y recibe respuesta `completed`. |
-| `test_datapart_con_pydantic` | `test_integracion_a2a.py` | Los datos del Task se deserializan con los modelos Pydantic compartidos. |
-
----
-
-### Hito 3 — Los cinco agentes A2A con coordinación completa (nota: 7)
-
-**Requisitos funcionales (acumulativo):**
-
-- **Los cinco agentes** están desplegados como servidores A2A.
-- La Centralita coordina un escenario completo: recibe `DatosEmergencia`, despacha a especialistas vía A2A, agrega respuestas y devuelve `InformeResolucion`.
-- Todos los agentes publican Agent Cards con skills correctas.
-- Se ejecuta un escenario de emergencia de principio a fin sobre A2A.
-
-**Pruebas (adicionales):**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_cinco_agent_cards` | `test_agent_cards.py` | Las cinco Agent Cards son válidas y tienen skills coherentes. |
-| `test_escenario_completo_a2a` | `test_integracion_a2a.py` | Un escenario de emergencia se resuelve completamente sobre A2A. |
-| `test_centralita_coordina_especialistas` | `test_integracion_a2a.py` | La Centralita contacta a los especialistas relevantes según el tipo de emergencia. |
-
----
-
-### Hito 4 — Contract Net sobre A2A y respuesta al coordinador (nota: 8)
-
-**Requisitos funcionales (acumulativo):**
-
-- El patrón **Contract Net** está implementado sobre A2A: la Centralita solicita propuestas a especialistas, compara y asigna.
-- Los agentes responden correctamente a las peticiones del **coordinador del profesor**.
-- El sistema maneja correctamente los estados del ciclo de vida A2A (`submitted` → `working` → `completed`/`failed`).
-- Los agentes gestionan el estado `input-required` cuando necesitan más información.
-
-**Pruebas (adicionales):**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_contract_net_a2a` | `test_negociacion_a2a.py` | La Centralita solicita propuestas a dos especialistas y selecciona la mejor. |
-| `test_respuesta_coordinador` | `test_integracion_a2a.py` | El sistema responde al protocolo completo del coordinador del profesor. |
-| `test_ciclo_vida_task` | `test_agente_a2a.py` | Un Task pasa por los estados `submitted` → `working` → `completed`. |
-| `test_input_required` | `test_agente_a2a.py` | Un agente solicita información adicional con estado `input-required`. |
-
----
-
-### Hito 5 — Interoperabilidad entre grupos y escenarios de cascada (nota: 9)
-
-**Requisitos funcionales (acumulativo):**
-
-- Los agentes del grupo pueden comunicarse con agentes de **otros grupos** vía A2A.
-- El sistema funciona en un **escenario de cascada**: una cadena de eventos que se propaga entre al menos seis agentes (propios y de otros grupos).
-- Los agentes manejan correctamente la indisponibilidad de agentes externos (timeout, fallback).
-- Las Agent Cards incluyen metadata suficiente para que cualquier grupo pueda descubrir y usar los agentes.
-
-**Pruebas (adicionales):**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_consulta_agente_externo` | `test_interoperabilidad.py` | Un agente consulta a un agente de otro grupo y recibe respuesta válida. |
-| `test_timeout_agente_no_disponible` | `test_interoperabilidad.py` | El sistema gestiona gracefully un agente externo que no responde. |
-| `test_escenario_cascada` | `test_integracion_a2a.py` | Un evento se propaga entre al menos tres agentes con respuestas coherentes. |
-
----
-
-### Hito 6 — Excelencia: sistema robusto con evaluación automática (nota: 10)
-
-**Requisitos funcionales (acumulativo):**
-
-- El sistema supera la **batería automática** del coordinador: 20 consultas de latencia, 15 de completitud, 10 de precisión, 5 malformadas y 3 de negociación competitiva.
-- El sistema funciona con el **perfil servidor** (Ollama en `sinbad2ia.ujaen.es`).
-- El código cumple todas las reglas de la asignatura.
-- La documentación del proyecto es completa y coherente.
-- Los agentes soportan streaming SSE (`tasks/sendSubscribe`).
-
-**Pruebas (adicionales):**
-
-| Prueba | Fichero | Descripción |
-|--------|---------|-------------|
-| `test_peticion_malformada` | `test_agente_a2a.py` | Un Task con formato incorrecto devuelve estado `failed` con mensaje descriptivo. |
-| `test_streaming_sse` | `test_agente_a2a.py` | El agente soporta `tasks/sendSubscribe` con actualizaciones SSE. |
-| `test_latencia_aceptable` | `test_integracion_a2a.py` | El tiempo de respuesta medio es inferior a 30 segundos. |
-| `test_config_sin_hardcodear` | `test_agente_a2a.py` | Los ficheros de `agentes/` no contienen URLs ni puertos escritos directamente. |
-
----
-
-## 10. Tabla resumen de hitos
-
-| Hito | Nota | Agentes A2A | Agent Cards | Contract Net | Interoperabilidad | Pruebas nuevas |
-|------|------|-------------|-------------|--------------|-------------------|----------------|
-| 1    | 5    | 1 desplegado | 1           | No           | No                | 5              |
-| 2    | 6    | 3 desplegados | 3          | No           | No                | +4             |
-| 3    | 7    | 5 desplegados | 5          | No           | No                | +3             |
-| 4    | 8    | 5 completos  | 5           | Sí           | No                | +4             |
-| 5    | 9    | 5 completos  | 5           | Sí           | Sí                | +3             |
-| 6    | 10   | 5 robustos   | 5           | Sí           | Sí + streaming    | +4             |
-
----
-
-## 11. Configuración del entorno
-
-### 11.1. Instalación de dependencias
-
-```bash
-# Crear entorno virtual específico para el Nivel 3
-python -m venv venv-nivel3
-source venv-nivel3/bin/activate        # Linux/macOS
-# venv-nivel3\Scripts\activate         # Windows
-
-# Instalar dependencias
-pip install -r requirements.txt
-
-# Verificar instalaciones
-python -c "from a2a.server.apps import A2AStarletteApplication; print('A2A SDK OK')"
-python -c "from google.adk.agents import LlmAgent; print('ADK OK')"
-python -c "from ontologia.modelos_compartidos import DatosEmergencia; print('Ontología OK')"
-```
-
-### 11.2. Arranque del sistema
-
-**Perfil local (fuera del laboratorio):**
-
-```bash
-# Terminal 1: Arrancar Ollama en Docker
-docker compose up -d ollama
-docker exec ollama-ssmmaa ollama pull llama3.2:3b
-
-# Terminal 2: Arrancar los agentes A2A
-python main.py
-
-# Verificar que los agentes responden
-curl http://localhost:8010/.well-known/agent.json  # Centralita
-curl http://localhost:8011/.well-known/agent.json  # Bomberos
-```
-
-**Perfil servidor (en el laboratorio):**
-
-```yaml
-# config.yaml — cambiar perfil
-perfil_a2a_activo: "servidor"
-```
-
-```bash
-python main.py
-```
-
-> **Nota:** en el Nivel 3 el servidor XMPP (Prosody) ya **no es necesario**. La comunicación entre agentes se realiza vía HTTP/A2A. Solo se necesita Ollama como motor LLM.
-
-### 11.3. Ejecución de las pruebas
-
-```bash
-# Todas las pruebas
-pytest tests/ -v
-
-# Solo pruebas de lógica pura (sin red ni LLM)
-pytest tests/test_logica_*.py tests/test_ontologia.py -v
-
-# Solo pruebas de Agent Cards (sin servidor)
-pytest tests/test_agent_cards.py -v
-
-# Solo pruebas de agentes A2A (requieren Ollama)
-pytest tests/test_agente_a2a.py -v --timeout=60
-
-# Solo pruebas de integración A2A (requieren todos los agentes activos)
-pytest tests/test_integracion_a2a.py -v --timeout=120
-```
-
----
-
-## 12. Evaluación del Nivel 3
-
-| Componente | Peso | Descripción |
-|------------|------|-------------|
-| Puntuación automática del coordinador | 70% | Métricas de latencia, completitud, precisión, robustez y negociación |
-| Calidad de código y documentación | 20% | Estructura del código, pruebas, documentación en `doc/` |
-| Presentación e innovación | 10% | Presentación de 3-4 minutos: arquitectura, decisiones, mapeo FIPA↔A2A, lecciones |
-
----
-
-## 13. Mapeo conceptual transversal: FIPA → MCP → A2A
-
-Esta tabla resume la continuidad conceptual que vertebra los tres niveles de la asignatura:
-
-| Concepto fundamental | Nivel 1 (FIPA/SPADE) | Nivel 2 (MCP/ADK) | Nivel 3 (A2A) |
-|----------------------|----------------------|-------------------|---------------|
-| **Unidad de funcionalidad** | Behaviour | Tool (`@mcp.tool()`) / FunctionTool | Skill (en Agent Card) |
-| **Mensaje** | FIPA-ACL (12 campos) | JSON-RPC 2.0 | Task (ciclo de vida A2A) |
-| **Intención comunicativa** | Performativa (request, inform...) | `tools/call` → result | Task states (submitted → completed) |
-| **Descubrimiento** | Directory Facilitator (DF) | `tools/list` | Agent Cards (`/.well-known/agent.json`) |
-| **Vocabulario compartido** | Ontología FIPA | JSON Schema | Skills + DataPart + JSON Schema |
-| **Protocolo de interacción** | FIPA-Request, Contract Net | Ciclo call→result | Task lifecycle + negociación |
-| **Gestión de plataforma** | AMS (Agent Management System) | Servidor MCP | Infraestructura (Docker, K8s) |
-| **Transporte** | XMPP | stdio / HTTP (JSON-RPC) | HTTP + SSE (streaming) |
-| **Interfaz de depuración** | `agent.web` (SPADE) | MCP Inspector | `adk web` |
-| **Presencia** | Presencia XMPP (online/offline) | Disponibilidad HTTP | Endpoint accesible + Agent Card |
-
----
-
-## 14. Entregable y plazo
-
-### 14.1. Actividad de documentación
-
-El grupo debe entregar una **documentación completa y coherente** del proyecto en la rama `documentacion-nivel3`. Esta documentación debe cubrir:
-
-1. **Evolución arquitectónica:** cómo el sistema ha evolucionado del Nivel 1 al Nivel 3.
-2. **Mapeo conceptual:** correspondencias entre FIPA, MCP y A2A aplicadas al escenario de Villa Olivar.
-3. **Decisiones de diseño:** justificación de las decisiones técnicas tomadas en cada nivel.
-4. **Diagramas:** arquitectura, flujo de datos, protocolos de comunicación.
-
-### 14.2. Actividad de implementación
-
-La implementación definitiva se realiza en la rama `desarrollo-nivel3`. Incluye:
-
-1. Los cinco agentes A2A funcionales con Agent Cards.
-2. La integración con el coordinador del profesor.
-3. Las pruebas automatizadas.
-4. El documento de verificación (`docs/guia_verificacion_nivel3.md`).
-
-### 14.3. Procedimiento de entrega
-
-1. Asegurar que `desarrollo-nivel3` contiene la versión final de la implementación.
-2. Asegurar que `documentacion-nivel3` contiene la documentación completa.
-3. Generar la salida de las pruebas:
+4. **Integrar** en la rama de la actividad cuando la sección esté lista:
    ```bash
-   pytest tests/ -v > resultado_tests_nivel3.txt 2>&1
+   git checkout documentacion-nivel3
+   git pull grupo documentacion-nivel3
+   git merge doc-nombre-apellido
+   git push grupo documentacion-nivel3
    ```
-4. Etiquetar la entrega:
+
+### 5.4. Organización del trabajo en equipo
+
+Cada miembro se encarga de **secciones independientes** de la memoria que abarquen los **tres niveles** (no de un único agente o un único nivel). Esto evita que un miembro se especialice en exclusiva y obliga a todos a comprender el sistema completo.
+
+Sugerencia de reparto (un alumno por bloque):
+
+- **Alumno A:** Análisis (puntos 1-3 de §4.2).
+- **Alumno B:** Diseño arquitectónico (puntos 4 y 8 de §4.2).
+- **Alumno C:** Comunicación, protocolos y diagramas de secuencia (puntos 5 y 6 de §4.2).
+- **Alumno D:** Ontología, mapeo conceptual y reflexión (puntos 7, 9, 10 y 11 de §4.2).
+
+---
+
+## 6. Procedimiento de entrega final
+
+1. **Consolidar la memoria definitiva** en un fichero con un **nombre claramente diferenciado** del resto de documentos de referencia que viven en `doc/`. Recomendación: `doc/MEMORIA_NIVEL3_<grupo>.md` (por ejemplo `doc/MEMORIA_NIVEL3_grupo07.md`). Así se distingue inequívocamente del resto de ficheros de `doc/` (`ARQUITECTURA.md`, `PROTOCOLO_A2A.md`, `AGENTES_A2A.md`, …) que son **material de referencia común** del proyecto, no la memoria del grupo.
+
+2. **Hacer el merge final** de cada rama personal `doc-nombre-apellido` sobre `documentacion-nivel3` y dejar esa rama como la versión definitiva de la entrega:
+   ```bash
+   git checkout documentacion-nivel3
+   git pull grupo documentacion-nivel3
+   # merge de cada rama personal pendiente
+   git merge doc-nombre-apellido1
+   git merge doc-nombre-apellido2
+   git merge doc-nombre-apellido3
+   git merge doc-nombre-apellido4
+   git push grupo documentacion-nivel3
+   ```
+
+3. Si se ha abordado la implementación, asegurar también que `desarrollo-nivel3` contiene la versión correspondiente y que sus pruebas pasan.
+
+4. **Etiquetar la entrega** sobre `main`:
    ```bash
    git checkout main
-   git merge desarrollo-nivel3
+   git pull grupo main
+   git merge documentacion-nivel3
    git tag -a entrega-nivel3 -m "Entrega Nivel 3 — Villa Olivar"
-   git push origin main --tags
+   git push grupo main --tags
    ```
-5. Subir a PLATEA el PDF con: nombres, grupo, enlace al repositorio, hito máximo alcanzado.
 
-### 14.4. Presentación final
+5. **Subir a PLATEA** un PDF con: nombres de los miembros, grupo, enlace al **repositorio del grupo en el GitLab de la asignatura** y declaración del alcance implementado (ningún hito si sólo memoria, o hasta qué hito en `desarrollo-nivel3` si se ha implementado).
 
-Cada grupo realiza una **presentación de 3-4 minutos** que cubra:
+### 6.1. Presentación final
 
-- Arquitectura del sistema y decisiones de diseño.
-- Mapeo FIPA ↔ A2A aplicado al escenario de Villa Olivar.
-- Demostración del sistema en funcionamiento.
-- Lecciones aprendidas.
+Cada grupo realiza una **presentación de 3-4 minutos** que cubra el proyecto en su conjunto:
+
+- Arquitectura del sistema en los tres niveles y decisiones de diseño propias.
+- Mapeo conceptual FIPA ↔ MCP ↔ A2A aplicado al escenario de Villa Olivar.
+- Si se ha implementado: demostración del sistema en funcionamiento sobre el alcance alcanzado.
+- Lecciones aprendidas a lo largo de la asignatura.
 
 ---
 

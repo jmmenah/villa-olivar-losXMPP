@@ -133,37 +133,31 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
 
 ### 2.3. Ciclo de vida de un Task
 
-```
-                    ┌─────────┐
-                    │submitted│
-                    └────┬────┘
-                         │
-                    ┌────▼────┐
-               ┌───►│ working │◄───┐
-               │    └────┬────┘    │
-               │         │         │
-               │    ┌────▼─────┐   │
-               │    │  input-  │   │
-               └────│ required │───┘
-                    └────┬─────┘
-                         │
-              ┌──────────┼──────────┐
-              │          │          │
-         ┌────▼────┐ ┌───▼───┐ ┌───▼────┐
-         │completed│ │failed │ │canceled│
-         └─────────┘ └───────┘ └────────┘
-```
+![Ciclo de vida de una tarea A2A](img/ciclo_vida_task.svg)
 
-**Estados y su equivalencia FIPA:**
+**Descripción de cada estado:**
 
-| Estado A2A | Significado | Performativa FIPA equivalente |
-|-----------|-------------|------------------------------|
-| `submitted` | Petición enviada, pendiente de procesamiento | `request` |
-| `working` | El agente está procesando la petición | `agree` |
-| `input-required` | El agente necesita más información | `query-ref` (implícito) |
-| `completed` | Petición completada con éxito | `inform` |
-| `failed` | Petición fallida | `failure` |
-| `canceled` | Petición cancelada | `cancel` |
+- **`submitted` (enviada).** La petición ha sido aceptada por el agente, pero el procesamiento aún no ha comenzado. Es el estado inicial de toda tarea A2A.
+- **`working` (en curso).** El agente está procesando activamente la tarea (razonamiento del LLM, invocación de FunctionTool, llamadas a otros agentes, etc.).
+- **`input-required` (requiere información).** El agente ha pausado temporalmente el procesamiento porque necesita información adicional del cliente. Cuando el cliente la suministra, la tarea vuelve a `working`.
+- **`completed` (terminada con éxito).** Estado terminal: el agente ha finalizado correctamente y devuelve el resultado en el `DataPart` de la última actualización.
+- **`failed` (fallida por error).** Estado terminal: la tarea no ha podido completarse por un error durante el procesamiento. La tarea contiene un mensaje descriptivo del error.
+- **`canceled` (cancelada por el cliente).** Estado terminal: el cliente ha solicitado explícitamente la cancelación antes de que la tarea termine. **Es independiente de `failed`**: una tarea puede cancelarse desde `submitted`, `working` o `input-required` sin que haya habido fallo previo.
+- **`rejected` (rechazada por el agente).** Estado terminal: el agente ha declinado realizar la tarea, normalmente porque excede sus capacidades declaradas en la tarjeta de agente. Suele alcanzarse directamente desde `submitted`, sin pasar por `working`.
+
+> Los cuatro estados terminales (`completed`, `failed`, `canceled`, `rejected`) son **mutuamente excluyentes y finales**: una tarea termina en uno y sólo uno de ellos.
+
+**Equivalencia con las performativas FIPA-ACL del Nivel 1:**
+
+| Estado A2A | Performativa FIPA equivalente |
+|------------|-------------------------------|
+| `submitted` | `request` |
+| `working` | `agree` |
+| `input-required` | `query-ref` / `request` (devuelta por el agente) |
+| `completed` | `inform` |
+| `failed` | `failure` |
+| `rejected` | `refuse` |
+| `canceled` | (sin equivalente directo en FIPA-ACL) |
 
 ### 2.4. Message y Parts
 
@@ -367,37 +361,9 @@ En FIPA, el Contract Net Protocol (FIPA-00029) funciona así:
 
 ### 5.2. Contract Net sobre A2A
 
-A2A no tiene multicast nativo. El patrón Contract Net se reimplementa con Tasks individuales:
+A2A no tiene multicast nativo. El patrón Contract Net se reimplementa con Tasks individuales: la Centralita lanza una tarea a cada candidato, recibe sus propuestas como `Task: completed` independientes, las compara y envía una nueva tarea de asignación al ganador.
 
-```
-Centralita                    Bomberos              Sanitario
-    │                            │                      │
-    │  tasks/send (propuesta?)   │                      │
-    │───────────────────────────►│                      │
-    │                            │                      │
-    │  tasks/send (propuesta?)   │                      │
-    │──────────────────────────────────────────────────►│
-    │                            │                      │
-    │  Task: completed           │                      │
-    │  {propuesta: recursos,     │                      │
-    │   tiempo: 15min,           │                      │
-    │   disponibilidad: true}    │                      │
-    │◄───────────────────────────│                      │
-    │                            │                      │
-    │  Task: completed           │                      │
-    │  {propuesta: recursos,     │                      │
-    │   tiempo: 8min,            │                      │
-    │   disponibilidad: true}    │                      │
-    │◄──────────────────────────────────────────────────│
-    │                            │                      │
-    │  [Centralita compara       │                      │
-    │   propuestas y selecciona  │                      │
-    │   Sanitario (8min < 15min)]│                      │
-    │                            │                      │
-    │  tasks/send (asignación)   │                      │
-    │──────────────────────────────────────────────────►│
-    │                            │                      │
-```
+![Contract Net sobre A2A — diagrama de secuencia](img/contract_net_a2a.svg)
 
 ### 5.3. Implementación en Villa Olivar
 

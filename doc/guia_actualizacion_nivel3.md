@@ -179,8 +179,8 @@ perfiles_a2a:
     ollama_url: "http://localhost:11434"
     modelo: "ollama/llama3.2:3b"
   servidor:
-    host: "0.0.0.0"
-    puerto_base: 8010          # Ajustar según asignación del profesor
+    host: "192.168.1.11"       # IP del PC del alumno en la red del aula
+    puerto_base: 8110          # Ajustar según asignación del profesor (rango 8100-8200)
     ollama_url: "http://sinbad2ia.ujaen.es:8050"
     modelo: "ollama/llama3:8b"
 
@@ -474,7 +474,7 @@ Los modelos disponibles son los mismos del Nivel 2:
 
 ### 9.1. Documento de verificación
 
-El grupo debe incluir `docs/guia_verificacion_nivel3.md` con:
+El grupo debe incluir `doc/guia_verificacion_nivel3.md` con:
 
 **Sección A — Pruebas automatizadas:**
 1. Cómo arrancar Ollama y descargar el modelo.
@@ -508,7 +508,7 @@ git push origin main --tags
 - El fichero `ontologia/modelos_compartidos.py` y `ontologia/esquema_emergencias.json`.
 - Los ficheros `config.yaml`, `docker-compose.yml`, `main.py`, `utils.py` y `requirements.txt`.
 - El fichero `resultado_tests_nivel3.txt`.
-- El documento de verificación (`docs/guia_verificacion_nivel3.md`).
+- El documento de verificación (`doc/guia_verificacion_nivel3.md`).
 - La documentación del proyecto en `doc/`.
 
 ---
