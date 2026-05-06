@@ -45,8 +45,6 @@ La carpeta `doc/` se ha sincronizado desde la rama `documentacion-nivel3`. Es la
 - [`doc/ARQUITECTURA.md`](doc/ARQUITECTURA.md) — Evolución arquitectónica N1→N2→N3. **§4** describe la composición interna del agente A2A (cuatro capas), **§5** el despliegue en el laboratorio (topología, LLM, registro), **§6** el mapeo conceptual y **§7** las decisiones transversales.
 - [`doc/PROTOCOLO_A2A.md`](doc/PROTOCOLO_A2A.md) — Especificación del protocolo A2A: tarjetas de agente, ciclo de vida de la tarea, operaciones JSON-RPC (`tasks/send`, `tasks/get`, `tasks/cancel`, `tasks/sendSubscribe`), descubrimiento, Contract Net y manejo de errores.
 - [`doc/AGENTES_A2A.md`](doc/AGENTES_A2A.md) — **Fichas detalladas** de los cinco agentes (descripción, tarjeta de agente, herramientas, instrucción, flujo). **§1.1** explicita la regla de visibilidad (3 públicos + 2 privados) y **§7** el formato exacto del bloque correspondiente del `config.yaml`.
-- [`doc/agente_profesor/`](doc/agente_profesor/) — Diseño y comportamientos del agente coordinador del profesor (qué evalúa y cómo).
-- [`doc/contrato_supervisor.md`](doc/contrato_supervisor.md) — Contrato observable del supervisor (referencia heredada del Nivel 2).
 - [`doc/ontologia/`](doc/ontologia/) — Diseño de la ontología compartida y propuesta de pruebas unitarias.
 - [`doc/HITOS_EVALUACION.md`](doc/HITOS_EVALUACION.md) — **Especificación detallada de los hitos** de implementación (Hito 1 → Hito 6) con sus *checklists* accionables, métricas y umbrales.
 

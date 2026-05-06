@@ -307,4 +307,5 @@ Cuando el profesor publique un cambio:
 
 Más detalles del contrato de fondo (performativas FIPA-ACL, plazos,
 criterios de penalización) viven en `docs/contrato_supervisor.md` de
-la rama `documentacion-nivel3`.
+la rama `agente-profesor-emergencias` (también accesible en
+`desarrollo-nivel2`).
