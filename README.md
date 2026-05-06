@@ -12,30 +12,27 @@
 
 ---
 
-> ## Infraestructura Docker en rama aparte
+> ## Infraestructura Docker en repositorio aparte
 >
-> El `docker-compose.yml` y la configuración de Prosody (`xmpp/`) **ya
-> no viven en esta rama**. Toda la pila local — contenedor Prosody +
-> servicio REST de registro + Ollama — se mantiene en la rama
-> `infraestructura-registro-rest`, que es la **fuente única de verdad**
-> para todas las ramas cliente. Antes se duplicaba en cada rama y
+> El `docker-compose.yml` y la configuración de Prosody (`xmpp/`) no
+> viven en este repositorio. Toda la pila — contenedor Prosody +
+> servicio REST de registro + Ollama — se mantiene en el repositorio
+> **`ssmmaa-infraestructura`**, fuente única de verdad para todos los
+> proyectos de la asignatura. Antes se duplicaba en cada rama y
 > divergía con el tiempo.
 >
-> Para levantarla en local crea un *worktree* paralelo apuntando a esa
-> rama (una sola vez):
+> Para levantarla en local:
 >
 > ```bash
-> git worktree add ../villa-infra infraestructura-registro-rest
-> cd ../villa-infra
-> docker build -t ssmmaa/xmpp-registro:0.1 -f registro/Dockerfile registro/
-> docker compose up -d
-> docker compose exec ollama ollama pull llama3.2:3b
+> git clone <URL>/ssmmaa-infraestructura.git
+> cd ssmmaa-infraestructura
+> make build && make up && make pull-modelo
 > ```
 >
-> A partir de aquí los agentes de esta rama conectan a `localhost:5222`
-> (XMPP), `localhost:8020` (registro REST) y `localhost:11434` (LLM)
-> sin más configuración. Detalles completos en el README de la rama
-> `infraestructura-registro-rest`.
+> A partir de aquí los agentes de este proyecto conectan a
+> `localhost:5222` (XMPP), `localhost:8020` (registro REST) y
+> `localhost:11434` (LLM) sin más configuración. Detalles completos
+> en el README de `ssmmaa-infraestructura`.
 
 ---
 
