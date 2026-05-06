@@ -12,6 +12,33 @@
 
 ---
 
+> ## Infraestructura Docker en rama aparte
+>
+> El `docker-compose.yml` y la configuración de Prosody (`xmpp/`) **ya
+> no viven en esta rama**. Toda la pila local — contenedor Prosody +
+> servicio REST de registro + Ollama — se mantiene en la rama
+> `infraestructura-registro-rest`, que es la **fuente única de verdad**
+> para todas las ramas cliente. Antes se duplicaba en cada rama y
+> divergía con el tiempo.
+>
+> Para levantarla en local crea un *worktree* paralelo apuntando a esa
+> rama (una sola vez):
+>
+> ```bash
+> git worktree add ../villa-infra infraestructura-registro-rest
+> cd ../villa-infra
+> docker build -t ssmmaa/xmpp-registro:0.1 -f registro/Dockerfile registro/
+> docker compose up -d
+> docker compose exec ollama ollama pull llama3.2:3b
+> ```
+>
+> A partir de aquí los agentes de esta rama conectan a `localhost:5222`
+> (XMPP), `localhost:8020` (registro REST) y `localhost:11434` (LLM)
+> sin más configuración. Detalles completos en el README de la rama
+> `infraestructura-registro-rest`.
+
+---
+
 > ## ⚠ Antes de empezar: verifica los servicios
 >
 > La **inmensa mayoría** de los problemas que los grupos informan al
@@ -152,7 +179,6 @@ villa-olivar/
 │
 ├── README.md ······························ Este fichero
 ├── config.yaml ···························· Perfiles XMPP + perfiles LLM (extendido)
-├── docker-compose.yml ····················· Contenedores Docker (Prosody + Ollama)
 ├── main.py ································ Lanzador adaptado con inyección de config LLM
 ├── utils.py ······························· Funciones factoría (preservado)
 ├── requirements.txt ······················· Dependencias del Nivel 2
@@ -210,9 +236,6 @@ villa-olivar/
 │   ├── test_descubrimiento.py
 │   └── test_integracion.py ················ Pruebas del sistema completo (ampliado)
 │
-├── xmpp/
-│   └── prosody.cfg.lua ···················· Configuración Prosody para Docker
-│
 └── ejemplos/
     └── traza_ejecucion_nivel2.txt ········· Salida de consola esperada (orientativa)
 ```
@@ -224,7 +247,7 @@ villa-olivar/
 - `prompts/` → Nuevo en el Nivel 2. Un fichero de texto plano por cada rol con el prompt de sistema.
 - `herramientas/` → Nuevo en el Nivel 2. Un módulo por cada agente que envuelve las funciones de `logica/` como `FunctionTool` de ADK.
 - `ontologia/modelos_compartidos.py` → Proporcionado por el profesor (solo lectura). Contiene los modelos Pydantic `DatosEmergencia`, `RespuestaAgente`, `InformeResolucion`, `ConsultaEstado` y `EstadoAgente`.
-- `xmpp/prosody.cfg.lua` → Proporcionado por el profesor. Configuración del servidor XMPP local para Docker con registro automático y soporte MUC.
+- La configuración del servidor XMPP local y el `docker-compose.yml` viven en la rama `infraestructura-registro-rest` (ver caja informativa al inicio de este README).
 
 ---
 
@@ -897,7 +920,7 @@ Debe describir cómo lanzar una ejecución completa del sistema con los cinco ag
 
 - Todos los ficheros fuente de `logica/`, `agentes/`, `herramientas/`, `prompts/`, `descubrimiento/` y `tests/`.
 - El fichero `ontologia/modelos_compartidos.py` y `ontologia/esquema_emergencias.json`.
-- Los ficheros `config.yaml`, `docker-compose.yml`, `main.py`, `utils.py` y `requirements.txt`.
+- Los ficheros `config.yaml`, `main.py`, `utils.py` y `requirements.txt`. (El `docker-compose.yml` y `xmpp/prosody.cfg.lua` viven en la rama `infraestructura-registro-rest`.)
 - El fichero `resultado_tests_nivel2.txt`.
 - El documento de verificación (`docs/guia_verificacion_nivel2.md`).
 
