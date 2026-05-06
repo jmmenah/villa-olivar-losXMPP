@@ -208,7 +208,7 @@ programar:
 | `ontologia/modelos_compartidos.py` | Modelos Pydantic compartidos. **Solo lectura** — no modificar. |
 | `ontologia/esquema_emergencias.json` | Esquema JSON de la mensajería **interna** del grupo (preservado del Nivel 1). |
 | `ontologia/esquema_supervisor.json` | Esquema JSON de los mensajes que viajan entre el **supervisor del profesor** y los agentes del grupo. |
-| `doc/contrato_supervisor.md` | **Contrato observable** del supervisor: performativas FIPA-ACL, plazos, cabeceras y batería de tests obligatoria. |
+| `docs/contrato_supervisor.md` *(rama `desarrollo-nivel2` y rama `agente-profesor-emergencias`)* | **Contrato observable** del supervisor: performativas FIPA-ACL, plazos, cabeceras y batería de tests obligatoria. |
 | `herramientas/__init__.py` | Paquete donde implementar las `FunctionTool` de ADK. |
 | `prompts/` | Directorio donde crear los ficheros de *prompt* de cada agente. |
 | `xmpp/prosody.cfg.lua` | Configuración del servidor XMPP local con MUC y registro automático. |
@@ -233,7 +233,8 @@ Las cabeceras FIPA-ACL exactas (`performative`, `conversation_id`,
 `in_reply_to`, `protocol`, `ontology`, `language`), los modelos
 Pydantic implicados, los plazos, los ejemplos de mensajes y los
 tests automáticos que el grupo debe escribir están detallados en
-[`doc/contrato_supervisor.md`](contrato_supervisor.md).
+`docs/contrato_supervisor.md`, disponible en la rama `desarrollo-nivel2`
+y en la rama del profesor (`agente-profesor-emergencias`).
 
 > **Importante:** los modelos Pydantic ya están en
 > `ontologia/modelos_compartidos.py`. La equivalencia en JSON-Schema
@@ -250,7 +251,7 @@ para los detalles completos y los hitos de evaluación):
 1. **Clase base `agentes/base_agente_llm.py`** — Hereda de `LLMAgent`,
    centraliza la configuración LLM, la carga de *prompts* y la respuesta
    a las consultas de estado del supervisor (protocolo `fipa-query`
-   descrito en `doc/contrato_supervisor.md`).
+   descrito en `docs/contrato_supervisor.md` de la rama `desarrollo-nivel2`).
 
 2. **Migrar los agentes** de `Agent` a la clase base: cambiar la herencia,
    añadir la configuración LLM y sustituir la lógica `if/elif` por

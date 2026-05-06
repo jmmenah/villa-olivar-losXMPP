@@ -57,7 +57,7 @@ La carpeta [`doc/`](doc/) contiene la base teórica que el alumno debe estudiar 
 | [`doc/ARQUITECTURA.md`](doc/ARQUITECTURA.md) | Evolución arquitectónica N1 → N2 → N3, decisiones de diseño transversales y patrones de coordinación. | Marco para describir la **evolución del sistema** y las **decisiones de diseño** del grupo. Diagramas de capas, comunicación FIPA, integración ADK, despliegue A2A y flujo de comunicación. |
 | [`doc/PROTOCOLO_A2A.md`](doc/PROTOCOLO_A2A.md) | Especificación del protocolo A2A: conceptos (tarjeta de agente, tarea, habilidad), operaciones JSON-RPC, descubrimiento, Contract Net y manejo de errores. | Marco para describir el **protocolo de comunicación del Nivel 3** y su **mapeo con FIPA-ACL** del Nivel 1. |
 | [`doc/AGENTES_A2A.md`](doc/AGENTES_A2A.md) | Los cinco agentes del sistema, su contrato (tarjeta de agente, habilidades, herramientas) y la regla de visibilidad pública/privada (Centralita siempre pública, dos especialistas elegidos por el grupo). | Marco para las **fichas de agente** y la **justificación de la decisión pública/privada** del grupo. |
-| [`doc/contrato_supervisor.md`](doc/contrato_supervisor.md) | Contrato observable del supervisor del Nivel 2 (performativas, plazos, cabeceras y batería de tests). | Referencia para describir la **interacción con el supervisor** en el Nivel 2. |
+| `docs/contrato_supervisor.md` *(rama `desarrollo-nivel2` y rama `agente-profesor-emergencias`)* | Contrato observable del supervisor del Nivel 2 (performativas, plazos, cabeceras y batería de tests). | Referencia para describir la **interacción con el supervisor** en el Nivel 2. |
 
 > 📖 **Los diagramas SVG de cada documento ya están dentro de cada fichero `.md` correspondiente.** El alumno los cita desde su memoria con referencias del tipo *“ver §4.2 de `doc/ARQUITECTURA.md`”*; este README no los duplica para evitar inconsistencias.
 
@@ -87,7 +87,7 @@ El documento debe contener las siguientes secciones, organizadas en **dos fases*
 
 4. **Arquitectura del sistema en cada nivel.** Diagrama de capas (Comunicación / Razonamiento / Dominio) y diagrama de comunicación correspondiente al nivel: bus XMPP en N1, mismo bus con LLM intermedio en N2 y servidores HTTP independientes con tarjeta de agente en N3. Particularizar para el grupo. Marco: [`doc/ARQUITECTURA.md` §1-§4](doc/ARQUITECTURA.md).
 
-5. **Necesidades de comunicación.** Tabla por nivel: emisor, receptor, contenido, performativa FIPA o tipo de tarea A2A, propósito y protocolo. Particularizar con los flujos del propio grupo. Marco: [`doc/PROTOCOLO_A2A.md` §3](doc/PROTOCOLO_A2A.md) y [`doc/contrato_supervisor.md`](doc/contrato_supervisor.md).
+5. **Necesidades de comunicación.** Tabla por nivel: emisor, receptor, contenido, performativa FIPA o tipo de tarea A2A, propósito y protocolo. Particularizar con los flujos del propio grupo. Marco: [`doc/PROTOCOLO_A2A.md` §3](doc/PROTOCOLO_A2A.md) y `docs/contrato_supervisor.md` (rama `desarrollo-nivel2` o `agente-profesor-emergencias`).
 
 6. **Diagramas de secuencia.** Al menos tres flujos:
    - Inyección de incidencia desde el coordinador a la Centralita y resolución completa (N1 con FIPA-Request, N2 con LLM intermedio, N3 con tareas A2A).
@@ -122,7 +122,7 @@ El documento debe contener las siguientes secciones, organizadas en **dos fases*
 
 ### 4.4. Formato y entrega
 
-- **Formato obligatorio: documento Markdown** en la rama `documentacion-nivel3`, **debidamente enlazado** con los documentos de apoyo de `doc/` (`ARQUITECTURA.md`, `PROTOCOLO_A2A.md`, `AGENTES_A2A.md`, `contrato_supervisor.md`, etc.) que sirven de marco para las distintas secciones de la memoria. Las citas a esos documentos deben hacerse mediante **enlaces relativos Markdown** (por ejemplo `[§4.2 de ARQUITECTURA.md](ARQUITECTURA.md#42-arquitectura-interna-de-un-agente)`) y no mediante referencias en prosa sin enlace.
+- **Formato obligatorio: documento Markdown** en la rama `documentacion-nivel3`, **debidamente enlazado** con los documentos de apoyo de `doc/` (`ARQUITECTURA.md`, `PROTOCOLO_A2A.md`, `AGENTES_A2A.md`, etc.) que sirven de marco para las distintas secciones de la memoria. El contrato del supervisor (`docs/contrato_supervisor.md`) reside en las ramas `desarrollo-nivel2` y `agente-profesor-emergencias`; se cita como referencia externa. Las citas a esos documentos deben hacerse mediante **enlaces relativos Markdown** (por ejemplo `[§4.2 de ARQUITECTURA.md](ARQUITECTURA.md#42-arquitectura-interna-de-un-agente)`) y no mediante referencias en prosa sin enlace.
 - **Cómo organizar el documento (un único fichero o varios, qué nombres dar a las secciones, cómo intercalar enlaces, qué diagramas embeber, etc.) es responsabilidad del grupo:** parte del criterio *"Calidad del documento"* (§4.3) evalúa precisamente el **estilo, la coherencia y la navegabilidad** que el grupo decide darle a su memoria.
 - Los diagramas pueden realizarse con cualquier herramienta (draw.io, PlantUML, Mermaid, SVG a mano o adaptación de los SVG ya existentes en `doc/img/`). Se valoran los diagramas **propios** que particularicen la arquitectura del grupo.
 - Entrega a través de **PLATEA** en la actividad correspondiente: subir un **PDF** que contenga el **enlace al repositorio del grupo**.
