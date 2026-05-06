@@ -140,11 +140,28 @@ perfil_llm_activo: "gemini"
 
 
 # ─── 5. Servicio REST de registro de agentes ─────────────────────────────────
-# Hospedado por el profesor en sinbad2.ujaen.es. Cada agente público se da
+# Hospedado por el profesor DENTRO del mismo contenedor Docker que el
+# servidor XMPP (Prosody), tanto en sinbad2.ujaen.es como en el
+# docker-compose que se entrega con el proyecto. Cada agente público se da
 # de alta al arrancar (POST /agentes), mantiene un heartbeat periódico y se
-# da de baja al apagarse (DELETE /agentes/{id}). El descubrimiento se hace
-# con GET /agentes (ver doc/ARQUITECTURA.md §5.4).
+# da de baja al apagarse (DELETE /agentes/id/{id}). El descubrimiento se
+# hace siempre por categoría con GET /agentes/{rol}.
+#
+# Cambiar perfil_activo para alternar entre el registro local (desarrollo,
+# arrancado por docker-compose) y el del aula (sinbad2.ujaen.es) sin tocar
+# código. Misma imagen Docker en ambos entornos, sólo cambia la URL.
+#
+# Ver doc/ARQUITECTURA.md §5.4 y doc/discusion_servicio_registro_rest.md.
 registro:
-  base_url: "http://sinbad2.ujaen.es:8200"
+  perfil_activo: "servidor"          # "local" | "servidor"
+  proyecto: "villa-olivar"           # namespace del servidor multi-proyecto:
+                                     # debe coincidir con una clave declarada
+                                     # en proyectos.yaml del servidor.
+  perfiles:
+    local:
+      base_url: "http://localhost:8020"
+    servidor:
+      base_url: "http://sinbad2.ujaen.es:8020"
   heartbeat_segundos: 30             # frecuencia de los heartbeats
   ttl_segundos: 90                   # TTL antes de baja automática (3 × heartbeat)
+  timeout_segundos: 5                # timeout HTTP de las llamadas al registro

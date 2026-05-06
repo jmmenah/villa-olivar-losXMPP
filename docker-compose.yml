@@ -1,0 +1,95 @@
+# =============================================================================
+# Docker Compose — Servicios locales para Villa Olivar (Nivel 3)
+# =============================================================================
+# Levanta dos contenedores para desarrollo local:
+#
+#   1. prosody  — Servidor XMPP + Registro REST de agentes públicos.
+#                 Imagen: ssmmaa/xmpp-registro:0.1 (la misma que en
+#                 sinbad2.ujaen.es). Combina Prosody 0.12 con un servicio
+#                 FastAPI multi-proyecto supervisado por s6-overlay.
+#                 Permite trabajar sin conexión al servidor de la
+#                 asignatura.
+#
+#   2. ollama   — Servidor LLM local. Sustituye la conexión al servidor
+#                 LLM de la asignatura (sinbad2ia.ujaen.es:8050), que solo
+#                 es accesible desde la red del laboratorio.
+#
+# Construir la imagen del registro la primera vez:
+#   docker build -t ssmmaa/xmpp-registro:0.1 -f registro/Dockerfile registro/
+#
+# Uso:
+#   docker compose up -d                                   # Arrancar todo
+#   docker compose exec ollama ollama pull llama3.2:3b     # Descargar modelo
+#   docker compose logs -f                                 # Ver logs
+#   docker compose down                                    # Detener todo
+#   docker compose down -v                                 # Detener y borrar datos
+#
+# Verificación rápida:
+#   curl http://localhost:8020/health                      # Registro REST
+#   curl http://localhost:8020/proyectos                   # Catálogo multi-proyecto
+#   nc -zv localhost 5222                                  # Puerto XMPP abierto
+#   curl http://localhost:11434/api/tags                   # Modelos LLM disponibles
+#
+# Suite completa de humo del registro (23 chequeos):
+#   bash registro/despliegue/verificar_servicio.sh http://localhost:8020
+#
+# Volúmenes compartidos:
+#   Los volúmenes usan nombres fijos (ssmmaa-*) para que todos los proyectos
+#   de la asignatura compartan los mismos datos. Esto evita descargar los
+#   modelos LLM varias veces y duplicar datos XMPP en disco.
+# =============================================================================
+
+services:
+  # ── Servidor XMPP + Registro REST ──────────────────────────────────────────
+  # La imagen ssmmaa/xmpp-registro:0.1 incluye:
+  #   - Prosody 0.12 (servicio XMPP en :5222 c2s, :5269 s2s).
+  #   - Servicio REST FastAPI (puerto :8020) con namespace
+  #     /proyectos/{proyecto}/agentes que multiplexa varios proyectos
+  #     hospedados según registro/proyectos.yaml.
+  #   - s6-overlay v3 supervisando ambos procesos individualmente.
+  #
+  # Si cambias el catálogo de proyectos en registro/proyectos.yaml, basta con
+  # docker compose restart prosody — la imagen no cambia, sólo se recarga el
+  # YAML al arrancar.
+  prosody:
+    image: ssmmaa/xmpp-registro:0.1
+    container_name: prosody-ssmmaa
+    ports:
+      - "5222:5222"     # XMPP c2s — conexión de los agentes
+      - "5269:5269"     # XMPP s2s — federación (no usado)
+      - "8020:8020"     # Registro REST
+    volumes:
+      - ./xmpp/prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro
+      - ./registro/proyectos.yaml:/etc/registro/proyectos.yaml:ro
+      - prosody_data:/var/lib/prosody
+    restart: unless-stopped
+
+  # ── Servidor LLM (Ollama) ──────────────────────────────────────────────────
+  # Sin cambios respecto al Nivel 2. Tras el primer arranque es necesario
+  # descargar al menos un modelo:
+  #   docker compose exec ollama ollama pull llama3.2:3b
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-ssmmaa
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    # ── GPU NVIDIA (opcional) ────────────────────────────────────────────────
+    # Sólo Linux y Windows con WSL2; macOS Apple Silicon usa Metal nativo,
+    # considere instalar Ollama nativo en lugar de la versión Docker:
+    # https://ollama.com/download/mac
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  prosody_data:
+    name: ssmmaa-prosody-data
+  ollama_data:
+    name: ssmmaa-ollama-data
