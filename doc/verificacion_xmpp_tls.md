@@ -179,13 +179,12 @@ unirse a una sala recién creada. La afiliación es persistente y la
 asigna Prosody, no el cliente, así que un agente del grupo no
 puede obtenerla parcheando código Python.
 
-Cómo verificarlo:
+Cómo verificarlo (el supervisor del profesor —`profesor_main.py`—
+vive en la rama `agente-profesor-emergencias`; este experimento
+asume que el profesor lo ha arrancado contra el mismo Prosody):
 
 ```bash
-# Arrancar el supervisor del profesor (modo activo)
-python profesor_main.py --modo activo --no-abrir-navegador &
-
-# Conectar otro agente con el JID del supervisor falsificado
+# Conectar un agente con el JID del supervisor falsificado
 python -c "
 import asyncio
 from spade.agent import Agent
