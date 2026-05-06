@@ -16,6 +16,26 @@
 
 > ℹ️ **Esta rama contiene la actividad opcional de implementación.** La actividad **obligatoria** es la **memoria documental** del proyecto (los tres niveles), que vive en la rama [`documentacion-nivel3`](../../tree/documentacion-nivel3) y se entrega por separado. Esta rama proporciona la plantilla, la configuración y los esqueletos para que los grupos que decidan implementar el sistema A2A puedan empezar sin partir de cero.
 
+> 📦 **Infraestructura Docker en rama aparte.** El `docker-compose.yml`
+> y la configuración de Prosody no viven en esta rama. Toda la pila
+> local — Prosody + servicio REST de registro + Ollama — se mantiene
+> en la rama [`infraestructura-registro-rest`](../../tree/infraestructura-registro-rest)
+> como fuente única de verdad. Para levantarla, crea un *worktree*
+> paralelo apuntando a esa rama (una sola vez):
+>
+> ```bash
+> git worktree add ../villa-infra infraestructura-registro-rest
+> cd ../villa-infra
+> docker build -t ssmmaa/xmpp-registro:0.1 -f registro/Dockerfile registro/
+> docker compose up -d
+> docker compose exec ollama ollama pull llama3.2:3b
+> ```
+>
+> Desde aquí los agentes conectan a `localhost:5222` (XMPP),
+> `localhost:8020` (registro REST) y `localhost:11434` (LLM) sin más
+> configuración. Detalles en el README de
+> `infraestructura-registro-rest`.
+
 ---
 
 ## 1. Qué encuentra el alumno en esta rama
