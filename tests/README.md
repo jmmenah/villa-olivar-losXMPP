@@ -22,7 +22,8 @@ Se pueden ejecutar en cualquier momento:
 
 | Fichero | Que verifica |
 |---------|-------------|
-| `test_ontologia.py` | Los modelos Pydantic de `ontologia/modelos_compartidos.py` se instancian y validan correctamente. |
+| `test_ontologia/` (paquete) | Los modelos Pydantic y los esquemas JSON de `ontologia/`. Contiene `test_enumeraciones.py`, `test_modelos.py` y `test_interop_supervisor.py`, que validan respectivamente los enumerados, la construccion/serializacion de los modelos Pydantic y la compatibilidad con los esquemas JSON. |
+| `test_cliente_registro.py` | El cliente del registro REST (`descubrimiento/cliente_registro.py`): autotoken, alta/baja y descubrimiento de agentes contra un mock del servicio. |
 | `test_logica_centralita.py` | Funciones puras de `logica/logica_centralita.py`. |
 | `test_logica_bomberos.py` | Funciones puras de `logica/logica_bomberos.py`. |
 | `test_logica_sanitario.py` | Funciones puras de `logica/logica_sanitario.py`. |
@@ -32,7 +33,7 @@ Se pueden ejecutar en cualquier momento:
 
 ```bash
 # Ejecutar solo pruebas offline
-pytest tests/test_logica_*.py tests/test_ontologia.py tests/test_agent_cards.py -v
+pytest tests/test_logica_*.py tests/test_ontologia/ tests/test_cliente_registro.py tests/test_agent_cards.py -v
 ```
 
 ### Pruebas con Ollama (requieren LLM activo)
@@ -108,7 +109,7 @@ pytest tests/ -v > resultado_tests_nivel3.txt 2>&1
 
 | Hito | Nota | Pruebas que deben pasar |
 |------|------|------------------------|
-| 1 | 5 | `test_logica_*`, `test_ontologia`, `test_agent_cards` (1 card), `test_agente_a2a` (1 agente), `test_herramientas_adk` |
+| 1 | 5 | `test_logica_*`, `test_ontologia/`, `test_cliente_registro`, `test_agent_cards` (1 card), `test_agente_a2a` (1 agente), `test_herramientas_adk` |
 | 2 | 6 | Hito 1 + `test_agent_cards` (3 cards), `test_agente_a2a` (3 agentes), `test_integracion_a2a` (basico) |
 | 3 | 7 | Hito 2 + `test_agent_cards` (5 cards), `test_integracion_a2a` (escenario completo) |
 | 4 | 8 | Hito 3 + `test_negociacion_a2a`, `test_agente_a2a` (ciclo de vida + input-required) |
