@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 520" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect x="0" y="0" width="720" height="520" fill="#ffffff"/>
   <title>Secuencia: alta con autotoken, heartbeats y baja</title>
   <desc>Diagrama de secuencia que muestra cómo el agente genera y persiste su token, lo envía en el alta y lo usa como Bearer en heartbeat y baja.</desc>
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect x="0" y="0" width="720" height="360" fill="#ffffff"/>
   <title>Arquitectura del registro REST visto desde un cliente</title>
   <desc>Un agente del proyecto Villa Olivar usa ClienteRegistro para hablar con el servicio REST hospedado en sinbad2.ujaen.es:8020.</desc>
 

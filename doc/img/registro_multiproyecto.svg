@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect x="0" y="0" width="720" height="360" fill="#ffffff"/>
   <title>Modelo multi-proyecto del registro REST</title>
   <desc>El servidor hospeda varios proyectos de la asignatura simultáneamente. Cada proyecto declara su catálogo cerrado de categorías. Los URL llevan el namespace /proyectos/{id}.</desc>
 
