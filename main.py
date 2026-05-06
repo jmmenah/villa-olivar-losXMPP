@@ -30,8 +30,12 @@ async def main() -> None:
     config = cargar_configuracion()
     perfil_activo = config["perfil_xmpp_activo"]
     config_xmpp = config["perfiles_xmpp"][perfil_activo]
+    perfil_llm_activo = config["perfil_llm_activo"]
+    config_llm = config["perfiles_llm"][perfil_llm_activo]
     logger.info("Perfil XMPP activo: %s (%s:%d)",
                 perfil_activo, config_xmpp["servidor"], config_xmpp["puerto"])
+    logger.info("Perfil LLM activo: %s (%s)",
+                perfil_llm_activo, config_llm.get("modelo", "sin-modelo"))
 
     # ── Crear agentes dinámicamente ──
     agentes_vivos: list[Agent] = []
@@ -57,7 +61,11 @@ async def main() -> None:
 
         # Crear instancia y arrancar el agente usando las funciones factoría
         agente = crear_agente(
-            clase_agente, datos["usuario"], datos["contrasena"], config_xmpp
+            clase_agente,
+            datos["usuario"],
+            datos["contrasena"],
+            config_xmpp,
+            config_llm,
         )
 
         await arrancar_agente(agente, config_xmpp)

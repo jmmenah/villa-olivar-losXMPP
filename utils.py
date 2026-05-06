@@ -23,6 +23,7 @@ Autor(es): [Nombre del grupo]
 Grupo: <denominación del grupo>
 """
 import json
+import inspect
 import logging
 import sys
 import uuid
@@ -86,6 +87,7 @@ def crear_agente(
     usuario: str,
     contrasena: str,
     config_xmpp: dict[str, Any],
+    config_llm: dict[str, Any],
 ) -> Agent:
     """Crea una instancia de agente SPADE con los parámetros de conexión.
 
@@ -98,17 +100,21 @@ def crear_agente(
         usuario: Nombre de usuario del agente (sin dominio).
         contrasena: Contraseña del agente en el servidor XMPP.
         config_xmpp: Diccionario con la configuración del perfil XMPP activo.
+        config_llm: Diccionario con la configuración del perfil LLM activo.
 
     Returns:
         Instancia del agente, lista para ser arrancada con arrancar_agente().
     """
     jid = construir_jid(usuario, config_xmpp)
-    resultado = clase_agente(
-        jid,
-        contrasena,
-        port=config_xmpp.get("puerto", 5222),
-        verify_security=config_xmpp.get("verificar_seguridad", False),
-    )
+    kwargs = {
+        "port": config_xmpp.get("puerto", 5222),
+        "verify_security": config_xmpp.get("verificar_seguridad", False),
+    }
+    parametros_init = inspect.signature(clase_agente.__init__).parameters
+    if "config_llm" in parametros_init:
+        kwargs["config_llm"] = config_llm
+
+    resultado = clase_agente(jid, contrasena, **kwargs)
     return resultado
 
 

@@ -185,12 +185,23 @@ def _puerto_abierto(servidor: str, puerto: int) -> bool:
 
 async def _arrancar_dos_agentes(
     config_xmpp: dict[str, Any],
+    config_llm: dict[str, Any],
 ) -> tuple[Agent, Agent]:
     """Arranca dos agentes SPADE auxiliares para las pruebas MUC."""
-    alfa = crear_agente(Agent, USUARIO_PRUEBA_ALFA, CONTRASENA_PRUEBA,
-                        config_xmpp)
-    beta = crear_agente(Agent, USUARIO_PRUEBA_BETA, CONTRASENA_PRUEBA,
-                        config_xmpp)
+    alfa = crear_agente(
+        Agent,
+        USUARIO_PRUEBA_ALFA,
+        CONTRASENA_PRUEBA,
+        config_xmpp,
+        config_llm,
+    )
+    beta = crear_agente(
+        Agent,
+        USUARIO_PRUEBA_BETA,
+        CONTRASENA_PRUEBA,
+        config_xmpp,
+        config_llm,
+    )
     await arrancar_agente(alfa, config_xmpp)
     await arrancar_agente(beta, config_xmpp)
     # Registrar plugins XMPP necesarios para MUC y descubrimiento de
@@ -217,7 +228,8 @@ async def _detener_agentes(*agentes: Agent) -> None:
 
 
 async def verificar_xmpp(nombre_perfil: str,
-                         config_xmpp: dict[str, Any]) -> bool:
+                         config_xmpp: dict[str, Any],
+                         config_llm: dict[str, Any]) -> bool:
     """Ejecuta la batería de pruebas XMPP para un perfil concreto."""
     servidor = config_xmpp["servidor"]
     puerto = config_xmpp.get("puerto", 5222)
@@ -250,7 +262,7 @@ async def verificar_xmpp(nombre_perfil: str,
         # ── Paso 2: registro + autenticación SPADE ─────────────────────────
         logger.info("[2/4] Registrando dos agentes SPADE temporales...")
         try:
-            alfa, beta = await _arrancar_dos_agentes(config_xmpp)
+            alfa, beta = await _arrancar_dos_agentes(config_xmpp, config_llm)
         except Exception as error:
             logger.error("  FALLO al registrar/conectar agentes: %s", error)
             logger.error("  Causas habituales:")
@@ -610,6 +622,9 @@ async def main() -> int:
     """Orquesta las verificaciones según los argumentos pasados."""
     probar_xmpp, probar_llm, perfil_xmpp, perfil_llm = _parsear_argumentos()
     config = cargar_configuracion()
+    perfiles_llm = config.get("perfiles_llm", {})
+    perfil_llm_activo = config.get("perfil_llm_activo", "local")
+    config_llm = perfiles_llm.get(perfil_llm_activo, {})
 
     resultados: dict[str, bool] = {}
 
@@ -621,7 +636,7 @@ async def main() -> int:
             resultados[f"xmpp:{nombre}"] = False
         else:
             resultados[f"xmpp:{nombre}"] = await verificar_xmpp(
-                nombre, perfiles_xmpp[nombre],
+                nombre, perfiles_xmpp[nombre], config_llm,
             )
 
     if probar_llm:
