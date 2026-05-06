@@ -22,7 +22,7 @@
 
 | Carpeta / fichero | Para qué sirve |
 |-------------------|---------------|
-| [`doc/`](doc/) | **Documentación de referencia** del proyecto (arquitectura, protocolo A2A, fichas de los cinco agentes, contrato del supervisor, ontología, agente del profesor). Materia prima para implementar — **no editar**, sólo consultar. |
+| [`doc/`](doc/) | **Documentación de referencia** del proyecto (arquitectura, protocolo A2A, fichas de los cinco agentes, ontología). Materia prima para implementar — **no editar**, sólo consultar. |
 | [`config.yaml`](config.yaml) | Configuración centralizada del sistema: perfiles A2A, agentes con visibilidad pública/privada, perfiles del LLM (Ollama / Gemini) y conexión al registro REST. |
 | [`requirements.txt`](requirements.txt) | Dependencias del Nivel 3 (`a2a-sdk`, `google-adk`, `litellm`, `google-generativeai`, `pytest`, …). |
 | [`main.py`](main.py) | Lanzador. **El esqueleto actual es del Nivel 1**: el grupo debe reescribirlo siguiendo el patrón descrito en `doc/ARQUITECTURA.md` §5 y §6.1. |
