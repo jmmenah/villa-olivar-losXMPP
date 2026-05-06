@@ -20,23 +20,23 @@
     </style>
   </defs>
 
-  <!-- Actores -->
-  <rect x="40"  y="20" width="160" height="34" class="actor"/>
-  <text x="120" y="42" class="actor-titulo">Agente Centralita</text>
-  <line x1="120" y1="54" x2="120" y2="500" class="vida"/>
+  <!-- Actores (h=40 uniforme; Disco local lleva subtítulo .runtime/tokens/ dentro del rect) -->
+  <rect x="40"  y="20" width="160" height="40" class="actor"/>
+  <text x="120" y="44" class="actor-titulo">Agente Centralita</text>
+  <line x1="120" y1="60" x2="120" y2="500" class="vida"/>
 
-  <rect x="240" y="20" width="160" height="34" class="actor"/>
-  <text x="320" y="42" class="actor-titulo">ClienteRegistro</text>
-  <line x1="320" y1="54" x2="320" y2="500" class="vida"/>
+  <rect x="240" y="20" width="160" height="40" class="actor"/>
+  <text x="320" y="44" class="actor-titulo">ClienteRegistro</text>
+  <line x1="320" y1="60" x2="320" y2="500" class="vida"/>
 
-  <rect x="440" y="20" width="120" height="34" class="actor"/>
-  <text x="500" y="42" class="actor-titulo">Disco local</text>
-  <text x="500" y="56" class="actor-titulo" style="font-weight:normal;font-size:11px;fill:#555">.runtime/tokens/</text>
-  <line x1="500" y1="66" x2="500" y2="500" class="vida"/>
+  <rect x="420" y="20" width="160" height="40" class="actor"/>
+  <text x="500" y="36" class="actor-titulo">Disco local</text>
+  <text x="500" y="52" class="actor-titulo" style="font-weight:normal;font-size:11px;fill:#555">.runtime/tokens/</text>
+  <line x1="500" y1="60" x2="500" y2="500" class="vida"/>
 
-  <rect x="600" y="20" width="100" height="34" class="actor"/>
-  <text x="650" y="42" class="actor-titulo">Servidor REST</text>
-  <line x1="650" y1="54" x2="650" y2="500" class="vida"/>
+  <rect x="600" y="20" width="100" height="40" class="actor"/>
+  <text x="650" y="44" class="actor-titulo">Servidor REST</text>
+  <line x1="650" y1="60" x2="650" y2="500" class="vida"/>
 
   <!-- Mensaje 1: alta() -->
   <rect x="316" y="80" width="8" height="60" class="activacion"/>
