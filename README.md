@@ -14,6 +14,26 @@
 
 > ⚠️ **ENTREGA OBLIGATORIA — DOCUMENTACIÓN.** Esta práctica del Nivel 3 es de entrega obligatoria para superar la asignatura. La entrega obligatoria es la **memoria documental del proyecto** (Actividad 1, §4). La parte de **implementación** del código es **opcional en profundidad** y se desarrolla en la rama `desarrollo-nivel3`, que contiene su propia evaluación por hitos. Los grupos que no aborden la implementación deben dejar constancia explícita en la memoria y argumentar el diseño que **habrían** seguido.
 
+> 📦 **Infraestructura Docker en rama aparte.** El `docker-compose.yml`
+> y la configuración de Prosody no viven en esta rama. Toda la pila
+> local — Prosody + servicio REST de registro + Ollama — se mantiene
+> en la rama [`infraestructura-registro-rest`](../../tree/infraestructura-registro-rest)
+> como fuente única de verdad. Para levantarla, crea un *worktree*
+> paralelo apuntando a esa rama (una sola vez):
+>
+> ```bash
+> git worktree add ../villa-infra infraestructura-registro-rest
+> cd ../villa-infra
+> docker build -t ssmmaa/xmpp-registro:0.1 -f registro/Dockerfile registro/
+> docker compose up -d
+> docker compose exec ollama ollama pull llama3.2:3b
+> ```
+>
+> Desde aquí los agentes conectan a `localhost:5222` (XMPP),
+> `localhost:8020` (registro REST) y `localhost:11434` (LLM) sin más
+> configuración. Detalles en el README de
+> `infraestructura-registro-rest`.
+
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 ---
