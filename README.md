@@ -24,7 +24,7 @@
 > Para levantarla en local:
 >
 > ```bash
-> git clone <URL>/ssmmaa-infraestructura.git
+> git clone https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura.git
 > cd ssmmaa-infraestructura
 > make build && make up && make pull-modelo
 > ```
@@ -69,11 +69,12 @@
 > con un certificado self-signed que se genera al primer arranque.
 > Esto sustituye al parche que antes vivía en `utils.py` para que
 > slixmpp ≥ 1.12 aceptase SASL sobre TCP plano. Si tu copia local
-> arrancaba con la versión anterior:
+> arrancaba con la versión anterior, regenera el contenedor desde la
+> raíz del repo `ssmmaa-infraestructura`:
 >
 > ```bash
-> docker compose down -v        # descarta el volumen antiguo
-> docker compose up -d          # regenera el certificado
+> make clean        # descarta los volúmenes Prosody antiguos
+> make up           # regenera el certificado
 > ```
 >
 > Detalles, diagnóstico y *checklist* de verificación en
@@ -145,7 +146,7 @@ El agente supervisor del profesor (`profesor_emergencias@sinbad2.ujaen.es`) es u
 
 Los agentes se conectan al proveedor LLM mediante `LLMProvider`. Existen tres perfiles definidos en `config.yaml`:
 
-- **Perfil `local`:** Ollama en Docker (`localhost:11434`) con modelos ligeros (`llama3.2:3b`, `gemma3:4b`). Se usa **siempre** para desarrollo fuera del laboratorio cuando el equipo tenga RAM/CPU suficientes. El fichero `docker-compose.yml` proporcionado levanta el contenedor necesario.
+- **Perfil `local`:** Ollama de la pila [`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura) (`localhost:11434`) con modelos ligeros (`llama3.2:3b`, `gemma3:4b`). Se usa **siempre** para desarrollo fuera del laboratorio cuando el equipo tenga RAM/CPU suficientes. La pila se levanta con `make up` desde el repositorio externo (ver caja informativa al inicio de este README).
 - **Perfil `servidor`:** Ollama en `sinbad2ia.ujaen.es:8050` con modelos de mayor capacidad (`llama3:8b`, `qwen3:32b`). **Solo accesible desde la red del laboratorio.** No es obligatorio que el sistema funcione con este perfil en esta etapa, pero sí es recomendable probarlo en las sesiones presenciales.
 - **Perfil `gemini`:** API de Google AI Studio (`gemini-2.5-flash` por defecto) usando una clave de API (*API key*) gratuita. Es la alternativa para alumnos cuyo equipo no puede ejecutar modelos Ollama con fluidez (≤ 8 GB de memoria RAM, sin tarjeta gráfica acelerada — *GPU*) y que están fuera de la red del laboratorio. Requiere registrarse en [aistudio.google.com/apikey](https://aistudio.google.com/apikey) y exportar la clave en `GOOGLE_API_KEY`. Detalles, cuotas y errores típicos en [`docs/verificacion_servicios.md`](docs/verificacion_servicios.md).
 
@@ -244,7 +245,7 @@ villa-olivar/
 - `prompts/` → Nuevo en el Nivel 2. Un fichero de texto plano por cada rol con el prompt de sistema.
 - `herramientas/` → Nuevo en el Nivel 2. Un módulo por cada agente que envuelve las funciones de `logica/` como `FunctionTool` de ADK.
 - `ontologia/modelos_compartidos.py` → Proporcionado por el profesor (solo lectura). Contiene los modelos Pydantic `DatosEmergencia`, `RespuestaAgente`, `InformeResolucion`, `ConsultaEstado` y `EstadoAgente`.
-- La configuración del servidor XMPP local y el `docker-compose.yml` viven en la rama `infraestructura-registro-rest` (ver caja informativa al inicio de este README).
+- La configuración del servidor XMPP local, el `docker-compose.yml` y la imagen Docker viven en el repositorio externo [`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura) (ver caja informativa al inicio de este README).
 
 ---
 
@@ -259,52 +260,38 @@ El fichero `config.yaml` ya incluye la sección de perfiles LLM. Los perfiles XM
 
 El lanzador `main.py` debe leer el perfil LLM activo e inyectarlo a cada agente como parámetro `config_llm` del constructor.
 
-### 6.2. Contenedores Docker para desarrollo local (Prosody + Ollama)
+### 6.2. Pila Docker para desarrollo local (Prosody + Ollama + registro REST)
 
-El servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es **accesible desde cualquier punto en Internet**, por lo que se puede usar tanto en el laboratorio como desde casa. No obstante, el proyecto incluye un **respaldo local** en forma de contenedor Docker (Prosody) para situaciones sin conectividad o para pruebas aisladas. El servidor LLM (`sinbad2ia.ujaen.es`) **solo es accesible desde la red del laboratorio**; para trabajar fuera del laboratorio es obligatorio usar el contenedor Docker de Ollama. El fichero `docker-compose.yml` incluido en el repositorio levanta **dos servicios**:
+El servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es accesible
+desde cualquier punto en Internet, por lo que se puede usar tanto en
+el laboratorio como desde casa. El servidor LLM (`sinbad2ia.ujaen.es`)
+**solo es accesible desde la red del laboratorio**: para trabajar
+fuera del laboratorio es obligatorio levantar la pila local.
 
-- **Prosody** (servidor XMPP) — escucha en `localhost:5222`. Incluye registro automático de cuentas y soporte MUC con dominio de conferencia `conference.localhost`. Los agentes SPADE pueden crear cuentas y salas de descubrimiento al conectarse por primera vez, sin necesidad de ejecutar `spade run`.
-- **Ollama** (servidor LLM) — escucha en `localhost:11434`. Permite ejecutar modelos de lenguaje localmente.
+> 📦 **La pila Docker no vive en este repositorio.** Toda la
+> infraestructura (contenedor Prosody con MUC y registro inband sobre
+> STARTTLS, servicio REST de registro de proyectos y servidor Ollama)
+> se mantiene en el repositorio externo
+> [`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura),
+> compartido entre todos los proyectos de la asignatura.
 
-La configuración del servidor Prosody está en `xmpp/prosody.cfg.lua` y se monta automáticamente en el contenedor.
-
-**Requisitos previos:**
-
-Necesitas tener **Docker** instalado y en ejecución:
-
-- **Windows / macOS:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (en Windows requiere WSL2).
-  - **Memoria mínima:** Docker Desktop ejecuta los contenedores dentro de una máquina virtual con memoria limitada. Para ejecutar `llama3.2:3b` (~5 GB en RAM) hay que asignar al menos **8 GB** a la VM: **Docker Desktop → Settings → Resources → Memory**.
-- **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) con el plugin Compose.
-
-```bash
-docker --version
-docker compose version
-```
-
-**Puesta en marcha de los contenedores:**
+**Levantar la pila (una sola vez):**
 
 ```bash
-# 1. Arrancar ambos contenedores (desde la raíz del proyecto)
-docker compose up -d
-
-# Salida esperada:
-# [+] Running 3/3
-#  ✔ Network villaolivar_default         Created    0.1s
-#  ✔ Container prosody-ssmmaa             Started    0.5s
-#  ✔ Container ollama-ssmmaa              Started    0.8s
-
-# 2. Comprobar que Ollama responde
-curl http://localhost:11434
-# Salida esperada: Ollama is running
-
-# 3. Comprobar que Prosody responde
-nc -zv localhost 5222
-# Salida esperada: Connection to localhost port 5222 [tcp/*] succeeded!
+git clone https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura.git
+cd ssmmaa-infraestructura
+make build           # Construye la imagen ssmmaa/xmpp-registro (2–4 min)
+make up              # Arranca los contenedores
+make pull-modelo     # Descarga llama3.2:3b en Ollama
+make test            # Verificación opcional (8 suites de contrato)
 ```
 
-**Descarga de modelos:**
+A partir de aquí los agentes de este proyecto encuentran XMPP en
+`localhost:5222`, registro REST en `localhost:8020` y LLM en
+`localhost:11434` sin más configuración. El `config.yaml` de Villa
+Olivar ya trae el perfil `local` apuntando a esos puertos.
 
-Elige el modelo según tu hardware:
+**Modelos alternativos:**
 
 | Modelo | Descarga | RAM necesaria | Equipo mínimo |
 |---|---|---|---|
@@ -313,53 +300,26 @@ Elige el modelo según tu hardware:
 | `llama3:8b` | ~4.7 GB | ~10 GB | 16 GB RAM, 8 cores |
 
 ```bash
-# Opción recomendada (portátiles con 8 GB RAM)
-docker compose exec ollama ollama pull llama3.2:3b
-
-# Opción avanzada (16+ GB RAM, mismo modelo del servidor de la asignatura)
-docker compose exec ollama ollama pull llama3:8b
-
-# Verificar modelos instalados
-docker compose exec ollama ollama list
+make pull-modelo MODELO=gemma3:4b
 ```
 
-**Prueba rápida:**
+> **macOS con Apple Silicon (M1/M2/M3/M4):** estas GPU no usan CUDA.
+> Considera instalar [Ollama nativo](https://ollama.com/download/mac)
+> para aprovechar Metal en lugar del Ollama del contenedor.
 
-```bash
-docker compose exec ollama ollama run llama3.2:3b "Di hola en español en una sola frase"
-```
-
-Si obtienes una respuesta coherente en español, la instalación es correcta. Los modelos se descargan una sola vez y se conservan entre reinicios del contenedor (se almacenan en el volumen Docker `ssmmaa-ollama-data`).
-
-**GPU NVIDIA (opcional):**
-
-Si tienes una tarjeta NVIDIA con al menos 4 GB de VRAM (solo Linux y Windows con WSL2):
-
-1. Instala el [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html).
-2. Descomenta la sección `deploy` en `docker-compose.yml`.
-3. Reinicia el contenedor: `docker compose down && docker compose up -d`.
-4. Verifica que Docker detecta la GPU:
-   ```bash
-   docker run --rm --gpus all nvidia/cuda:12.0.0-base-ubuntu22.04 nvidia-smi
-   ```
-
-> **macOS con Apple Silicon (M1/M2/M3/M4):** estas GPU no usan CUDA. Considera instalar [Ollama nativo](https://ollama.com/download/mac) para aprovechar Metal en lugar de la versión Docker.
-
-**Comandos habituales:**
+**Comandos habituales** (desde la raíz de `ssmmaa-infraestructura`):
 
 | Acción | Comando |
 |---|---|
-| Arrancar todo | `docker compose up -d` |
-| Parar todo (conserva datos) | `docker compose down` |
-| Ver logs de ambos servicios | `docker compose logs -f` |
-| Ver logs solo de Prosody | `docker compose logs -f prosody` |
-| Ver logs solo de Ollama | `docker compose logs -f ollama` |
-| Listar modelos instalados | `docker compose exec ollama ollama list` |
-| Descargar nuevo modelo | `docker compose exec ollama ollama pull <modelo>` |
-| Eliminar un modelo | `docker compose exec ollama ollama rm <modelo>` |
-| Parar y borrar todo | `docker compose down -v` |
+| Estado de los contenedores | `make ps` |
+| Logs de ambos servicios | `make logs` |
+| Reinicio rápido | `make restart` |
+| Parar (conservando volúmenes) | `make down` |
+| Parar y borrar volúmenes Prosody | `make clean` |
 
-> **Consejo:** para los contenedores cuando no estés practicando (`docker compose down`). Esto libera RAM y CPU. Tanto los modelos descargados como las cuentas XMPP registradas se conservan entre reinicios siempre que no uses la opción `-v`.
+Prerrequisitos completos, política de volúmenes, modo examen para
+TicTacToe y resolución de problemas detallada en el README del
+repositorio de infraestructura.
 
 **Verificación de la conexión con SPADE-LLM:**
 
@@ -385,27 +345,9 @@ asyncio.run(verificar())
 
 **Capas de compatibilidad (`utils.py`):**
 
-El módulo `utils.py` aplica dos adaptaciones automáticas al importarse. Ambas se desactivan solas si las versiones futuras de las bibliotecas las hacen innecesarias:
+El módulo `utils.py` aplica adaptaciones automáticas al importarse para reconciliar versiones de SPADE/SPADE-LLM con la imagen de `ssmmaa-infraestructura`. Cada parche se desactiva solo (mediante `hasattr` u otras comprobaciones equivalentes) si la versión futura de la biblioteca lo hace innecesario. Ver detalles y comentarios en el propio `utils.py`.
 
-1. **SASL sin TLS (XMPP):** Prosody en Docker no ofrece STARTTLS. Slixmpp rechaza los mecanismos SASL (PLAIN y SCRAM-SHA-1) sobre conexiones sin cifrar por defecto. `utils.py` habilita ambos mecanismos en el cliente XMPP de SPADE para que los agentes puedan autenticarse con Prosody en desarrollo local. Si Prosody se configura con TLS, el parche es inocuo.
-
-2. **Método `llm_chat()` (LLM):** la versión actual de SPADE-LLM no expone `llm_chat()` en `LLMAgent`. `utils.py` lo inyecta automáticamente, encapsulando la API real (`ContextManager` + `LLMProvider.get_llm_response()`) con el ciclo completo de tool calling. Si una versión futura de SPADE-LLM lo añade de forma nativa, la inyección se desactiva automáticamente (comprobación `hasattr`).
-
-> **Patrón idéntico al del Guión 7:** `configuracion.py` del Guión 7 aplica las mismas dos adaptaciones.
-
-**Resolución de problemas:**
-
-| Problema | Solución |
-|---|---|
-| `docker: command not found` | Docker no está instalado o no está en el PATH. |
-| `Cannot connect to the Docker daemon` | Docker Desktop no está en ejecución (Windows/macOS). |
-| `Connection refused` en `localhost:11434` | El contenedor de Ollama no está arrancado. Ejecuta `docker compose up -d`. |
-| `Connection refused` en `localhost:5222` | El contenedor de Prosody no está arrancado. Ejecuta `docker compose up -d`. |
-| `not-authorized` al conectar un agente | Verifica que `allow_registration = true` en `xmpp/prosody.cfg.lua` y que `registro_automatico: true` en `config.yaml`. |
-| La descarga del modelo se interrumpe | Vuelve a ejecutar `ollama pull`; continuará donde se quedó. |
-| Respuestas muy lentas (>60 s) | Tu equipo no tiene suficiente RAM libre. Cierra aplicaciones o usa un modelo más pequeño. |
-| `container name is already in use` | Para los contenedores: `docker compose down` y vuelve a arrancar. |
-| El agente no encuentra la sala MUC | Verifica que el componente MUC está activo: las salas se crean en `conference.localhost` (perfil local) o `conference.sinbad2.ujaen.es` (perfil servidor). |
+> **Patrón idéntico al del Guión 7:** `configuracion.py` del Guión 7 aplica adaptaciones equivalentes.
 
 ### 6.3. Clase base `agentes/base_agente_llm.py`
 
@@ -762,25 +704,26 @@ python -c "from google.adk.tools import FunctionTool; print('ADK OK')"
 python -c "from ontologia.modelos_compartidos import DatosEmergencia; print('Ontología OK')"
 ```
 
-### 11.2. Puesta en marcha de los contenedores Docker
+### 11.2. Puesta en marcha de la pila Docker
 
-La sección 6.2 contiene la guía completa de instalación, descarga de modelos, configuración de GPU NVIDIA y resolución de problemas. Aquí se resume el arranque rápido:
+La sección 6.2 contiene la guía completa: clonado del repositorio
+[`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura),
+descarga de modelos alternativos y comandos habituales. Aquí se
+resume el arranque rápido (desde la raíz de `ssmmaa-infraestructura`,
+no desde la raíz de Villa Olivar):
 
 ```bash
-# Arrancar ambos contenedores (Prosody + Ollama)
-docker compose up -d
+make up                          # Arranca Prosody + registro REST + Ollama
+make pull-modelo                 # Descarga llama3.2:3b (una sola vez)
 
-# Verificar que Prosody (XMPP) responde
-nc -zv localhost 5222
-
-# Descargar el modelo recomendado para desarrollo
-docker compose exec ollama ollama pull llama3.2:3b
-
-# Verificar que Ollama (LLM) responde correctamente
-curl http://localhost:11434/api/tags
+# Verificar que la pila responde
+make ps                          # Estado de los contenedores
+nc -zv localhost 5222            # Prosody (XMPP)
+curl http://localhost:8020/      # Registro REST
+curl http://localhost:11434/     # Ollama (LLM)
 ```
 
-> **Nota:** el servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es accesible desde cualquier punto en Internet, pero el proyecto incluye un respaldo local (Prosody en Docker) para situaciones sin conectividad. El servidor LLM (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con Docker. El perfil activo se selecciona en `config.yaml` mediante `perfil_xmpp_activo` y `perfil_llm_activo`.
+> **Nota:** el servidor XMPP de la asignatura (`sinbad2.ujaen.es`) es accesible desde cualquier punto en Internet, pero la pila local sirve de respaldo cuando no hay conectividad o se trabaja aislado. El servidor LLM (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con Ollama del contenedor. El perfil activo se selecciona en `config.yaml` mediante `perfil_xmpp_activo` y `perfil_llm_activo`.
 
 ### 11.3. Arranque del sistema
 
@@ -788,27 +731,33 @@ El sistema necesita dos servicios de infraestructura para funcionar: un **servid
 
 | Servicio | Perfil `local` (Docker) | Perfil `servidor` (laboratorio) |
 |----------|------------------------|--------------------------------|
-| **XMPP** | Prosody en Docker (`localhost:5222`) | `sinbad2.ujaen.es:8022` |
-| **LLM**  | Ollama en Docker (`localhost:11434`) | `sinbad2ia.ujaen.es:8050` |
+| **XMPP** | Prosody de `ssmmaa-infraestructura` (`localhost:5222`) | `sinbad2.ujaen.es:8022` |
+| **LLM**  | Ollama de `ssmmaa-infraestructura` (`localhost:11434`) | `sinbad2ia.ujaen.es:8050` |
 
 El perfil activo se selecciona en `config.yaml` mediante los campos `perfil_xmpp_activo` y `perfil_llm_activo`. **No se deben escribir direcciones ni puertos directamente en el código**: siempre se leen de la configuración.
 
 **Arranque con perfil local (fuera del laboratorio):**
 
-El fichero `docker-compose.yml` levanta ambos servicios (Prosody + Ollama) en contenedores Docker. El servidor Prosody incluido está preconfigurado con registro automático de cuentas y soporte MUC (`conference.localhost`), por lo que los agentes pueden crear sus cuentas y las salas de descubrimiento al conectarse por primera vez.
+La pila Docker del repositorio
+[`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura)
+levanta los tres servicios (Prosody, registro REST y Ollama). El
+Prosody de la imagen está preconfigurado con registro inband y
+componente MUC `conference.localhost`, así que los agentes pueden
+crear sus cuentas y las salas de descubrimiento al conectarse.
 
 ```bash
-# Terminal 1: Arrancar los contenedores (Prosody + Ollama)
-docker compose up -d
+# Terminal 1: arrancar la pila (en el directorio ssmmaa-infraestructura)
+make up
 
-# Verificar que ambos servicios responden
-curl http://localhost:11434          # Ollama: "Ollama is running"
-nc -zv localhost 5222                # Prosody: "Connection succeeded"
+# Verificar que los tres servicios responden
+nc -zv localhost 5222                # Prosody (XMPP)
+curl http://localhost:8020/          # Registro REST
+curl http://localhost:11434/         # Ollama (LLM)
 
-# Verificación exhaustiva (XMPP + LLM en una sola pasada)
+# Verificación exhaustiva desde Villa Olivar (XMPP + LLM)
 python verificar_conexion.py
 
-# Terminal 2: Ejecutar el sistema de agentes
+# Terminal 2: ejecutar el sistema de agentes (en el directorio Villa Olivar)
 python main.py
 ```
 
@@ -818,7 +767,7 @@ python main.py
 > no responde. Detalles en
 > [`docs/verificacion_servicios.md`](docs/verificacion_servicios.md).
 
-> **Nota:** ya no es necesario ejecutar `spade run` para levantar un servidor XMPP local. El contenedor Docker de Prosody lo sustituye.
+> **Nota:** ya no es necesario ejecutar `spade run` para levantar un servidor XMPP local. La pila Docker de `ssmmaa-infraestructura` lo sustituye.
 
 **Arranque con perfil servidor (en el laboratorio):**
 
@@ -835,7 +784,7 @@ perfil_llm_activo: "servidor"     # Usar sinbad2ia.ujaen.es (opcional)
 python main.py
 ```
 
-> **Importante:** el servidor LLM de la asignatura (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con Docker. El servidor XMPP (`sinbad2.ujaen.es:8022`) es accesible desde cualquier punto en Internet, pero el proyecto incluye un respaldo local (Prosody en Docker) para situaciones sin conectividad.
+> **Importante:** el servidor LLM de la asignatura (`sinbad2ia.ujaen.es:8050`) solo es accesible desde la red del laboratorio; fuera del laboratorio, usar **siempre** el perfil `local` de LLM con la pila de `ssmmaa-infraestructura`. El servidor XMPP (`sinbad2.ujaen.es:8022`) es accesible desde cualquier punto en Internet, pero la pila local sirve de respaldo para situaciones sin conectividad.
 
 ### 11.4. Ejecución de las pruebas
 
@@ -880,7 +829,7 @@ El grupo debe incluir en el repositorio un documento (`docs/guia_verificacion_ni
 
 Debe detallar, paso a paso, cómo ejecutar la batería de pruebas del proyecto. El objetivo es que el profesor pueda lanzar las pruebas y comprobar los resultados sin ambigüedad. Como mínimo debe incluir:
 
-1. Cómo arrancar el contenedor Docker de Ollama en local (`docker compose up -d`) y qué modelo descargar.
+1. Cómo arrancar la pila Docker en local (`make up` desde `ssmmaa-infraestructura`) y qué modelo descargar (`make pull-modelo`).
 2. El comando exacto para ejecutar las pruebas (por ejemplo, `pytest tests/ -v --timeout=60`).
 3. La salida esperada: qué pruebas deben pasar según el hito al que aspira el grupo.
 
@@ -888,7 +837,7 @@ Debe detallar, paso a paso, cómo ejecutar la batería de pruebas del proyecto. 
 
 Debe describir cómo lanzar una ejecución completa del sistema con los cinco agentes, de forma que el profesor pueda observar el informe de resolución generado. Como mínimo debe incluir:
 
-1. Verificación de que el contenedor Docker de Ollama está activo y el modelo descargado.
+1. Verificación de que la pila Docker de `ssmmaa-infraestructura` está activa (`make ps`) y el modelo descargado.
 2. El comando para arrancar el sistema (`python main.py`).
 3. Descripción de lo que el profesor observará en la consola: arranque aleatorio de los agentes (`random.shuffle()`), recepción de la emergencia por la Centralita, coordinación con los especialistas e informe de resolución final.
 4. Una traza de ejemplo (orientativa) de la salida esperada.
@@ -917,7 +866,7 @@ Debe describir cómo lanzar una ejecución completa del sistema con los cinco ag
 
 - Todos los ficheros fuente de `logica/`, `agentes/`, `herramientas/`, `prompts/`, `descubrimiento/` y `tests/`.
 - El fichero `ontologia/modelos_compartidos.py` y `ontologia/esquema_emergencias.json`.
-- Los ficheros `config.yaml`, `main.py`, `utils.py` y `requirements.txt`. (El `docker-compose.yml` y `xmpp/prosody.cfg.lua` viven en la rama `infraestructura-registro-rest`.)
+- Los ficheros `config.yaml`, `main.py`, `utils.py` y `requirements.txt`. (El `docker-compose.yml` y `xmpp/prosody.cfg.lua` viven en el repositorio externo [`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura).)
 - El fichero `resultado_tests_nivel2.txt`.
 - El documento de verificación (`docs/guia_verificacion_nivel2.md`).
 
