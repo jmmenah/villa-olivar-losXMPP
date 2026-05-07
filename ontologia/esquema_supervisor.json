@@ -23,8 +23,24 @@
           "enum": ["incendio", "derrame_quimico", "accidente_trafico", "inundacion", "derrumbe", "otro"]
         },
         "ubicacion": {
-          "type": "string",
-          "description": "Dirección textual del incidente."
+          "type": "object",
+          "description": "Ubicación del incidente: dirección textual y, opcionalmente, coordenadas geográficas.",
+          "properties": {
+            "direccion": {
+              "type": "string",
+              "description": "Dirección en texto libre."
+            },
+            "coordenadas": {
+              "type": ["object", "null"],
+              "description": "Opcional: si Pydantic serializa con coordenadas=None, el campo viaja como null y debe seguir siendo válido.",
+              "properties": {
+                "latitud": { "type": "number" },
+                "longitud": { "type": "number" }
+              },
+              "required": ["latitud", "longitud"]
+            }
+          },
+          "required": ["direccion"]
         },
         "prioridad": {
           "type": "string",

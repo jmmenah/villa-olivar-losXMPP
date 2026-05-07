@@ -22,7 +22,7 @@
           "properties": {
             "direccion": { "type": "string" },
             "coordenadas": {
-              "type": "object",
+              "type": ["object", "null"],
               "properties": {
                 "latitud": { "type": "number" },
                 "longitud": { "type": "number" }

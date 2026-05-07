@@ -50,6 +50,26 @@ class EstadoActuacion(str, Enum):
 
 # ─── Modelos Pydantic ───────────────────────────────────────────────────────
 
+class Coordenadas(BaseModel):
+    """Coordenadas geográficas (latitud, longitud) en grados decimales."""
+    latitud: float = Field(description="Latitud en grados decimales (WGS84)")
+    longitud: float = Field(description="Longitud en grados decimales (WGS84)")
+
+
+class Ubicacion(BaseModel):
+    """Ubicación de un incidente.
+
+    Siempre lleva `direccion` (texto libre). Las `coordenadas` son
+    opcionales: el supervisor las omite si el escenario del catálogo
+    no las define.
+    """
+    direccion: str = Field(description="Dirección en texto libre")
+    coordenadas: Optional[Coordenadas] = Field(
+        default=None,
+        description="Coordenadas geográficas, si se conocen.",
+    )
+
+
 class DatosEmergencia(BaseModel):
     """Datos de una emergencia inyectada por el supervisor.
 
@@ -59,7 +79,7 @@ class DatosEmergencia(BaseModel):
     tipo_mensaje: str = Field(default="alerta_emergencia")
     id_emergencia: str = Field(description="Identificador único del incidente")
     tipo_emergencia: TipoEmergencia
-    ubicacion: str = Field(description="Dirección del incidente")
+    ubicacion: Ubicacion = Field(description="Ubicación del incidente")
     prioridad: Prioridad
     descripcion: str = Field(description="Descripción en lenguaje natural")
     marca_temporal: datetime = Field(default_factory=datetime.now)

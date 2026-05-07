@@ -24,12 +24,14 @@ import pytest
 
 from ontologia.modelos_compartidos import (
     ConsultaEstado,
+    Coordenadas,
     DatosEmergencia,
     EstadoActuacion,
     EstadoAgente,
     InformeResolucion,
     Prioridad,
     TipoEmergencia,
+    Ubicacion,
 )
 
 
@@ -76,9 +78,27 @@ def test_datos_emergencia_validan_contra_esquema(esquema_supervisor: dict) -> No
     de = DatosEmergencia(
         id_emergencia="EM-001",
         tipo_emergencia=TipoEmergencia.INCENDIO,
-        ubicacion="C/ Real 12",
+        ubicacion=Ubicacion(direccion="C/ Real 12"),
         prioridad=Prioridad.ALTA,
         descripcion="Humo visible en planta segunda.",
+    )
+    instancia = json.loads(de.model_dump_json())
+    _validar_contra_definicion(esquema_supervisor, "datos_emergencia", instancia)
+
+
+def test_datos_emergencia_con_coordenadas_validan_contra_esquema(
+    esquema_supervisor: dict,
+) -> None:
+    """`coordenadas` es opcional; cuando viaja debe validarse igualmente."""
+    de = DatosEmergencia(
+        id_emergencia="EM-002",
+        tipo_emergencia=TipoEmergencia.INCENDIO,
+        ubicacion=Ubicacion(
+            direccion="Plaza Mayor 1",
+            coordenadas=Coordenadas(latitud=37.78, longitud=-3.79),
+        ),
+        prioridad=Prioridad.ALTA,
+        descripcion="Humo visible.",
     )
     instancia = json.loads(de.model_dump_json())
     _validar_contra_definicion(esquema_supervisor, "datos_emergencia", instancia)
@@ -91,7 +111,7 @@ def test_datos_emergencia_falta_required_falla_en_esquema(
     instancia = {
         # falta id_emergencia
         "tipo_emergencia": "incendio",
-        "ubicacion": "C/ X",
+        "ubicacion": {"direccion": "C/ X"},
         "prioridad": "alta",
         "descripcion": "Y",
     }
