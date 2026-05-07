@@ -25,6 +25,12 @@
     const URL_CSV_VIVO       = (t) => `/supervisor/api/csv/${t}`;
     const URL_CSV_EJEC       = (id, t) => `/supervisor/api/ejecuciones/${id}/csv/${t}`;
 
+    // Reintentos consecutivos de SSE antes de mostrar el banner de
+    // desconexión. EventSource reintenta de forma silenciosa cada ~3 s
+    // por defecto; con 4 fallos el usuario lleva ya unos 12 s sin
+    // datos, momento razonable para alertar sin ser ruidoso.
+    const LIMITE_FALLOS_SSE = 4;
+
     // ── Estado global del cliente ─────────────────────────────────
 
     const estado = {
@@ -40,7 +46,18 @@
         timestamp: "",
     };
     let grupoActivo = "";
-    let pestanaActiva = "seguimientos";
+    // Recuperamos la pestaña activa de la sesión anterior. Si el
+    // valor almacenado ya no corresponde a ninguna pestaña conocida
+    // (renombrada o eliminada), caemos al defecto "seguimientos".
+    const TABS_VALIDAS = new Set(
+        ["seguimientos", "estados", "resumen", "log"],
+    );
+    const CLAVE_PESTANA_LS = "sv-pestana-activa";
+    const guardada = localStorage.getItem(CLAVE_PESTANA_LS);
+    let pestanaActiva = TABS_VALIDAS.has(guardada)
+        ? guardada
+        : "seguimientos";
+    let fallosConsecutivosSSE = 0;
     let ejecucionSeleccionada = VALOR_EN_VIVO;
     let fuenteSSE = null;
     let supervisorFinalizado = false;
@@ -59,6 +76,7 @@
         inicializarReloj();
         inicializarBotonInyectar();
         inicializarBotonFinalizar();
+        inicializarBotonRecargar();
         inicializarSelectorEjecucion();
         renderizarTabs();
 
@@ -203,7 +221,14 @@
         try {
             const resp = await fetch(URL_INYECTAR, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    // Cabecera anti-CSRF: el handler del supervisor
+                    // rechaza POST sin esta marca para que un HTML
+                    // malicioso desde otra pestaña no pueda disparar
+                    // inyecciones aprovechando una sesión ya abierta.
+                    "X-Requested-With": "XMLHttpRequest",
+                },
                 body: JSON.stringify(cuerpo),
             });
             const datos = await resp.json().catch(() => ({}));
@@ -284,9 +309,10 @@
 
             let carpetaCsv = "";
             try {
-                const respuesta = await fetch(
-                    URL_FINALIZAR, { method: "POST" },
-                );
+                const respuesta = await fetch(URL_FINALIZAR, {
+                    method: "POST",
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                });
                 const datos = await respuesta.json().catch(() => ({}));
                 if (datos.csv_exportados) {
                     carpetaCsv = datos.csv_carpeta || "";
@@ -427,15 +453,80 @@
             }
         });
 
+        fuenteSSE.addEventListener("estado_agente", (evento) => {
+            try {
+                aplicarActualizacionEstadoAgente(JSON.parse(evento.data));
+            } catch (err) {
+                console.error("Fallo al procesar SSE estado_agente:", err);
+            }
+        });
+
         fuenteSSE.addEventListener("cierre", () => {
             cerrarSSE();
             mostrarOverlayFinalizado();
         });
 
+        // EventSource emite 'open' cuando la conexión queda
+        // establecida (también tras un reintento). Reseteamos el
+        // contador y ocultamos el banner si estaba visible.
+        fuenteSSE.addEventListener("open", () => {
+            fallosConsecutivosSSE = 0;
+            ocultarBannerDesconexion();
+            actualizarIndicadorConexion("ok");
+        });
+
         fuenteSSE.onerror = () => {
-            const dot = document.getElementById("sv-online-dot");
-            if (dot) dot.style.background = "var(--warn)";
+            fallosConsecutivosSSE += 1;
+            actualizarIndicadorConexion("warn");
+            if (fallosConsecutivosSSE >= LIMITE_FALLOS_SSE) {
+                mostrarBannerDesconexion();
+            }
         };
+    }
+
+    // Actualiza color, ``title`` y ``aria-label`` del dot del
+    // header en una sola operación. Centralizar evita que el
+    // color y el texto explicativo se desincronicen y permite a
+    // lectores de pantalla anunciar el estado de la conexión.
+    function actualizarIndicadorConexion(estadoConexion) {
+        const dot = document.getElementById("sv-online-dot");
+        if (dot === null) return;
+        const config = {
+            ok: {
+                color: "var(--ok)",
+                texto:
+                    "Conexión en tiempo real activa. El panel "
+                    + "recibe eventos del supervisor según ocurren.",
+            },
+            warn: {
+                color: "var(--warn)",
+                texto:
+                    "Conexión en tiempo real interrumpida. El "
+                    + "navegador está intentando reconectar.",
+            },
+        };
+        const elegido = config[estadoConexion] || config.warn;
+        dot.style.background = elegido.color;
+        dot.setAttribute("title", elegido.texto);
+        dot.setAttribute("aria-label", elegido.texto);
+    }
+
+    function mostrarBannerDesconexion() {
+        const banner = document.getElementById("sv-banner-desconexion");
+        if (banner) banner.classList.remove("hidden");
+    }
+
+    function ocultarBannerDesconexion() {
+        const banner = document.getElementById("sv-banner-desconexion");
+        if (banner) banner.classList.add("hidden");
+    }
+
+    function inicializarBotonRecargar() {
+        const boton = document.getElementById("sv-banner-recargar");
+        if (boton === null) return;
+        boton.addEventListener("click", () => {
+            window.location.reload();
+        });
     }
 
     function cerrarSSE() {
@@ -448,6 +539,16 @@
     // ── Actualización del estado y re-render ────────────────────
 
     function actualizarEstado(datos) {
+        // Descartamos snapshots más antiguos que el ya aplicado: en
+        // el arranque, el fetch inicial y el primer evento SSE compiten
+        // y, sin esta guarda, un fetch lento podría pisar un evento SSE
+        // posterior. La marca `_actualizado_en` es ISO 8601 con
+        // microsegundos, generada por el handler en cada construcción
+        // del estado.
+        if (estado._actualizado_en && datos._actualizado_en
+                && datos._actualizado_en < estado._actualizado_en) {
+            return;
+        }
         Object.assign(estado, datos);
         if (!grupoActivo && estado.grupos.length > 0) {
             grupoActivo = estado.grupos[0].id;
@@ -465,6 +566,20 @@
             estado.seguimientos.unshift(seguimiento);
         }
         renderizarTodo();
+    }
+
+    function aplicarActualizacionEstadoAgente(entrada) {
+        // Reemplaza la entrada existente para (grupo, rol) o la añade
+        // si es la primera vez que se observa esa combinación.
+        const idx = estado.estados_agentes.findIndex(
+            (e) => e.grupo === entrada.grupo && e.rol === entrada.rol,
+        );
+        if (idx >= 0) {
+            estado.estados_agentes[idx] = entrada;
+        } else {
+            estado.estados_agentes.push(entrada);
+        }
+        if (pestanaActiva === "estados") renderizarPanel();
     }
 
     function renderizarTodo() {
@@ -617,16 +732,36 @@
         for (const tab of TABS) {
             const btn = document.createElement("button");
             btn.className = "sv-tab";
-            if (tab.id === pestanaActiva) btn.classList.add("active");
+            const esActiva = tab.id === pestanaActiva;
+            if (esActiva) btn.classList.add("active");
+            // Patrón ARIA "tabs": cada botón es un ``role="tab"`` con
+            // su propio id, ``aria-selected`` y ``aria-controls``
+            // apuntando al panel. El ``tabindex`` deja entrar el
+            // foco solo en el tab activo (los demás se navegan con
+            // las flechas, comportamiento estándar de los lectores).
             btn.setAttribute("role", "tab");
+            btn.id = `sv-tab-${tab.id}`;
+            btn.setAttribute("aria-selected", esActiva ? "true" : "false");
+            btn.setAttribute("aria-controls", "sv-panel-content");
+            btn.setAttribute("tabindex", esActiva ? "0" : "-1");
             btn.innerHTML = `${escaparHTML(tab.etiqueta)}`
-                + `<span class="sv-tab-badge" id="badge-${tab.id}">0</span>`;
+                + `<span class="sv-tab-badge" id="badge-${tab.id}"`
+                + ` aria-hidden="true">0</span>`;
             btn.addEventListener("click", () => {
                 pestanaActiva = tab.id;
+                localStorage.setItem(CLAVE_PESTANA_LS, tab.id);
                 renderizarTabs();
                 renderizarPanel();
             });
             cont.appendChild(btn);
+        }
+        // El panel apunta al tab que lo etiqueta. Sin esto el lector
+        // anuncia el tabpanel sin saber qué pestaña activa.
+        const panel = document.getElementById("sv-panel-content");
+        if (panel !== null) {
+            panel.setAttribute(
+                "aria-labelledby", `sv-tab-${pestanaActiva}`,
+            );
         }
         actualizarBadgesTabs();
     }
@@ -674,6 +809,95 @@
         }
     }
 
+    // ── Especificación declarativa de columnas ───────────────────
+    // Cada entrada describe una columna de la tabla con su etiqueta
+    // visible y la función que renderiza la celda a partir del
+    // registro completo. Para añadir un campo nuevo ("recursos",
+    // "prioridad_actual"...) basta con sumar una entrada al array
+    // correspondiente: la cabecera y el cuerpo se generan a partir
+    // de aquí, sin tocar el HTML de la tabla.
+
+    const COLUMNAS_SEGUIMIENTOS = [
+        {
+            etiqueta: "ID",
+            render: (s) => {
+                const idCorto = (s.id_emergencia || "").slice(0, 8);
+                return `<span class="sv-id">${escaparHTML(idCorto)}</span>`;
+            },
+        },
+        { etiqueta: "Grupo", render: (s) => escaparHTML(s.grupo) },
+        { etiqueta: "Tipo", render: (s) => escaparHTML(s.tipo_emergencia) },
+        { etiqueta: "Prioridad", render: (s) => escaparHTML(s.prioridad) },
+        {
+            etiqueta: "Estado",
+            render: (s) =>
+                `<span class="sv-estado-tag ${claseCSSSegura(s.estado)}">`
+                + `${escaparHTML(s.estado)}</span>`,
+        },
+        {
+            etiqueta: "Latencia agree",
+            render: (s) => formatearMs(s.latencia_agree_ms),
+        },
+        {
+            etiqueta: "Latencia inform",
+            render: (s) => formatearMs(s.latencia_informe_ms),
+        },
+    ];
+
+    const COLUMNAS_ESTADOS = [
+        { etiqueta: "Grupo", render: (e) => escaparHTML(e.grupo) },
+        { etiqueta: "Rol", render: (e) => escaparHTML(e.rol) },
+        {
+            etiqueta: "JID",
+            render: (e) => `<span class="sv-id">${escaparHTML(e.jid)}</span>`,
+        },
+        { etiqueta: "Estado", render: (e) => escaparHTML(e.estado) },
+        {
+            etiqueta: "Emergencia actual",
+            render: (e) => escaparHTML(e.emergencia_actual || "—"),
+        },
+        { etiqueta: "Latencia", render: (e) => formatearMs(e.latencia_ms) },
+        {
+            etiqueta: "Último sondeo",
+            render: (e) => escaparHTML(formatearISO(e.marca_temporal)),
+        },
+    ];
+
+    // Construye una tabla genérica a partir de la spec de columnas.
+    // ``caption`` describe la tabla para lectores de pantalla; se
+    // emite como ``<caption>`` con la clase utility ``sv-sr-only``
+    // (visible solo para tecnologías asistivas) ya que el contexto
+    // visual lo aporta la pestaña activa o el ``<h3>`` cercano.
+    function construirTabla(filas, columnas, alClicarFila, caption) {
+        const wrap = document.createElement("div");
+        wrap.className = "sv-table-wrap";
+        const cabeceras = columnas
+            .map((c) => `<th scope="col">${escaparHTML(c.etiqueta)}</th>`)
+            .join("");
+        const captionHTML = caption
+            ? `<caption class="sv-sr-only">${escaparHTML(caption)}</caption>`
+            : "";
+        wrap.innerHTML = `
+            <table class="sv-table">
+                ${captionHTML}
+                <thead><tr>${cabeceras}</tr></thead>
+                <tbody></tbody>
+            </table>
+        `;
+        const tbody = wrap.querySelector("tbody");
+        for (const registro of filas) {
+            const tr = document.createElement("tr");
+            tr.innerHTML = columnas
+                .map((c) => `<td>${c.render(registro)}</td>`)
+                .join("");
+            if (alClicarFila) {
+                tr.addEventListener("click", () => alClicarFila(registro));
+            }
+            tbody.appendChild(tr);
+        }
+        return wrap;
+    }
+
     function crearTablaSeguimientos() {
         const seguimientos = seguimientosVisibles();
         if (seguimientos.length === 0) {
@@ -681,42 +905,13 @@
                 "Aún no hay seguimientos en este grupo.",
             );
         }
-
-        const wrap = document.createElement("div");
-        wrap.className = "sv-table-wrap";
-        wrap.innerHTML = `
-            <table class="sv-table">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Grupo</th>
-                        <th>Tipo</th>
-                        <th>Prioridad</th>
-                        <th>Estado</th>
-                        <th>Latencia agree</th>
-                        <th>Latencia inform</th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        `;
-        const tbody = wrap.querySelector("tbody");
-        for (const s of seguimientos) {
-            const tr = document.createElement("tr");
-            const idCorto = (s.id_emergencia || "").slice(0, 8);
-            tr.innerHTML = `
-                <td><span class="sv-id">${escaparHTML(idCorto)}</span></td>
-                <td>${escaparHTML(s.grupo)}</td>
-                <td>${escaparHTML(s.tipo_emergencia)}</td>
-                <td>${escaparHTML(s.prioridad)}</td>
-                <td><span class="sv-estado-tag ${s.estado}">${s.estado}</span></td>
-                <td>${formatearMs(s.latencia_agree_ms)}</td>
-                <td>${formatearMs(s.latencia_informe_ms)}</td>
-            `;
-            tr.addEventListener("click", () => abrirModalSeguimiento(s));
-            tbody.appendChild(tr);
-        }
-        return wrap;
+        return construirTabla(
+            seguimientos,
+            COLUMNAS_SEGUIMIENTOS,
+            abrirModalSeguimiento,
+            "Seguimientos del grupo seleccionado, con identificador, "
+            + "tipo, prioridad, estado y latencias.",
+        );
     }
 
     function crearTablaEstados() {
@@ -736,43 +931,26 @@
                 + "agente del grupo; aquí aparecerán las respuestas.",
             );
         }
-        const wrap = document.createElement("div");
-        wrap.className = "sv-table-wrap";
-        wrap.innerHTML = `
-            <table class="sv-table">
-                <thead>
-                    <tr>
-                        <th>Grupo</th>
-                        <th>Rol</th>
-                        <th>JID</th>
-                        <th>Estado</th>
-                        <th>Emergencia actual</th>
-                        <th>Latencia</th>
-                        <th>Último sondeo</th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        `;
-        const tbody = wrap.querySelector("tbody");
-        for (const e of filas) {
-            const tr = document.createElement("tr");
-            tr.innerHTML = `
-                <td>${escaparHTML(e.grupo)}</td>
-                <td>${escaparHTML(e.rol)}</td>
-                <td><span class="sv-id">${escaparHTML(e.jid)}</span></td>
-                <td>${escaparHTML(e.estado)}</td>
-                <td>${escaparHTML(e.emergencia_actual || "—")}</td>
-                <td>${formatearMs(e.latencia_ms)}</td>
-                <td>${escaparHTML(formatearISO(e.marca_temporal))}</td>
-            `;
-            tbody.appendChild(tr);
-        }
-        return wrap;
+        return construirTabla(
+            filas,
+            COLUMNAS_ESTADOS,
+            null,
+            "Estado actual de los agentes sondeados, con rol, JID, "
+            + "estado, emergencia atendida y latencia del último sondeo.",
+        );
     }
 
     function crearPanelResumen() {
         const r = estado.resumen;
+        // Sin seguimientos no hay nada que resumir: la rejilla con
+        // ceros y los repartos vacíos confunden más que informan.
+        if ((r.total || 0) === 0) {
+            return crearVacio(
+                "Aún no hay seguimientos para resumir. Inyecta un "
+                + "incidente desde el botón de la cabecera o espera "
+                + "a la primera respuesta del grupo.",
+            );
+        }
         const wrap = document.createElement("div");
 
         const filaTotales = `
@@ -808,13 +986,22 @@
             ([k, v]) => `<tr><td>${escaparHTML(k)}</td><td>${v}</td></tr>`,
         ).join("");
         if (!filas) return "";
+        // El ``<caption>`` queda oculto visualmente (la cabecera la
+        // da el ``<h3>``), pero los lectores de pantalla anuncian la
+        // tabla con su propósito en lugar de "tabla, dos columnas".
         return `
             <h3 style="color:var(--primary);margin:18px 0 8px 0;font-size:1rem">
                 ${escaparHTML(titulo)}
             </h3>
             <div class="sv-table-wrap">
                 <table class="sv-table">
-                    <thead><tr><th>Clave</th><th>Total</th></tr></thead>
+                    <caption class="sv-sr-only">
+                        ${escaparHTML(titulo)}
+                    </caption>
+                    <thead><tr>
+                        <th scope="col">Clave</th>
+                        <th scope="col">Total</th>
+                    </tr></thead>
                     <tbody>${filas}</tbody>
                 </table>
             </div>
@@ -822,14 +1009,15 @@
     }
 
     function crearPanelLog() {
+        if (estado.log.length === 0) {
+            return crearVacio(
+                "Sin eventos registrados todavía. El supervisor "
+                + "publica aquí cada arranque, inyección, respuesta "
+                + "y aviso del sistema.",
+            );
+        }
         const cont = document.createElement("div");
         cont.className = "sv-log";
-        if (estado.log.length === 0) {
-            cont.innerHTML = `<div style="color:var(--muted);padding:14px">
-                Sin eventos registrados todavía.
-            </div>`;
-            return cont;
-        }
         for (const evento of estado.log) {
             const fila = document.createElement("div");
             fila.className = "sv-log-row";
@@ -856,11 +1044,41 @@
 
     // ── Modal de detalle ─────────────────────────────────────────
 
+    // Tope de eventos mostrados en la línea de tiempo del modal. Los
+    // protocolos actuales generan ≤10 eventos por seguimiento; el
+    // tope solo entra en juego si en el futuro se añaden reintentos
+    // o eventos paralelos. Mostramos los más antiguos primero
+    // (orden cronológico ascendente).
+    const LIMITE_EVENTOS_TIMELINE = 100;
+
     function abrirModalSeguimiento(s) {
         const overlay = document.getElementById("modal-overlay");
         const body = document.getElementById("modal-body");
 
-        const eventosHTML = (s.eventos || []).map((ev) => `
+        // Ordenamos por ``instante`` (ISO 8601 ordena lexicográficamente
+        // como cronológicamente) antes de truncar, así el corte
+        // siempre cae al final del histórico, no en la mitad.
+        const eventosOrdenados = (s.eventos || [])
+            .slice()
+            .sort((a, b) => {
+                const ia = a.instante || "";
+                const ib = b.instante || "";
+                if (ia < ib) return -1;
+                if (ia > ib) return 1;
+                return 0;
+            });
+        const totalEventos = eventosOrdenados.length;
+        const eventosVisibles = eventosOrdenados.slice(
+            0, LIMITE_EVENTOS_TIMELINE,
+        );
+        const truncadosHTML = totalEventos > LIMITE_EVENTOS_TIMELINE
+            ? `<div class="sv-timeline-truncado">
+                 Mostrando los primeros ${LIMITE_EVENTOS_TIMELINE}
+                 eventos de ${totalEventos}.
+               </div>`
+            : "";
+
+        const eventosHTML = eventosVisibles.map((ev) => `
             <div class="sv-timeline-event">
                 <span class="sv-timeline-ts">${escaparHTML(formatearISO(ev.instante))}</span>
                 <span class="sv-timeline-tipo">${escaparHTML(ev.tipo)}</span>
@@ -868,7 +1086,7 @@
                     ${escaparHTML(ev.detalle || "")}
                 </div>
             </div>
-        `).join("");
+        `).join("") + truncadosHTML;
 
         const informeHTML = s.informe
             ? renderizarInforme(s.informe)
@@ -880,10 +1098,13 @@
                </div>`
             : "";
 
+        // El ``id="modal-titulo"`` enlaza con ``aria-labelledby`` del
+        // overlay (ver supervisor.html) para que el lector anuncie
+        // el título completo del seguimiento al abrir el modal.
         body.innerHTML = `
-            <h3>Seguimiento ${escaparHTML(s.tipo_emergencia)}
-                <span class="sv-estado-tag ${s.estado}"
-                      style="margin-left:6px">${s.estado}</span></h3>
+            <h3 id="modal-titulo">Seguimiento ${escaparHTML(s.tipo_emergencia)}
+                <span class="sv-estado-tag ${claseCSSSegura(s.estado)}"
+                      style="margin-left:6px">${escaparHTML(s.estado)}</span></h3>
             <div class="sv-modal-meta">
                 ${escaparHTML(s.id_emergencia)} · grupo
                 ${escaparHTML(s.grupo)} · prioridad
@@ -1115,6 +1336,14 @@
             .replaceAll(">", "&gt;")
             .replaceAll('"', "&quot;")
             .replaceAll("'", "&#39;");
+    }
+
+    // Saneado del nombre de clase CSS: solo letras, dígitos, guion y
+    // bajo. Cualquier otro carácter se sustituye por "_". Defiende
+    // ante futuros valores de EstadoSeguimiento con espacios o
+    // caracteres especiales que romperían el selector CSS.
+    function claseCSSSegura(texto) {
+        return String(texto).replace(/[^A-Za-z0-9_-]/g, "_");
     }
 
 })();

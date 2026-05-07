@@ -222,3 +222,81 @@ class TestModoAutomatico:
         await behaviour.on_start()
         await behaviour.run()
         assert behaviour.send.await_count == 0
+
+
+# ─── Idempotencia de inyecciones (hallazgo H5) ─────────────────────────────
+
+class TestIdempotenciaInyeccion:
+    """H5 · Una segunda inyección del mismo escenario activo no se reenvía.
+
+    El identificador de emergencia se deriva de la clave del
+    escenario con un algoritmo determinista (UUID v5), así que dos
+    inyecciones consecutivas del mismo escenario producen el mismo
+    identificador. Si la primera sigue en un estado no terminal
+    (PREPARADO, ENVIADO o ACEPTADO), no se reenvía el mensaje al
+    grupo: sería una notificación duplicada. Sí se deja un aviso
+    en el registro para que el profesor pueda detectarlo.
+
+    Escenarios cubiertos:
+
+    - ``test_segunda_inyeccion_misma_clave_no_reenvia_al_grupo``:
+      dos llamadas seguidas con la misma clave de escenario al
+      mismo grupo producen un único mensaje XMPP y un único
+      seguimiento (la segunda llamada devuelve el mismo objeto
+      que la primera). Aparece un aviso con la palabra
+      "duplicada" en el registro.
+    - ``test_reinyeccion_tras_estado_terminal_si_se_permite``: si
+      el seguimiento previo está cerrado (estado RESUELTO), una
+      segunda inyección sí se procesa y envía otro mensaje. El
+      escenario está acabado y puede repetirse legítimamente.
+    """
+
+    @pytest.mark.asyncio
+    async def test_segunda_inyeccion_misma_clave_no_reenvia_al_grupo(
+        self, agente_simulado,
+    ):
+        behaviour = _construir_behaviour(agente_simulado)
+        await behaviour.on_start()
+
+        primera = await behaviour.inyectar_a_grupo(
+            id_grupo="fenix", clave_escenario="incendio_alta",
+        )
+        assert primera is not None
+        assert behaviour.send.await_count == 1
+
+        # Segunda inyección con la misma clave: id_emergencia idéntico,
+        # primer seguimiento aún en estado no terminal (ENVIADO).
+        segunda = await behaviour.inyectar_a_grupo(
+            id_grupo="fenix", clave_escenario="incendio_alta",
+        )
+        # El behaviour devuelve el seguimiento existente en lugar de
+        # crear otro. No se ha enviado un nuevo mensaje.
+        assert segunda is primera
+        assert behaviour.send.await_count == 1
+        warns = [
+            ev for ev in agente_simulado.llamadas_eventos
+            if ev["tipo"] == "warn" and "duplicada" in ev["detalle"]
+        ]
+        assert len(warns) == 1
+
+    @pytest.mark.asyncio
+    async def test_reinyeccion_tras_estado_terminal_si_se_permite(
+        self, agente_simulado,
+    ):
+        """Cuando el seguimiento previo está cerrado, sí se permite."""
+        behaviour = _construir_behaviour(agente_simulado)
+        await behaviour.on_start()
+
+        primera = await behaviour.inyectar_a_grupo(
+            id_grupo="fenix", clave_escenario="incendio_alta",
+        )
+        # Marcamos el seguimiento como RESUELTO (terminal).
+        primera.estado = EstadoSeguimiento.RESUELTO
+
+        await behaviour.inyectar_a_grupo(
+            id_grupo="fenix", clave_escenario="incendio_alta",
+        )
+        # Sí se reenvía: dos mensajes en total, no un duplicado
+        # ignorado. (El segundo machaca el seguimiento previo, lo cual
+        # es lo razonable cuando el primero ya está cerrado.)
+        assert behaviour.send.await_count == 2

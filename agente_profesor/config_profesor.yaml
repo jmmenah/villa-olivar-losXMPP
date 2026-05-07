@@ -96,6 +96,26 @@ inyeccion:
 # escenarios de muestra (útil solo en modo "consulta").
 grupos: []
 
+# ─── Límites del panel del supervisor ───────────────────────────────────────
+# Tres topes que el profesor puede subir si la sesión es larga (clases de
+# 2 h o demos prolongadas con muchos seguimientos) o bajar si quiere
+# reducir el consumo de memoria. Si la sección se omite, se aplican los
+# valores por defecto (los originales antes de hacerlos configurables).
+#
+# - log_en_memoria: máximo de eventos del log que el supervisor guarda
+#   en RAM. Cuando se rebasa, los más antiguos se descartan (la BD
+#   SQLite sigue teniéndolos persistidos íntegramente).
+# - log_recientes_panel: cuántos de esos eventos se envían al panel en
+#   cada snapshot ``/api/state``. Sirve para no saturar el cliente.
+# - cola_sse: tamaño máximo de la cola por suscriptor SSE. Si el
+#   cliente no consume a tiempo y la cola se llena, los eventos
+#   nuevos se descartan en lugar de bloquear al servidor.
+panel:
+  limites:
+    log_en_memoria: 500
+    log_recientes_panel: 200
+    cola_sse: 50
+
 # ─── Modo de arranque por defecto ────────────────────────────────────────────
 # Se puede sobreescribir desde la línea de órdenes de profesor_main.py.
 # Modos disponibles:

@@ -132,6 +132,79 @@ class TestRegistrarEvento:
         )
 
 
+# ─── H17: la memoria no diverge si la persistencia falla ─────────────────
+
+
+class _AlmacenQueFalla:
+    """Almacén falso que lanza ``OSError`` en cada escritura.
+
+    Reproduce un fallo del disco / la BD para comprobar que ni
+    ``registrar_seguimiento`` ni ``registrar_evento`` actualizan la
+    memoria cuando la persistencia rechaza la escritura.
+    """
+
+    def __init__(self) -> None:
+        self.intentos = 0
+
+    def guardar_seguimiento(self, _datos: dict) -> None:
+        self.intentos += 1
+        raise OSError("disco lleno (simulado)")
+
+    def guardar_evento_log(self, _evento: dict) -> None:
+        self.intentos += 1
+        raise OSError("disco lleno (simulado)")
+
+
+class TestConsistenciaMemoriaPersistencia:
+    """H17 · Si la base de datos falla, la memoria no se desincroniza.
+
+    Tras el arreglo, ``registrar_seguimiento`` y ``registrar_evento``
+    persisten en SQLite **antes** de actualizar la estructura en
+    memoria. Si el almacén lanza ``OSError`` (disco lleno, fichero
+    bloqueado, base corrupta...), la excepción propaga al
+    comportamiento llamante y la memoria queda intacta. De este
+    modo, una petición a ``/api/state`` nunca devuelve un
+    seguimiento que la base de datos no conoce.
+
+    El almacén falso ``_AlmacenQueFalla`` reproduce el escenario:
+    cualquier escritura lanza ``OSError``.
+
+    Escenarios cubiertos:
+
+    - ``test_seguimiento_no_entra_en_memoria_si_falla_la_bd``:
+      al invocar ``registrar_seguimiento`` con el almacén que
+      falla, la excepción propaga y el diccionario
+      ``agente.seguimientos`` no contiene el identificador del
+      seguimiento rechazado.
+    - ``test_evento_no_entra_en_log_si_falla_la_bd``: análogo
+      para ``registrar_evento``: el registro de eventos en
+      memoria queda vacío después de la excepción.
+    """
+
+    def test_seguimiento_no_entra_en_memoria_si_falla_la_bd(self):
+        agente = _construir_supervisor_vacio()
+        agente.almacen = _AlmacenQueFalla()
+        seguimiento = Seguimiento(
+            id_emergencia="abc", grupo="fenix",
+            jid_destino="centralita_fenix@localhost",
+            tipo_emergencia="incendio", prioridad="alta",
+            descripcion="x",
+        )
+        with pytest.raises(OSError):
+            agente.registrar_seguimiento(seguimiento)
+        # La memoria no debe haberse mutado: el contrato es "BD primero,
+        # memoria después". Sin esta garantía, un fetch ``/api/state``
+        # devolvería un seguimiento que la BD no conoce.
+        assert "abc" not in agente.seguimientos
+
+    def test_evento_no_entra_en_log_si_falla_la_bd(self):
+        agente = _construir_supervisor_vacio()
+        agente.almacen = _AlmacenQueFalla()
+        with pytest.raises(OSError):
+            agente.registrar_evento("info", "supervisor", "x")
+        assert len(agente.log_eventos) == 0
+
+
 # ─── inyectar_manualmente ──────────────────────────────────────────────────
 
 class TestInyectarManualmente:

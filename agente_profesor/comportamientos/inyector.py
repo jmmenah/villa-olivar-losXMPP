@@ -32,6 +32,7 @@ from agente_profesor.escenarios import (
     construir_id_emergencia,
 )
 from agente_profesor.seguimientos import (
+    ESTADOS_TERMINALES,
     EstadoSeguimiento,
     Seguimiento,
 )
@@ -128,6 +129,31 @@ class InyectorIncidentesBehaviour(PeriodicBehaviour):
         # Construir el seguimiento y el cuerpo del request
         _, tipo_emergencia, prioridad, ubicacion, descripcion = definicion
         id_emergencia = construir_id_emergencia(clave_escenario)
+
+        # Idempotencia: el `id_emergencia` es determinista por clave,
+        # así que dos inyecciones del mismo escenario al mismo grupo
+        # (doble pulsación o dos pestañas del panel) producirían el
+        # mismo id. Si ya hay un seguimiento abierto en estado no
+        # terminal y para el mismo grupo, no reenviamos el request:
+        # registramos el intento y devolvemos el seguimiento existente
+        # para que el cliente HTTP vea una respuesta coherente.
+        # Comparamos también el grupo para no bloquear la inyección
+        # del mismo escenario a un grupo distinto: el `id_emergencia`
+        # se solapa, pero el seguimiento sí cambia de destinatario.
+        seguimiento_previo = self.agent.seguimientos.get(id_emergencia)
+        if (
+            seguimiento_previo is not None
+            and seguimiento_previo.grupo == grupo["id"]
+            and seguimiento_previo.estado not in ESTADOS_TERMINALES
+        ):
+            self.agent.registrar_evento(
+                "warn", "inyector",
+                f"Inyección duplicada ignorada: {clave_escenario} a "
+                f"{grupo['id']} (id_emergencia={id_emergencia[:8]} ya "
+                f"en estado {seguimiento_previo.estado.value}).",
+            )
+            return seguimiento_previo
+
         seguimiento = Seguimiento(
             id_emergencia=id_emergencia,
             grupo=grupo["id"],

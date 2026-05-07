@@ -19,6 +19,22 @@
     --sidebar-w: 280px;
 }
 
+/* Utility class para contenido visible solo a tecnologías asistivas:
+   captions de tabla, etiquetas de elementos no textuales, etc.
+   Patrón "visually hidden" recomendado por WAI-ARIA: el texto sigue
+   en el árbol de accesibilidad pero no ocupa espacio visual. */
+.sv-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 [data-theme="dark"] {
     /* Tema nocturno con contrastes WCAG AA reforzados:
        - Texto principal/secundario/atenuado más claros para que se
@@ -340,6 +356,54 @@ code, pre {
     justify-content: center;
     font-size: 0.75rem;
     transition: transform 0.2s;
+}
+
+.sv-logout-link {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.85rem;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+.sv-logout-link:hover {
+    color: var(--text);
+    background: var(--toggle-bg);
+}
+
+/* ─── Banner de desconexión SSE (H10) ────────────────────────────── */
+
+.sv-banner-desconexion {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--ko-bg, #6b1a1a);
+    color: var(--ko-fg, #fff);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+}
+
+.sv-banner-icono {
+    font-size: 1.1rem;
+}
+
+.sv-banner-texto {
+    flex: 1;
+}
+
+.sv-banner-recargar {
+    padding: 4px 12px;
+    border: 1px solid currentColor;
+    background: transparent;
+    color: inherit;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+.sv-banner-recargar:hover {
+    background: rgba(255, 255, 255, 0.15);
 }
 
 [data-theme="light"] .sv-theme-toggle-knob {
@@ -843,6 +907,19 @@ code, pre {
     color: var(--secondary);
     font-size: 0.86rem;
     margin-top: 2px;
+}
+
+/* Aviso al pie de la línea de tiempo cuando se han truncado eventos
+   (ver LIMITE_EVENTOS_TIMELINE en supervisor.js). Sutil para no
+   competir con los eventos pero visible si el profesor lo busca. */
+.sv-timeline-truncado {
+    margin-top: 12px;
+    padding: 6px 10px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-style: italic;
 }
 
 .sv-json {

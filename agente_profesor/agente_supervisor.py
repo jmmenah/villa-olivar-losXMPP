@@ -57,6 +57,8 @@ logger = logging.getLogger(__name__)
 # evitar duplicar la fuente de verdad — ver directriz SMA.
 
 LIMITE_LOG_EN_MEMORIA = 500
+LIMITE_LOG_RECIENTES_PANEL_DEFECTO = 200
+TAMANO_COLA_SSE_DEFECTO = 50
 
 # Periodo del vigilante de timeouts. Granularidad fina para que
 # ningún seguimiento sobrepase su plazo más de 1 s.
@@ -91,7 +93,25 @@ class SupervisorEmergencias(Agent):
         self.grupos: list[dict] = list(config.get("grupos", []))
         self.timeouts: dict = config.get("timeouts", {})
         self.seguimientos: dict[str, Seguimiento] = {}
-        self.log_eventos: deque[dict] = deque(maxlen=LIMITE_LOG_EN_MEMORIA)
+
+        # Límites configurables del panel (ver config_profesor.yaml,
+        # sección "panel.limites"). Si la sección no está, se aplican
+        # los valores por defecto históricos.
+        limites_panel = config.get("panel", {}).get("limites", {})
+        self.limite_log_en_memoria: int = int(
+            limites_panel.get("log_en_memoria", LIMITE_LOG_EN_MEMORIA),
+        )
+        self.limite_log_recientes_panel: int = int(
+            limites_panel.get(
+                "log_recientes_panel", LIMITE_LOG_RECIENTES_PANEL_DEFECTO,
+            ),
+        )
+        self.tamano_cola_sse: int = int(
+            limites_panel.get("cola_sse", TAMANO_COLA_SSE_DEFECTO),
+        )
+        self.log_eventos: deque[dict] = deque(
+            maxlen=self.limite_log_en_memoria,
+        )
         # Sondeo: tabla por (grupo, rol) con el último EstadoAgente
         # recibido, y registro de las consultas actualmente abiertas.
         self.estados_agentes: dict = {}
@@ -211,26 +231,50 @@ class SupervisorEmergencias(Agent):
     # ── API para los behaviours ─────────────────────────────────────────
 
     def registrar_seguimiento(self, seguimiento: Seguimiento) -> None:
-        """Inserta o actualiza un seguimiento, lo persiste y notifica."""
-        self.seguimientos[seguimiento.id_emergencia] = seguimiento
+        """Inserta o actualiza un seguimiento, lo persiste y notifica.
+
+        Orden deliberado: **BD → memoria → SSE**. Si la persistencia
+        falla, la memoria no se actualiza y la excepción propaga al
+        behaviour llamante, que decide cómo reaccionar. Así la
+        memoria nunca queda "por delante" del almacén SQLite.
+
+        Limitación documentada (asumible en contexto docente): la
+        pareja (commit en BD, evento SSE entregado al cliente) no
+        es atómica. Si el proceso muere entre los dos pasos, el
+        cliente no recibe ese evento SSE, pero **lo recuperará en
+        la siguiente lectura de ``/api/state``**: el panel se
+        rehidrata desde memoria + BD, no solo desde el stream SSE.
+        """
         datos = seguimiento.a_dict()
         if self.almacen is not None:
             self.almacen.guardar_seguimiento(datos)
+        self.seguimientos[seguimiento.id_emergencia] = seguimiento
         notificar_sse("seguimiento", datos)
 
     def registrar_evento(
         self, tipo: str, origen: str, detalle: str,
     ) -> None:
-        """Añade un evento al log, lo persiste y lo empuja por SSE."""
+        """Añade un evento al log, lo persiste y lo empuja por SSE.
+
+        Mismo orden que ``registrar_seguimiento`` (BD → memoria →
+        SSE) por la misma razón: si SQLite falla, la cola en memoria
+        no diverge. Ver el docstring de ese método para el detalle.
+        """
+        # ``astimezone()`` ancla la marca a la zona local del proceso
+        # para que ``ts_iso`` tenga el offset (``+02:00``...) y se
+        # pueda cruzar con grabaciones de clase u otros sistemas. El
+        # ``ts`` corto se mantiene para la columna del log del panel.
+        ahora = datetime.now().astimezone()
         evento = {
-            "ts": datetime.now().strftime("%H:%M:%S"),
+            "ts": ahora.strftime("%H:%M:%S"),
+            "ts_iso": ahora.isoformat(),
             "tipo": tipo,
             "de": origen,
             "detalle": detalle,
         }
-        self.log_eventos.appendleft(evento)
         if self.almacen is not None:
             self.almacen.guardar_evento_log(evento)
+        self.log_eventos.appendleft(evento)
         notificar_sse("log", evento)
 
     # ── Apagado ordenado ────────────────────────────────────────────────

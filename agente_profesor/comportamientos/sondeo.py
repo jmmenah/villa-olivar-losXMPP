@@ -26,12 +26,13 @@ sondeo:
 import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import ValidationError
 from spade.behaviour import PeriodicBehaviour
 from spade.message import Message
 
+from agente_profesor.web.handlers import notificar_sse
 from ontologia.modelos_compartidos import EstadoAgente
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,12 @@ TIPO_MENSAJE_CONSULTA = "consulta_estado"
 ROLES_POR_DEFECTO = (
     "centralita", "bomberos", "sanitario", "policia", "municipal",
 )
+
+# Las consultas sin respuesta caducan tras este múltiplo del periodo
+# del sondeo. Por defecto: si el sondeo es cada 15 s, las consultas
+# huérfanas se purgan al cumplir 30 s. Sin esta poda, un agente que
+# nunca respondiera dejaría crecer ``consultas_en_curso`` sin techo.
+FACTOR_CADUCIDAD_CONSULTA = 2.0
 
 
 class SondeoEstadoBehaviour(PeriodicBehaviour):
@@ -72,6 +79,10 @@ class SondeoEstadoBehaviour(PeriodicBehaviour):
 
     async def run(self) -> None:
         """Lanza una consulta de estado a cada agente de cada grupo."""
+        # Antes de emitir nuevas consultas, purgamos las que hayan
+        # caducado: si un agente nunca respondió, su entrada
+        # permanecería en ``consultas_en_curso`` consumiendo memoria.
+        self._purgar_consultas_caducadas()
         for grupo in self.agent.grupos:
             jid_centralita = grupo.get("jid_centralita", "")
             if "@" not in jid_centralita:
@@ -83,6 +94,41 @@ class SondeoEstadoBehaviour(PeriodicBehaviour):
                     rol, id_grupo, dominio,
                 )
                 await self._consultar(jid_destino, rol, id_grupo)
+
+    def _purgar_consultas_caducadas(self) -> None:
+        """Elimina entradas de ``consultas_en_curso`` sin respuesta.
+
+        Una consulta se considera caducada si su ``instante_envio``
+        es anterior a ``ahora - period * FACTOR_CADUCIDAD_CONSULTA``.
+        Las purgas también se registran como ``warn`` en el log para
+        que el profesor pueda detectar agentes que nunca responden.
+        """
+        consultas = getattr(self.agent, "consultas_en_curso", None)
+        if not consultas:
+            return
+        # `self.period` lo guarda SPADE como timedelta tras pasar por
+        # `PeriodicBehaviour.__init__`; en tests unitarios suele ser
+        # float. Normalizamos a segundos para no asumir un tipo concreto.
+        periodo_s = (
+            self.period.total_seconds()
+            if isinstance(self.period, timedelta)
+            else float(self.period)
+        )
+        ttl_s = periodo_s * FACTOR_CADUCIDAD_CONSULTA
+        umbral = datetime.now() - timedelta(seconds=ttl_s)
+        caducados = [
+            cid for cid, meta in consultas.items()
+            if meta.get("instante_envio", datetime.now()) < umbral
+        ]
+        for cid in caducados:
+            metadatos = consultas.pop(cid, None)
+            if metadatos is not None:
+                self.agent.registrar_evento(
+                    "warn", "sondeo",
+                    f"Consulta caducada: {metadatos['rol']}_"
+                    f"{metadatos['grupo']} no respondió en "
+                    f"{ttl_s:.0f} s.",
+                )
 
     async def _consultar(
         self, jid_destino: str, rol: str, id_grupo: str,
@@ -155,20 +201,26 @@ def procesar_estado_agente_recibido(
 
     estados = getattr(agente, "estados_agentes", {})
     clave = (metadatos["grupo"], metadatos["rol"])
-    estados[clave] = {
+    entrada = {
         "grupo": metadatos["grupo"],
         "rol": metadatos["rol"],
         "jid": metadatos["jid_destino"],
         "estado": estado.estado,
         "emergencia_actual": estado.emergencia_actual,
         "detalle": estado.detalle,
-        "marca_temporal": datetime.now().isoformat(),
+        "marca_temporal": datetime.now().astimezone().isoformat(),
         "latencia_ms": latencia_ms,
     }
+    estados[clave] = entrada
     agente.estados_agentes = estados
     agente.registrar_evento(
         "estado", "sondeo",
         f"{metadatos['rol']}_{metadatos['grupo']}: "
         f"{estado.estado} ({latencia_ms} ms)",
     )
+    # Empuja un evento SSE específico para la pestaña "Estados de
+    # agentes". Sin esto, el frontend solo se enteraría del cambio al
+    # recargar la página: registrar_evento sólo emite "log", que no
+    # dispara el re-render de la tabla de estados.
+    notificar_sse("estado_agente", entrada)
     return True

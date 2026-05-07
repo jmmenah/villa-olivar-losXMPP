@@ -50,13 +50,54 @@ logger = logging.getLogger(__name__)
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
 
 KEEPALIVE_SSE_SEGUNDOS = 15
+
+# Topes por defecto que actúan de respaldo si el agente no expone los
+# atributos correspondientes (caso de tests con un agente simulado o
+# de un despliegue sin la sección "panel.limites" del YAML). El valor
+# real durante una sesión proviene de ``agente.tamano_cola_sse`` y
+# ``agente.limite_log_recientes_panel``.
 TAMANO_COLA_SSE = 50
 LIMITE_LOG_RECIENTES = 200
+
+
+def _ahora_aware() -> datetime:
+    """Devuelve la marca temporal actual con zona horaria.
+
+    ``datetime.now()`` produce un naive datetime que al serializar a
+    ISO 8601 sale sin sufijo de zona, lo que confunde la lectura
+    cruzada con grabaciones u otros sistemas (por ejemplo si el reloj
+    del servidor está en UTC y el profesor en CET). ``astimezone()``
+    sin argumentos adopta la zona local del proceso, así el ISO
+    resultante incluye un offset explícito (``+02:00``, ``-05:00``...).
+    """
+    resultado = datetime.now().astimezone()
+    return resultado
+
+
+def _limite_panel(agente, atributo: str, defecto: int) -> int:
+    """Lee un límite configurable del panel desde el agente.
+
+    Si el agente no tiene el atributo (test simulado, agente de
+    consulta), cae al valor por defecto del módulo. La conversión a
+    ``int`` defiende ante valores leídos del YAML como cadenas.
+    """
+    valor_crudo = getattr(agente, atributo, defecto)
+    try:
+        resultado = int(valor_crudo)
+    except (TypeError, ValueError):
+        resultado = defecto
+    return resultado
 
 ESTADOS_OK = frozenset({"RESUELTO"})
 ESTADOS_KO = frozenset({"RECHAZADO", "TIMEOUT", "FALLIDO"})
 
 _TIPOS_CSV_VALIDOS = ("seguimientos", "resumen", "log")
+
+# Marca de orden de bytes UTF-8 (Byte Order Mark). Necesaria como
+# prefijo de los CSV exportados para que Excel en Windows detecte la
+# codificación y muestre acentos y eñes correctamente; sin BOM, Excel
+# interpreta el fichero como ANSI por defecto.
+BOM_UTF8 = "\ufeff"
 
 # Subdirectorio (relativo a la carpeta de la BD SQLite) donde se vuelcan
 # los CSV automáticos al pulsar Finalizar. Cada finalización crea su
@@ -95,8 +136,20 @@ def cerrar_todas_las_suscripciones_sse() -> None:
     Permite al lanzador desbloquear los handlers SSE antes de hacer
     ``runner.cleanup()`` para evitar que el apagado se cuelgue
     esperando al keepalive.
+
+    Si una cola estuviera llena (cliente lento que no consume y
+    eventos en backlog), el ``put_nowait`` del cierre fallaría
+    silenciosamente y el handler SSE seguiría bloqueado en
+    ``cola.get`` hasta el timeout del runner. Para evitarlo, drenamos
+    primero los eventos pendientes y dejamos sitio garantizado al
+    cierre.
     """
     for cola in list(_suscriptores_sse):
+        while not cola.empty():
+            try:
+                cola.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         try:
             cola.put_nowait({"tipo": "cierre", "datos": {}})
         except asyncio.QueueFull:
@@ -144,6 +197,43 @@ def crear_middleware_auth(
         return respuesta
 
     return middleware_auth
+
+
+async def handler_logout(request: web.Request) -> web.Response:
+    """Cierra la sesión HTTP Basic invalidando el cache del navegador.
+
+    HTTP Basic no define un mecanismo formal de logout: los navegadores
+    cachean las credenciales hasta que se cierra el proceso. Como
+    workaround, este endpoint devuelve 401 con un ``realm`` distinto
+    al usado para autenticar; los navegadores actuales (Firefox,
+    Chrome, Safari) interpretan que las credenciales antiguas ya no
+    son válidas y las descartan.
+
+    Si el panel está arrancado sin autenticación, no hay sesión que
+    cerrar y respondemos 200 con un mensaje informativo.
+    """
+    if not request.headers.get("Authorization"):
+        return web.Response(
+            text=(
+                "El panel no tiene autenticación configurada; "
+                "no hay sesión que cerrar."
+            ),
+            content_type="text/plain",
+            charset="utf-8",
+        )
+    respuesta = web.Response(
+        text=(
+            "Sesión cerrada. Cierra esta pestaña o vuelve a "
+            "/supervisor para introducir credenciales nuevas."
+        ),
+        status=401,
+        content_type="text/plain",
+        charset="utf-8",
+    )
+    respuesta.headers["WWW-Authenticate"] = (
+        'Basic realm="logout-supervisor"'
+    )
+    return respuesta
 
 
 # ─── Construcción del estado público ────────────────────────────────────────
@@ -231,9 +321,10 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
     """Construye el JSON de estado completo del supervisor en vivo."""
     seguimientos = _seguimientos_como_dicts(agente)
     grupos = list(getattr(agente, "grupos", []))
-    log_eventos = list(getattr(agente, "log_eventos", []))[
-        :LIMITE_LOG_RECIENTES
-    ]
+    tope_log = _limite_panel(
+        agente, "limite_log_recientes_panel", LIMITE_LOG_RECIENTES,
+    )
+    log_eventos = list(getattr(agente, "log_eventos", []))[:tope_log]
     modo_supervisor = getattr(agente, "modo", modo_app or "consulta")
 
     # En modo consulta no hay un agente vivo emitiendo eventos. El
@@ -248,6 +339,7 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
     estados_agentes_dict = getattr(agente, "estados_agentes", {}) or {}
     estados_agentes = list(estados_agentes_dict.values())
 
+    ahora = _ahora_aware()
     resultado = {
         "supervisor": {
             "jid": str(getattr(agente, "jid", "profesor_emergencias@—")),
@@ -259,31 +351,94 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         "resumen": _resumen_metricas(seguimientos),
         "estados_agentes": estados_agentes,
         "log": log_eventos,
-        "timestamp": datetime.now().strftime("%H:%M:%S"),
+        # `timestamp` es solo de display (HH:MM:SS) en las tarjetas.
+        # `_actualizado_en` lo añade el handler para que el cliente
+        # pueda descartar snapshots más antiguos cuando el fetch
+        # inicial y el primer evento SSE compiten en paralelo.
+        "timestamp": ahora.strftime("%H:%M:%S"),
+        "_actualizado_en": ahora.isoformat(),
     }
     return resultado
 
 
 # ─── Handlers HTTP — estado en vivo ─────────────────────────────────────────
 
-async def handler_index(request: web.Request) -> web.Response:
-    """Sirve la plantilla HTML principal del dashboard."""
-    ruta_html = os.path.join(_DIR_TEMPLATES, "supervisor.html")
+# Caché de la plantilla principal: al primer acceso la leemos del disco
+# y la guardamos aquí para no hacer I/O por cada GET. Si el fichero
+# desapareciera tras cargarse (despliegue parcial, permisos), la caché
+# nos protege; si nunca llegó a cargarse, devolvemos la página de
+# recuperación (HTML_RECUPERACION).
+_html_principal_cache: Optional[str] = None
 
-    contenido = ""
-    estado_http = 200
-    try:
-        with open(ruta_html, "r", encoding="utf-8") as fichero:
-            contenido = fichero.read()
-    except FileNotFoundError:
-        logger.error("No se encontró la plantilla: %s", ruta_html)
-        contenido = "Error: plantilla supervisor.html no encontrada"
-        estado_http = 404
+# HTML mínimo y autocontenido que se devuelve cuando la plantilla
+# principal no se encuentra. No depende del CSS ni del JS estáticos —
+# si la plantilla falta, lo más probable es que /static también esté
+# roto. Da un mensaje claro al profesor para diagnosticar el despliegue.
+HTML_RECUPERACION = """<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Supervisor Villa Olivar — error de plantilla</title>
+<style>
+ body { font-family: system-ui, sans-serif; padding: 2rem;
+        max-width: 720px; margin: 0 auto; color: #1a1a1a; }
+ h1 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+ .err { background: #fdecec; border: 1px solid #d44; padding: 1rem;
+        border-radius: 6px; }
+ code { background: #eee; padding: 2px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>El panel del supervisor no puede cargar su plantilla principal</h1>
+<div class="err">
+<p>El servidor está vivo pero no encuentra el fichero
+<code>agente_profesor/web/templates/supervisor.html</code>.</p>
+<p>Pasos sugeridos:</p>
+<ol>
+ <li>Comprueba que el despliegue incluyó el directorio
+     <code>agente_profesor/web/templates/</code>.</li>
+ <li>Verifica los permisos de lectura del proceso del supervisor.</li>
+ <li>Reinicia el supervisor: <code>python profesor_main.py</code>.</li>
+</ol>
+<p>Mientras tanto, el resto de endpoints
+(<code>/supervisor/api/state</code>, <code>/api/stream</code>, etc.)
+sí pueden funcionar — el problema afecta solo a la página HTML.</p>
+</div>
+</body>
+</html>
+"""
+
+
+async def handler_index(request: web.Request) -> web.Response:
+    """Sirve la plantilla HTML principal del dashboard.
+
+    Cachea el contenido en memoria al primer acceso para evitar I/O
+    por cada GET. Si la plantilla no se encuentra ni en cache ni en
+    disco, devuelve una página de recuperación con instrucciones
+    (status 503) en lugar de un texto plano 404 inutilizable.
+    """
+    global _html_principal_cache
+
+    if _html_principal_cache is None:
+        ruta_html = os.path.join(_DIR_TEMPLATES, "supervisor.html")
+        try:
+            with open(ruta_html, "r", encoding="utf-8") as fichero:
+                _html_principal_cache = fichero.read()
+        except FileNotFoundError:
+            logger.error("No se encontró la plantilla: %s", ruta_html)
+            respuesta = web.Response(
+                text=HTML_RECUPERACION,
+                status=503,
+                content_type="text/html",
+                charset="utf-8",
+            )
+            return respuesta
 
     respuesta = web.Response(
-        text=contenido,
-        status=estado_http,
+        text=_html_principal_cache,
+        status=200,
         content_type="text/html",
+        charset="utf-8",
     )
     return respuesta
 
@@ -438,7 +593,7 @@ async def handler_detalle_ejecucion(
                     "seguimientos": datos["seguimientos"],
                     "resumen": _resumen_metricas(datos["seguimientos"]),
                     "log": datos["log"],
-                    "timestamp": datetime.now().strftime("%H:%M:%S"),
+                    "timestamp": _ahora_aware().strftime("%H:%M:%S"),
                 }
                 respuesta = web.json_response(cuerpo)
     return respuesta
@@ -511,7 +666,15 @@ def _csv_log(eventos: list[dict]) -> str:
 
 
 def _respuesta_csv(contenido: str, nombre: str) -> web.Response:
-    """Construye una respuesta CSV con cabeceras de descarga."""
+    """Construye una respuesta CSV con cabeceras de descarga.
+
+    Antepone el BOM UTF-8 al cuerpo para que Excel reconozca la
+    codificación y respete acentos y eñes al abrir el fichero. El BOM
+    solo se añade cuando aún no está presente, así la función es
+    idempotente si la cadena ya lo trae.
+    """
+    if not contenido.startswith(BOM_UTF8):
+        contenido = BOM_UTF8 + contenido
     respuesta = web.Response(
         text=contenido,
         content_type="text/csv",
@@ -618,27 +781,31 @@ async def handler_sse(request: web.Request) -> web.StreamResponse:
     respuesta.headers["X-Accel-Buffering"] = "no"
     await respuesta.prepare(request)
 
-    cola: asyncio.Queue = asyncio.Queue(maxsize=TAMANO_COLA_SSE)
-    _suscriptores_sse.append(cola)
-
-    agente = request.app["agente"]
-    modo_app = request.app.get("modo", "")
-    estado_inicial = json.dumps(
-        _construir_estado(agente, modo_app=modo_app),
-        ensure_ascii=False,
+    tope_cola = _limite_panel(
+        request.app.get("agente"), "tamano_cola_sse", TAMANO_COLA_SSE,
     )
+    cola: asyncio.Queue = asyncio.Queue(maxsize=tope_cola)
+    # Un único `try/finally` cubre el ciclo de vida completo del
+    # suscriptor: si cualquier paso entre el alta y el cierre lanza
+    # una excepción inesperada, la limpieza sigue ejecutándose. Sin
+    # esta simetría, un fallo durante el primer write dejaría la cola
+    # huérfana en `_suscriptores_sse` y `notificar_sse` perdería
+    # tiempo depositando eventos en una cola que nadie consume.
+    _suscriptores_sse.append(cola)
     try:
-        await respuesta.write(
-            f"event: state\ndata: {estado_inicial}\n\n".encode("utf-8"),
+        agente = request.app["agente"]
+        modo_app = request.app.get("modo", "")
+        estado_inicial = json.dumps(
+            _construir_estado(agente, modo_app=modo_app),
+            ensure_ascii=False,
         )
-    except (ConnectionResetError, ConnectionError):
-        # El cliente cerró la conexión mientras enviábamos el primer
-        # evento; no hay nada que hacer salvo limpiar la cola.
-        if cola in _suscriptores_sse:
-            _suscriptores_sse.remove(cola)
-        return respuesta
+        try:
+            await respuesta.write(
+                f"event: state\ndata: {estado_inicial}\n\n".encode("utf-8"),
+            )
+        except (ConnectionResetError, ConnectionError):
+            return respuesta
 
-    try:
         activo = True
         while activo:
             try:
@@ -659,11 +826,55 @@ async def handler_sse(request: web.Request) -> web.StreamResponse:
                 await respuesta.write(b": keepalive\n\n")
             except (ConnectionResetError, ConnectionError):
                 activo = False
+            except Exception:
+                # Cualquier otra excepción (encoder de JSON, errores
+                # del transporte, etc.) la dejamos en el log con
+                # traceback completo y damos por terminada la
+                # suscripción de forma controlada.
+                logger.exception(
+                    "Fallo inesperado en handler_sse; cerrando "
+                    "suscriptor.",
+                )
+                activo = False
     finally:
         if cola in _suscriptores_sse:
             _suscriptores_sse.remove(cola)
 
     return respuesta
+
+
+# ─── Defensa anti-CSRF para POST administrativos ───────────────────────────
+
+# Nombre y valor de la cabecera que el frontend envía en sus POST.
+# Los formularios HTML clásicos no pueden añadir cabeceras custom, así
+# que exigirla cierra la vía de ataque CSRF más típica desde otra
+# pestaña. El frontend del panel la añade en `fetch` (ver supervisor.js).
+CABECERA_XHR = "X-Requested-With"
+VALOR_XHR_ESPERADO = "XMLHttpRequest"
+
+
+def _verificar_origen_xhr(request: web.Request) -> Optional[web.Response]:
+    """Devuelve un 403 si la petición no parece de nuestro frontend.
+
+    Comprueba la cabecera ``X-Requested-With``. Si falta o tiene un
+    valor inesperado, rechaza la petición. Devuelve ``None`` cuando la
+    petición es legítima para que el handler pueda continuar.
+    """
+    cabecera = request.headers.get(CABECERA_XHR, "")
+    resultado: Optional[web.Response] = None
+    if cabecera != VALOR_XHR_ESPERADO:
+        resultado = web.json_response(
+            {
+                "error": (
+                    f"Petición rechazada: falta la cabecera "
+                    f"'{CABECERA_XHR}: {VALOR_XHR_ESPERADO}'. "
+                    "Esta protección anti-CSRF solo permite POST "
+                    "originados en el panel del supervisor."
+                ),
+            },
+            status=403,
+        )
+    return resultado
 
 
 # ─── Inyección manual desde el panel ────────────────────────────────────────
@@ -709,6 +920,10 @@ async def handler_inyectar(request: web.Request) -> web.Response:
           "clave_escenario": "incendio_alta" // opcional; si falta, aleatorio
         }
     """
+    rechazo = _verificar_origen_xhr(request)
+    if rechazo is not None:
+        return rechazo
+
     agente = request.app["agente"]
 
     if getattr(agente, "modo", "") != "activo":
@@ -734,6 +949,44 @@ async def handler_inyectar(request: web.Request) -> web.Response:
             status=400,
         )
         return respuesta
+
+    # Validación de `id_grupo` contra los grupos configurados. Devolver
+    # 400 con mensaje específico evita que el cliente vea el
+    # comportamiento difuso del behaviour (que solo dejaba un warn en
+    # el log y respondía con un 400 genérico al final).
+    grupos_validos = {
+        g.get("id") for g in getattr(agente, "grupos", [])
+    }
+    if id_grupo not in grupos_validos:
+        respuesta = web.json_response(
+            {
+                "error": (
+                    f"Grupo desconocido: '{id_grupo}'. Grupos "
+                    f"configurados: {sorted(grupos_validos)}."
+                ),
+            },
+            status=400,
+        )
+        return respuesta
+
+    # Validación de `clave_escenario` contra el catálogo. La importación
+    # local evita arrastrar la dependencia en handlers/tests que no la
+    # necesitan, mismo patrón que en `handler_escenarios`.
+    if clave_escenario is not None:
+        from agente_profesor.escenarios import claves_escenarios
+        claves_validas = set(claves_escenarios())
+        if clave_escenario not in claves_validas:
+            respuesta = web.json_response(
+                {
+                    "error": (
+                        f"Escenario desconocido: '{clave_escenario}'. "
+                        "Consulta /supervisor/api/escenarios para ver "
+                        "el catálogo válido."
+                    ),
+                },
+                status=400,
+            )
+            return respuesta
 
     seguimiento = await agente.inyectar_manualmente(
         id_grupo=id_grupo, clave_escenario=clave_escenario,
@@ -776,7 +1029,7 @@ def _volcar_csvs_a_disco(agente) -> Optional[Path]:
     seguimientos = _seguimientos_como_dicts(agente)
     log_eventos = list(getattr(agente, "log_eventos", []))
 
-    marca = datetime.now().strftime(FORMATO_MARCA_CARPETA_EXPORT)
+    marca = _ahora_aware().strftime(FORMATO_MARCA_CARPETA_EXPORT)
     carpeta_destino = (
         Path(ruta_db).resolve().parent
         / NOMBRE_CARPETA_EXPORTACIONES
@@ -790,6 +1043,10 @@ def _volcar_csvs_a_disco(agente) -> Optional[Path]:
         "log.csv":          _csv_log(log_eventos),
     }
     for nombre, texto in contenidos.items():
+        # Anteponemos el BOM UTF-8 para que Excel en Windows
+        # reconozca la codificación al abrir el fichero exportado.
+        if not texto.startswith(BOM_UTF8):
+            texto = BOM_UTF8 + texto
         (carpeta_destino / nombre).write_text(texto, encoding="utf-8")
 
     return carpeta_destino
@@ -803,9 +1060,13 @@ async def handler_finalizar(request: web.Request) -> web.Response:
     archivo SQLite, para que la sesión quede archivada aunque el
     profesor no haya descargado los CSV manualmente desde el panel.
     """
+    rechazo = _verificar_origen_xhr(request)
+    if rechazo is not None:
+        return rechazo
+
     agente = request.app["agente"]
     evento_parada = request.app.get("evento_parada", None)
-    ts = datetime.now().strftime("%H:%M:%S")
+    ts = _ahora_aware().strftime("%H:%M:%S")
 
     carpeta_export: Optional[Path] = None
     try:
@@ -875,6 +1136,7 @@ def registrar_rutas(app: web.Application) -> None:
     app.router.add_post(
         "/supervisor/api/finalizar", handler_finalizar,
     )
+    app.router.add_get("/supervisor/logout", handler_logout)
     app.router.add_static("/supervisor/static", _DIR_STATIC)
 
     logger.info(

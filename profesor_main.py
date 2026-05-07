@@ -31,14 +31,13 @@ import logging
 import signal
 import sys
 import webbrowser
-from collections import deque
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import yaml
 from aiohttp import web
 
+from agente_profesor.agente_consulta import AgenteConsulta
 from agente_profesor.agente_supervisor import SupervisorEmergencias
 from agente_profesor.persistencia import (
     AlmacenSupervisor,
@@ -190,15 +189,10 @@ async def ejecutar_modo_consulta(
             "No se pudo precargar la última ejecución: %s", error,
         )
 
-    agente_simulado = SimpleNamespace(
-        jid="profesor_emergencias@(consulta)",
-        modo=MODO_CONSULTA,
-        es_agente_vivo=False,
-        grupos=grupos_iniciales,
-        seguimientos={},
-        log_eventos=deque(maxlen=200),
-        timeouts=config_profesor.get("timeouts", {}),
+    agente_simulado = AgenteConsulta(
         almacen=almacen,
+        grupos=grupos_iniciales,
+        timeouts=config_profesor.get("timeouts", {}),
     )
 
     config_web = config_profesor.get("web", {})
