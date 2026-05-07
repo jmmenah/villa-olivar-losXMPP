@@ -24,7 +24,7 @@
 > proyectos de la asignatura. Para levantarla:
 >
 > ```bash
-> git clone <URL>/ssmmaa-infraestructura.git
+> git clone https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura.git
 > cd ssmmaa-infraestructura
 > make build && make up && make pull-modelo
 > ```
