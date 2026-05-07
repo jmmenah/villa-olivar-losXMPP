@@ -9,6 +9,10 @@
 # Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
 # y "servidor" para ejecución en el laboratorio con el servidor del grupo
 # Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
+# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
+# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
+# y "servidor" para ejecución en el laboratorio con el servidor del grupo
+# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
 perfiles_xmpp:
   local:
     servidor: "localhost"
@@ -23,6 +27,15 @@ perfiles_xmpp:
 
 # Perfil activo (cambiar según el entorno de ejecución)
 perfil_xmpp_activo: "local"
+
+
+# ─── Monitorización web SPADE ───────────────────────────────────────────────
+# Configuración de la interfaz web de monitorización de agentes.
+monitorizacion_web:
+  habilitada: true
+  hostname: "127.0.0.1"
+  puerto: 10000
+
 
 # ─── Agentes del sistema ─────────────────────────────────────────────────────
 #
@@ -56,37 +69,37 @@ perfil_xmpp_activo: "local"
 #
 # ─── Descomentar y personalizar a partir de aquí ─────────────────────────────
 
-#agentes:
-#  centralita:
-#    usuario: "centralita_MIGRUPO"
-#    contrasena: "centralita_MIGRUPO_pass"
-#    modulo: "agentes.agente_centralita"
-#    clase: "AgenteCentralita"
-#    activo: true
-#  bomberos:
-#    usuario: "bomberos_MIGRUPO"
-#    contrasena: "bomberos_MIGRUPO_pass"
-#    modulo: "agentes.agente_bomberos"
-#    clase: "AgenteBomberos"
-#    activo: true
-#  sanitario:
-#    usuario: "sanitario_MIGRUPO"
-#    contrasena: "sanitario_MIGRUPO_pass"
-#    modulo: "agentes.agente_sanitario"
-#    clase: "AgenteSanitario"
-#    activo: true
-#  policia:
-#    usuario: "policia_MIGRUPO"
-#    contrasena: "policia_MIGRUPO_pass"
-#    modulo: "agentes.agente_policia"
-#    clase: "AgentePolicia"
-#    activo: true
-#  municipal:
-#    usuario: "municipal_MIGRUPO"
-#    contrasena: "municipal_MIGRUPO_pass"
-#    modulo: "agentes.agente_municipal"
-#    clase: "AgenteMunicipal"
-#    activo: true
+agentes:
+  centralita:
+    usuario: "centralita_losxmpp"
+    contrasena: "centralita_losxmpp_pass"
+    modulo: "agentes.agente_centralita"
+    clase: "AgenteCentralita"
+    activo: true
+  bomberos:
+    usuario: "bomberos_losxmpp"
+    contrasena: "bomberos_losxmpp_pass"
+    modulo: "agentes.agente_bomberos"
+    clase: "AgenteBomberos"
+    activo: true
+  sanitario:
+    usuario: "sanitario_losxmpp"
+    contrasena: "sanitario_losxmpp_pass"
+    modulo: "agentes.agente_sanitario"
+    clase: "AgenteSanitario"
+    activo: true
+  policia:
+    usuario: "policia_losxmpp"
+    contrasena: "policia_losxmpp_pass"
+    modulo: "agentes.agente_policia"
+    clase: "AgentePolicia"
+    activo: true
+  municipal:
+    usuario: "municipal_losxmpp"
+    contrasena: "municipal_losxmpp_pass"
+    modulo: "agentes.agente_municipal"
+    clase: "AgenteMunicipal"
+    activo: true
 
 # ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
 # Se definen tres perfiles:
