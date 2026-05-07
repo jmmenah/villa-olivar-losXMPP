@@ -74,7 +74,10 @@ Ejemplo de cuerpo:
   "id_emergencia": "2efae4fb-ef5e-5920-989d-957b9a511bff",
   "tipo_emergencia": "incendio",
   "prioridad": "alta",
-  "ubicacion": "Calle Mayor 14, Villa Olivar",
+  "ubicacion": {
+    "direccion": "Calle Mayor 14, Villa Olivar",
+    "coordenadas": null
+  },
   "descripcion": "Humo denso en planta segunda, vecinos evacuados.",
   "marca_temporal": "2026-04-30T17:32:11.142000"
 }

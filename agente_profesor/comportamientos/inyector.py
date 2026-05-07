@@ -20,6 +20,7 @@ El behaviour soporta dos modos:
 import json
 import logging
 import random
+from datetime import datetime
 from typing import Optional
 
 from spade.behaviour import PeriodicBehaviour
@@ -137,16 +138,24 @@ class InyectorIncidentesBehaviour(PeriodicBehaviour):
         )
         self.agent.registrar_seguimiento(seguimiento)
 
-        # Construir y enviar el mensaje FIPA-ACL
+        # Construir y enviar el mensaje FIPA-ACL.
+        # `ubicacion` viaja como objeto {direccion, coordenadas?} para
+        # respetar la ontología (ver ontologia/esquema_emergencias.json y
+        # el modelo Ubicacion en modelos_compartidos.py). El catálogo de
+        # escenarios solo declara una dirección; las coordenadas se
+        # omiten si no están disponibles.
         cuerpo = {
             "tipo_mensaje": TIPO_MENSAJE_INYECCION,
             "id_emergencia": id_emergencia,
             "tipo_emergencia": tipo_emergencia,
             "prioridad": prioridad,
-            "ubicacion": ubicacion,
+            "ubicacion": {"direccion": ubicacion},
             "descripcion": descripcion,
-            # marca_temporal la añade Pydantic en el otro extremo si
-            # falta; aquí no la incluimos para reducir desviaciones.
+            # Incluimos marca_temporal explícitamente: el JSON Schema la
+            # marca como obligatoria, así los grupos pueden validar con
+            # `jsonschema.validate(...)` o con `model_validate_json(...)`
+            # sin depender del default_factory de Pydantic.
+            "marca_temporal": datetime.now().isoformat(),
         }
         mensaje = Message(to=grupo["jid_centralita"])
         mensaje.set_metadata("performative", "request")

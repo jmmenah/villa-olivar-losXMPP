@@ -152,7 +152,10 @@ modelo; los grupos no deben asumir valores por defecto:
   "tipo_mensaje": "alerta_emergencia",
   "id_emergencia": "8d3f1a2e-4b7c-4d2e-9a11-...",
   "tipo_emergencia": "incendio",
-  "ubicacion": "Calle Mayor 14, Villa Olivar",
+  "ubicacion": {
+    "direccion": "Calle Mayor 14, Villa Olivar",
+    "coordenadas": null
+  },
   "prioridad": "alta",
   "descripcion": "Humo denso en planta segunda...",
   "marca_temporal": "2026-04-30T17:32:11.142000"
