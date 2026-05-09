@@ -1,11 +1,17 @@
 # Diseño inicial del agente supervisor del profesor
 
 **Agente:** `profesor_emergencias@<dominio_xmpp>`
+
 **Proyecto:** Villa Olivar — Nivel 2 (SPADE-LLM + ADK)
+
 **Asignatura:** Sistemas Multiagente — Grado en Ingeniería Informática
+
 **Universidad de Jaén — Departamento de Informática**
+
 **Curso:** 2025-2026
+
 **Rama de desarrollo:** `agente-profesor-emergencias`
+
 **Fecha:** 2026-04-14
 
 ---
