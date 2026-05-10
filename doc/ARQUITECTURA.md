@@ -10,7 +10,7 @@
 
 ## 1. Visión general
 
-El sistema multiagente de Villa Olivar modela la coordinación de emergencias en una localidad ficticia. Cinco agentes especializados cooperan para gestionar incidentes: la Centralita 112 recibe y clasifica alertas, despachando a los especialistas (Bomberos, Sanitario, Policía, Servicios Municipales) según el tipo y gravedad de la emergencia.
+El sistema multiagente de Villa Olivar modela la coordinación de emergencias en una localidad ficticia. Cinco agentes especializados cooperan para gestionar incidentes: la Centralita 112 recibe y clasifica alertas, enviando a los especialistas (Bomberos, Sanitario, Policía, Servicios Municipales) según el tipo y gravedad de la emergencia.
 
 A lo largo de los tres niveles de la asignatura, la **arquitectura interna** de cada agente ha evolucionado manteniendo una separación en capas que ha permitido reutilizar el trabajo de cada nivel en el siguiente:
 
@@ -176,7 +176,7 @@ llm:
 
 ![Registro central de agentes públicos en sinbad2.ujaen.es](img/arquitectura_registro.svg)
 
-El servidor `sinbad2.ujaen.es` hospeda un **servicio REST** que actúa como directorio de agentes públicos. Sus endpoints:
+El servidor `sinbad2.ujaen.es` hospeda un **servicio REST** que actúa como directorio de agentes públicos. Sus extremos (*endpoints*):
 
 - `POST /agentes` — alta de un agente público al arrancar.
 - `GET /agentes` — consulta de la lista vigente de agentes públicos registrados.
@@ -200,7 +200,7 @@ La entrada del registro siempre incluye el par **`IP:puerto`** del agente, lo qu
 **Flujo operativo durante la prueba:**
 
 1. **Alta:** al arrancar, cada agente público envía `POST /agentes` con su URL del aula. La conectividad funciona porque el tráfico saliente desde el laboratorio hacia Internet está permitido.
-2. **Heartbeat:** el agente público debe **demostrar periódicamente que sigue activo** contra el registro. Si deja de hacerlo en el plazo configurado, el registro **elimina automáticamente** la entrada.
+2. **Señal de vida (*heartbeat*):** el agente público debe **demostrar periódicamente que sigue activo** contra el registro. Si deja de hacerlo en el plazo configurado, el registro **elimina automáticamente** la entrada.
 3. **Descubrimiento:** cuando un agente necesita cooperar con otros grupos, consulta `GET /agentes` para obtener las URL públicas vigentes en ese momento.
 4. **Cooperación A2A:** con la URL obtenida, los agentes se comunican **directamente** entre sí dentro de la red del aula. `sinbad2.ujaen.es` no participa en el plano de datos.
 5. **Baja:** al apagarse ordenadamente, el agente envía `DELETE /agentes/{id}`.
@@ -250,8 +250,8 @@ Todos los proyectos de los grupos comparten **la misma estructura de `config.yam
 | **Razonamiento** | Determinista (if/elif) | LLM (Ollama) | LLM (Ollama) |
 | **Herramientas** | Behaviours | FunctionTool ADK | FunctionTool ADK |
 | **Despliegue** | Proceso único | Proceso único | Servidor HTTP por agente |
-| **Streaming** | No | No | SSE |
-| **Interoperabilidad** | Mismo servidor XMPP | Mismo servidor XMPP | HTTP estándar (cross-group) |
+| **Transmisión continua** (*streaming*) | No | No | SSE |
+| **Interoperabilidad** | Mismo servidor XMPP | Mismo servidor XMPP | HTTP estándar (entre grupos) |
 | **Estándar** | IEEE FIPA (2005) | MCP (Anthropic, 2024) | A2A (Google/LF, 2025) |
 
 ### 6.2. Qué se preserva en cada transición
@@ -296,20 +296,20 @@ El fichero `config.yaml` ha crecido en cada nivel, pero siempre manteniendo la m
 - **Nivel 2:** perfiles XMPP + perfiles LLM.
 - **Nivel 3:** perfiles XMPP (referencia) + perfiles LLM + perfiles A2A.
 
-La regla de oro se mantiene: **ningún agente debe contener URLs ni puertos escritos directamente en el código**. Todo se lee de `config.yaml`.
+La regla de oro se mantiene: **ningún agente debe contener URL ni puertos escritos directamente en el código**. Todo se lee de `config.yaml`.
 
 ---
 
 ## 8. Patrones de coordinación
 
-### 8.1. Patrón de despacho (Dispatch)
+### 8.1. Patrón de envío
 
-La Centralita actúa como coordinador central que recibe emergencias y las despacha al especialista adecuado:
+La Centralita actúa como coordinador central que recibe emergencias y las envía al especialista adecuado:
 
 | Nivel | Implementación |
 |-------|---------------|
 | 1 | `if tipo == "incendio": enviar_a(bomberos)` |
-| 2 | El LLM decide a quién despachar basándose en el prompt y las FunctionTool |
+| 2 | El LLM decide a quién enviar basándose en el prompt y las FunctionTool |
 | 3 | La Centralita descubre Agent Cards y envía Tasks A2A al especialista con skills relevantes |
 
 ### 8.2. Patrón Contract Net

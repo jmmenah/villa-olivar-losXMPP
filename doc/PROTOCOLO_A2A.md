@@ -34,7 +34,7 @@ A2A resuelve los mismos problemas fundamentales que FIPA resolvió en 1996, pero
 
 ### 2.1. Agent Card
 
-La Agent Card es un documento JSON que describe la identidad, capacidades y endpoint de un agente. Se publica en la URL estándar `/.well-known/agent.json` para que otros agentes la descubran.
+La Agent Card es un documento JSON que describe la identidad, capacidades y extremo (*endpoint*) de un agente. Se publica en la URL estándar `/.well-known/agent.json` para que otros agentes la descubran.
 
 **Estructura de una Agent Card:**
 
@@ -59,7 +59,7 @@ La Agent Card es un documento JSON que describe la identidad, capacidades y endp
       "id": "coordinar_respuesta",
       "name": "Coordinación de respuesta",
       "description": "Coordina la respuesta de los agentes especializados y genera un informe de resolución",
-      "tags": ["coordinacion", "despacho", "informe"]
+      "tags": ["coordinacion", "envio", "informe"]
     }
   ],
   "defaultInputModes": ["application/json", "text/plain"],
@@ -190,7 +190,7 @@ part = {"type": "data", "data": datos.model_dump()}
 
 ## 3. Operaciones JSON-RPC
 
-A2A utiliza **JSON-RPC 2.0** como protocolo de transporte. Todas las operaciones se envían como peticiones POST al endpoint raíz del agente.
+A2A utiliza **JSON-RPC 2.0** como protocolo de transporte. Todas las operaciones se envían como peticiones POST al extremo raíz del agente.
 
 ### 3.1. `tasks/send` — Enviar un Task
 
@@ -252,7 +252,7 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
 }
 ```
 
-### 3.2. `tasks/sendSubscribe` — Enviar con streaming SSE
+### 3.2. `tasks/sendSubscribe` — Enviar con transmisión continua (*streaming*) SSE
 
 Similar a `tasks/send`, pero devuelve actualizaciones en tiempo real mediante Server-Sent Events (SSE). El agente puede enviar actualizaciones intermedias mientras procesa:
 

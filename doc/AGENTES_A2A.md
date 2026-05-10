@@ -12,7 +12,7 @@ Los cinco roles son:
 
 | # | Rol | Función principal |
 |---|-----|-------------------|
-| 1 | **Centralita 112** | Recibe alertas, clasifica, despacha a especialistas y agrega informes. Es la entrada principal del sistema. |
+| 1 | **Centralita 112** | Recibe alertas, clasifica, envía a especialistas y agrega informes. Es la entrada principal del sistema. |
 | 2 | **Bomberos** | Extinción de incendios, control de derrames químicos y operaciones de rescate. |
 | 3 | **Sanitario** | Triaje de víctimas, atención sanitaria y evacuación a hospitales. |
 | 4 | **Policía** | Establecimiento de perímetros, control de tráfico y seguridad ciudadana. |
@@ -34,7 +34,7 @@ Una decisión arquitectónica clave del Nivel 3 es **qué agentes del grupo se p
 
 **Implicaciones técnicas de la elección:**
 
-- Los **públicos** escuchan en la **IP del PC en la red del aula** (alcanzables desde otros PC y otros grupos), publican su tarjeta de agente en `/.well-known/agent.json` y se dan de **alta en el registro** central de `sinbad2.ujaen.es` con su `IP:puerto`. Mientras están operativos mantienen un **heartbeat** contra el registro y al apagarse se dan de **baja**.
+- Los **públicos** escuchan en la **IP del PC en la red del aula** (alcanzables desde otros PC y otros grupos), publican su tarjeta de agente en `/.well-known/agent.json` y se dan de **alta en el registro** central de `sinbad2.ujaen.es` con su `IP:puerto`. Mientras están operativos mantienen una **señal de vida** (*heartbeat*) contra el registro y al apagarse se dan de **baja**.
 - Los **privados** escuchan en `localhost`, no se registran en `sinbad2.ujaen.es` y **se configuran dentro del agente Centralita** del propio grupo (que es el único que necesita su localización para orquestar internamente).
 
 ### 1.2. Mapa de agentes — un ejemplo de configuración
@@ -67,7 +67,7 @@ Las dependencias funcionales entre roles son el motor pedagógico del sistema y 
 
 ### 2.1. Descripción
 
-La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de emergencia del coordinador del profesor (o de otros sistemas), clasifica la emergencia, despacha a los especialistas adecuados — públicos y privados, propios y, eventualmente, de otros grupos — y genera un informe de resolución.
+La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de emergencia del coordinador del profesor (o de otros sistemas), clasifica la emergencia, envía a los especialistas adecuados — públicos y privados, propios y, eventualmente, de otros grupos — y genera un informe de resolución.
 
 **Visibilidad:** **PÚBLICA · obligatoria** en todos los grupos.
 
@@ -78,7 +78,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
 ```json
 {
   "name": "centralita_villa_olivar",
-  "description": "Centralita 112 del sistema de emergencias de Villa Olivar. Recibe alertas, clasifica según tipo y prioridad, despacha a especialistas (propios y de otros grupos cuando procede) y coordina la respuesta multiagente.",
+  "description": "Centralita 112 del sistema de emergencias de Villa Olivar. Recibe alertas, clasifica según tipo y prioridad, envía a especialistas (propios y de otros grupos cuando procede) y coordina la respuesta multiagente.",
   "url": "http://192.168.1.11:8110",
   "version": "1.0.0",
   "capabilities": {
@@ -96,7 +96,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
       "id": "coordinar_respuesta",
       "name": "Coordinación de respuesta",
       "description": "Coordina la respuesta de los agentes especializados: envía alertas, recibe informes de actuación, agrega resultados y genera un informe de resolución completo.",
-      "tags": ["coordinacion", "despacho", "informe", "resolucion"]
+      "tags": ["coordinacion", "envio", "informe", "resolucion"]
     },
     {
       "id": "consultar_estado",
@@ -124,7 +124,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
 La instrucción de la Centralita (en `prompts/centralita.txt`, trasladada como `instruction` del `LlmAgent`) define:
 
 - **Rol:** "Eres la Centralita 112 del sistema de emergencias de Villa Olivar."
-- **Competencias:** clasificar emergencias, asignar prioridades, despachar a especialistas.
+- **Competencias:** clasificar emergencias, asignar prioridades, enviar a especialistas.
 - **Formato de salida:** JSON conforme al modelo `InformeResolucion`.
 - **Coordinación:** con quién se comunica (sus propios especialistas privados y públicos, las Centralitas de otros grupos cuando proceda) y para qué.
 - **Ejemplos:** interacciones completas entrada/salida.
@@ -433,7 +433,7 @@ Los escenarios se diseñan teniendo en cuenta la frontera público/privado de ca
 Un escenario completo que involucra a todos los agentes del grupo (públicos y privados):
 
 1. El coordinador del profesor envía `DatosEmergencia` con `tipo_emergencia: "derrame_quimico"` a la Centralita.
-2. La Centralita clasifica como prioridad "crítica" y despacha a sus cuatro especialistas (sin importar la visibilidad).
+2. La Centralita clasifica como prioridad "crítica" y envía a sus cuatro especialistas (sin importar la visibilidad).
 3. Bomberos (público o privado) evalúa el riesgo y planifica la contención.
 4. Bomberos solicita a Policía (vía la Centralita si es privada) el establecimiento de perímetro amplio.
 5. Sanitario evalúa el riesgo de intoxicación y prepara triaje.

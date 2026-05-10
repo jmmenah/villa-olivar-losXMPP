@@ -81,7 +81,7 @@ Los siete elementos que el grupo debe construir, con sus referencias documentale
 | 3 | **Clase base `agentes/base_agente_a2a.py`.** Composición `LlmAgent` + `AgentExecutor` + `A2AStarletteApplication`. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §4.2](doc/ARQUITECTURA.md) |
 | 4 | **Migración de los cinco agentes** (`agentes/agente_*.py`). Reescribir cada agente sobre la nueva clase base. | [`doc/ARQUITECTURA.md` §6.2](doc/ARQUITECTURA.md), [`doc/guia_actualizacion_nivel3.md`](doc/guia_actualizacion_nivel3.md) |
 | 5 | **Lanzador `main.py`.** Lee `config.yaml`, monta los cinco agentes y arranca cada uno como servidor HTTP independiente con `uvicorn`. | [`doc/guia_actualizacion_nivel3.md`](doc/guia_actualizacion_nivel3.md) |
-| 6 | **Cliente del registro** (`descubrimiento/descubrimiento_a2a.py`). HTTP REST contra `sinbad2.ujaen.es`: alta, heartbeat, descubrimiento, baja. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §5.4](doc/ARQUITECTURA.md), [`doc/PROTOCOLO_A2A.md` §4](doc/PROTOCOLO_A2A.md) |
+| 6 | **Cliente del registro** (`descubrimiento/descubrimiento_a2a.py`). HTTP REST contra `sinbad2.ujaen.es`: alta, señal de vida (*heartbeat*), descubrimiento, baja. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §5.4](doc/ARQUITECTURA.md), [`doc/PROTOCOLO_A2A.md` §4](doc/PROTOCOLO_A2A.md) |
 | 7 | **Pruebas automatizadas** (`tests/`). Suites por hito: tarjetas de agente, ciclo de vida, integración A2A intra-grupo, Contract Net, interoperabilidad cruzada. | [`doc/HITOS_EVALUACION.md`](doc/HITOS_EVALUACION.md) |
 
 ---

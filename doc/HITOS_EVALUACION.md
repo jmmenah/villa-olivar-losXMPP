@@ -452,7 +452,7 @@ públicos en `config.yaml`. Los tests del grupo deben parametrizarse para
 funcionar con cualquiera de las seis combinaciones posibles.
 
 1. **Tres Agent Cards públicas válidas.** Tras arrancar el sistema, las
-   tres URLs declaradas como públicas en `config.yaml` sirven una Agent
+   tres URL declaradas como públicas en `config.yaml` sirven una Agent
    Card bien formada en `/.well-known/agent.json`. Las tres habilidades
    declaradas en el campo `skills` son coherentes con el rol del agente.
 2. **Descubrimiento desde la Centralita.** La Centralita carga las URL
@@ -460,19 +460,19 @@ funcionar con cualquiera de las seis combinaciones posibles.
    Agent Cards y guarda en memoria una tabla rol → URL para enrutar
    subtareas posteriores. Un test inspecciona ese estado interno o sus
    trazas tras el arranque.
-3. **Despacho a un único especialista.** Una alerta cuyo tipo se
+3. **Envío a un único especialista.** Una alerta cuyo tipo se
    resuelve íntegramente con el especialista público A (por ejemplo,
    un incendio cuando A es Bomberos) genera una Task A2A a A; la
    Centralita agrega su respuesta al `InformeResolucion` final sin
    contactar a B.
-4. **Despacho a dos especialistas en cadena con dependencia.** Una
+4. **Envío a dos especialistas en cadena con dependencia.** Una
    alerta que requiere ambos públicos en orden (por ejemplo, *"incendio
    con un trabajador inconsciente"* cuando A=Bomberos y B=Sanitario)
    genera dos Tasks A2A consecutivas: primero a quien actúa antes
    según la dependencia funcional declarada en `AGENTES_A2A.md`,
    después al otro. La respuesta agregada incluye contribuciones de los
    dos.
-5. **Despacho paralelo cuando no hay dependencia.** Una alerta que
+5. **Envío paralelo cuando no hay dependencia.** Una alerta que
    requiere ambos públicos sin orden estricto produce dos Tasks A2A
    concurrentes; la Centralita agrega ambas respuestas cuando ambas
    completan. El tiempo total es menor que la suma de las latencias
@@ -480,28 +480,28 @@ funcionar con cualquiera de las seis combinaciones posibles.
 6. **DataPart con modelos Pydantic.** Los `DataPart` que viajan entre
    Centralita y especialista son deserializables a los modelos Pydantic
    acordados (`AlertaEmergencia` en el envío y `InformeActuacion` en la
-   respuesta). Un test inyecta un payload mal formado y verifica que se
+   respuesta). Un test inyecta una carga útil (*payload*) mal formada y verifica que se
    rechaza con `failed` claro.
 7. **Especialista no relevante no es invocado.** Una alerta cuyo tipo
    no corresponde al rol de B no genera Task A2A hacia B (verificable
    por las trazas de la Centralita o por la ausencia de Tasks en el
-   especialista). Comprueba que el filtrado de despacho funciona.
+   especialista). Comprueba que el filtrado de envío funciona.
 8. **Fallo controlado de un especialista.** Si el especialista A
    devuelve `failed`, la Centralita lo refleja en el informe final y
    continúa con B si procede; el sistema mantiene su operatividad y atiende peticiones posteriores con normalidad.
 9. **Cambio de URL sin recompilar.** Modificar la URL de un especialista
    en `config.yaml` y reiniciar la Centralita basta para que el nuevo
-   despacho llegue a la nueva ubicación, sin tocar código fuente.
+   envío llegue a la nueva ubicación, sin tocar código fuente.
 
 **Clasificación de pruebas:**
 
 - **Unitarias** — lógica de filtrado por tipo de emergencia (qué
-  especialista despachar), validación de los modelos Pydantic
+  especialista enviar), validación de los modelos Pydantic
   (`AlertaEmergencia`, `InformeActuacion`), rechazo de `DataPart` mal
   formados (escenarios 6, 7).
 - **Integración** — descubrimiento de Agent Cards desde `config.yaml`,
-  despacho a un especialista, despacho en cadena con dependencia,
-  despacho en paralelo, fallo localizado de un especialista
+  envío a un especialista, envío en cadena con dependencia,
+  envío en paralelo, fallo localizado de un especialista
   (escenarios 2, 3, 4, 5, 8).
 - **Despliegue** — tres servidores HTTP operativos en la IP del aula,
   tres Agent Cards públicas accesibles, cambio de URL en `config.yaml`
@@ -553,13 +553,13 @@ con el reparto 3 públicos / 2 privados ya operativo. Equivale a la
 3. **Escenario integral de los cinco roles.** Una alerta del tipo
    *"Accidente en intersección de la Avenida Principal con dos
    vehículos involucrados, varios heridos, fuga de combustible y vía
-   bloqueada"* obliga a la Centralita a despachar a Bomberos (fuga),
+   bloqueada"* obliga a la Centralita a enviar a Bomberos (fuga),
    Sanitario (heridos), Policía (perímetro y desvío) y Servicios
    Municipales (señalización y limpieza). Cada uno aporta su informe
    parcial al `InformeResolucion` final, independientemente de su
    visibilidad.
 4. **Escenario con sólo dos roles.** Una alerta del tipo *"Robo en
-   establecimiento con persona herida"* despacha solo a Sanitario y
+   establecimiento con persona herida"* envía solo a Sanitario y
    Policía y no a Bomberos ni Servicios Municipales. El informe
    refleja que los otros dos no han intervenido.
 5. **Escenario donde un privado es indispensable.** Para cualquiera de
@@ -572,7 +572,7 @@ con el reparto 3 públicos / 2 privados ya operativo. Equivale a la
    los campos esperados (`tipo`, `prioridad`, `ubicacion`,
    `especialistas_intervinientes`, `acciones_realizadas`,
    `estado_final`) y se valida frente al modelo Pydantic acordado.
-7. **Coherencia entre clasificación y despacho.** Los especialistas
+7. **Coherencia entre clasificación y envío.** Los especialistas
    contactados se corresponden con la clasificación efectuada al
    principio: si la Centralita clasifica como `incendio` sin víctimas,
    no debería invocar a Sanitario.
@@ -593,8 +593,8 @@ con el reparto 3 públicos / 2 privados ya operativo. Equivale a la
 **Clasificación de pruebas:**
 
 - **Unitarias** — lógica de orquestación (qué especialistas se
-  despachan para cada tipo de emergencia), agregación del
-  `InformeResolucion`, coherencia clasificación↔despacho (escenarios
+  envían para cada tipo de emergencia), agregación del
+  `InformeResolucion`, coherencia clasificación↔envío (escenarios
   6, 7).
 - **Integración** — escenario integral de los cinco roles, escenario
   con dos roles, escenario que fuerza un privado, sesiones
@@ -678,7 +678,7 @@ del grupo.
    continúa la Task hacia `completed`.
 8. **Fallo localizado en un especialista.** Si un especialista
    convocado devuelve `failed`, la Centralita lo refleja en el informe
-   y prosigue el resto del despacho. La Task global termina en
+   y prosigue el resto del envío. La Task global termina en
    `completed` con un informe parcial o en `failed` con motivo, pero
    nunca queda de forma indefinida en un estado intermedio sin
    resolución.
@@ -937,7 +937,7 @@ intra-grupo) como la modalidad B (cooperación cruzada)** descritas en
 - [ ] Transmisión continua SSE (`tasks/sendSubscribe`) implementada en la Centralita.
 - [ ] Reintentos y conmutación de respaldo ante indisponibilidad transitoria del
   registro central o de los agentes públicos descubiertos.
-- [ ] Código limpio: sin URLs ni valores fijados literalmente, anotaciones de tipo (*type hints*) y *docstrings* en español.
+- [ ] Código limpio: sin URL ni valores fijados literalmente, anotaciones de tipo (*type hints*) y *docstrings* en español.
 - [ ] Documentación completa en `doc/`.
 - [ ] 4 pruebas adicionales pasan.
 
@@ -1015,7 +1015,7 @@ tests/test_agente_a2a.py::test_config_sin_hardcodear                PASS
 | Criterio | Descripción |
 |----------|-------------|
 | Separación de capas | `logica/` sin dependencias externas, `herramientas/` con `FunctionTool` reutilizables, `agentes/` con la integración A2A. La lógica de dominio se puede testear sin red ni LLM. |
-| Configuración | Todo se lee de `config.yaml` o de variables de entorno: URLs, puertos, JIDs, claves de API (`GOOGLE_API_KEY`), URL del registro central, perfil LLM activo. **Cero literales** equivalentes en código. |
+| Configuración | Todo se lee de `config.yaml` o de variables de entorno: URL, puertos, JIDs, claves de API (`GOOGLE_API_KEY`), URL del registro central, perfil LLM activo. **Cero literales** equivalentes en código. |
 | Visibilidad | El reparto **3 públicos / 2 privados** está reflejado en `config.yaml`. Los públicos publican Agent Card y se registran en `sinbad2.ujaen.es`; el mecanismo elegido por el grupo para invocar a los privados está documentado, aislado de la red exterior y limitado a la Centralita propia. |
 | Pruebas | Tests redactados según la guía de § 3 (escenarios) y de la rama del profesor (§ 1, bloque del 25%). Convenciones: nombres `test_descripcion_de_lo_que_verifica`, tests asíncronos marcados con `@pytest.mark.asyncio`, separación entre tests unitarios y de integración. |
 | Convenciones | Type hints completos en funciones públicas, *docstrings* en español, nombres descriptivos, sin uso de `break`, retorno único por función (CLAUDE.md global). |

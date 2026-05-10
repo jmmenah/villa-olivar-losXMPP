@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" font-family="Helvetica, Arial, sans-serif" font-size="13">
   <title>Flujo de procesamiento de la Centralita 112 — diagrama de secuencia</title>
-  <desc>Diagrama de secuencia entre el coordinador del profesor y la Centralita 112 del grupo. El coordinador envía un Task A2A con los DatosEmergencia. La Centralita ejecuta siete pasos internos: análisis con LlmAgent, clasificación con FunctionTool, decisión de especialistas, invocación de privados (URL local), invocación de públicos propios, eventual descubrimiento de agentes públicos de otros grupos en sinbad2.ujaen.es para cooperación cruzada, despacho de tareas A2A a los especialistas elegidos, recepción de los informes de actuación y agregación con FunctionTool generar_informe. Finalmente devuelve al coordinador un Task completed con el InformeResolucion.</desc>
+  <desc>Diagrama de secuencia entre el coordinador del profesor y la Centralita 112 del grupo. El coordinador envía un Task A2A con los DatosEmergencia. La Centralita ejecuta siete pasos internos: análisis con LlmAgent, clasificación con FunctionTool, decisión de especialistas, invocación de privados (URL local), invocación de públicos propios, eventual descubrimiento de agentes públicos de otros grupos en sinbad2.ujaen.es para cooperación cruzada, envío de tareas A2A a los especialistas elegidos, recepción de los informes de actuación y agregación con FunctionTool generar_informe. Finalmente devuelve al coordinador un Task completed con el InformeResolucion.</desc>
 
   <defs>
     <marker id="flecha-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">

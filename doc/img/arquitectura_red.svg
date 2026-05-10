@@ -194,6 +194,6 @@
 
     <circle class="badge-4" cx="44" cy="148" r="12"/>
     <text class="badge-text" x="44" y="152">4</text>
-    <text class="leyenda-texto" x="68" y="152"><tspan font-weight="700">Orquestación interna:</tspan> la Centralita despacha tareas A2A a los 4 especialistas del grupo (públicos en PC-01 y privados en PC-02).</text>
+    <text class="leyenda-texto" x="68" y="152"><tspan font-weight="700">Orquestación interna:</tspan> la Centralita envía tareas A2A a los 4 especialistas del grupo (públicos en PC-01 y privados en PC-02).</text>
   </g>
 </svg>

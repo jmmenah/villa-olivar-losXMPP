@@ -19,7 +19,7 @@ aula, consulta al registro y obtiene una lista con sus URL.
 
 En Villa Olivar lo usan los **tres agentes públicos del grupo** (la
 Centralita y los dos especialistas elegidos como públicos): se dan de alta
-al arrancar, mantienen un *heartbeat* cada 30 s mientras están vivos y se
+al arrancar, mantienen una **señal de vida** (*heartbeat*) cada 30 s mientras están operativos y se
 dan de baja al apagarse. Otros grupos del aula los descubren consultando
 el registro por categoría.
 
@@ -56,10 +56,10 @@ await cliente.alta(
     url_agent_card="http://192.168.1.11:8110/.well-known/agent.json",
 )
 
-# Heartbeats periódicos en una tarea de fondo
+# Señales de vida periódicas en una tarea de fondo
 await cliente.arrancar_heartbeats()
 
-# Descubrir bomberos vivos en cualquier momento
+# Descubrir bomberos operativos en cualquier momento
 bomberos = await cliente.descubrir(rol="bomberos")
 for b in bomberos:
     print(b["id"], "→", b["url_a2a"])
@@ -109,11 +109,11 @@ El servicio no usa autenticación pre-compartida (ningún token
 distribuido por el profesor antes del examen). En su lugar, **cada agente
 genera su propio token al darse de alta y el registro guarda el hash
 SHA-256 de ese token**. A partir de ese momento, sólo el agente que
-conoce el token puede actualizar (heartbeat) o eliminar (baja) su entrada.
+conoce el token puede actualizar (señal de vida) o eliminar (baja) su entrada.
 Esto evita que otro alumno pueda manipular agentes que no ha creado él
 aunque conozca el `id`.
 
-![Secuencia: alta, heartbeats, baja con autotoken](img/registro_secuencia_autotoken.svg)
+![Secuencia: alta, señales de vida, baja con autotoken](img/registro_secuencia_autotoken.svg)
 
 **El cliente gestiona el token automáticamente:**
 
@@ -122,7 +122,7 @@ aunque conozca el `id`.
 - Lo persiste en `.runtime/tokens/{nombre_agente}.token` con permisos
   `0o600` para que sólo el propietario lo pueda leer.
 - Lo reutiliza en arranques posteriores: si reinicias la Centralita,
-  recuperas la misma identidad y puedes seguir mandando heartbeats o
+  recuperas la misma identidad y puedes seguir enviando señales de vida o
   darla de baja sin necesidad de un nuevo alta.
 
 El alumno **no debe imprimir, loguear ni cometear** el contenido de
@@ -154,9 +154,9 @@ registro:
       base_url: "http://localhost:8020"
     servidor:
       base_url: "http://sinbad2.ujaen.es:8020"
-  heartbeat_segundos: 30             # frecuencia de los heartbeats
+  heartbeat_segundos: 30             # frecuencia de las señales de vida
   ttl_segundos: 90                   # TTL antes de baja automática
-  timeout_segundos: 5                # timeout de las llamadas HTTP
+  timeout_segundos: 5                # tiempo de espera de las llamadas HTTP
 ```
 
 Por defecto el perfil activo es `servidor`: el cliente apunta a
