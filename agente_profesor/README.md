@@ -67,8 +67,13 @@ los enumerados del Nivel 3) viven en
 desde la rama `evaluacion-profesor` al cierre de la migración para
 que el supervisor disponga localmente de los modelos y para que
 los 62 tests del bloque `tests/profesor/modelos/` se ejecuten
-dentro de la propia suite del proyecto. El plan de migración está
-en
+dentro de la propia suite del proyecto. El supervisor **usa estos
+modelos en las dos fronteras A2A** (commit `3c512f5`): el inyector
+(F3) construye `AlertaEmergencia` y valida `InformeResolucion`; el
+sondeo (F2) construye `ConsultaEstado` y valida `EstadoAgente`. El
+estado interno (`Seguimiento`, persistencia SQLite, JSON del
+panel) sigue trabajando con `dict` para no obligar a serializar
+modelos en cada salto intermedio. El plan de migración está en
 [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
 
 ---
