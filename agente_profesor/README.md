@@ -58,9 +58,17 @@ destino las **Centralitas públicas** descubiertas en el registro.
 Este documento describe la **implementación objetivo** del agente,
 su **funcionamiento** y las **pruebas** que se pueden realizar
 sobre él. La parte conceptual del modelo de visibilidad
-público/privado, el contrato A2A y los modelos Pydantic del
-contrato externo se documentan en las ramas `desarrollo-nivel3` y
-`evaluacion-profesor`; el plan de migración está en
+público/privado y del contrato A2A se documenta en la rama
+`desarrollo-nivel3`. Los **modelos Pydantic del contrato externo**
+(`AlertaEmergencia`, `InformeResolucion`, `InformeActuacion`,
+`EventoTraza`, `ConsultaEstado`, `EstadoAgente`, `AgentCard` y
+los enumerados del Nivel 3) viven en
+[`contrato/`](../contrato/) de la raíz del proyecto, fusionado
+desde la rama `evaluacion-profesor` al cierre de la migración para
+que el supervisor disponga localmente de los modelos y para que
+los 62 tests del bloque `tests/profesor/modelos/` se ejecuten
+dentro de la propia suite del proyecto. El plan de migración está
+en
 [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
 
 ---
@@ -493,8 +501,8 @@ tras pulsar Finalizar. Esto permite seguir consultando la sesión
 recién finalizada sin reiniciar el supervisor.
 
 El esquema de respuesta es estable y forma parte del contrato
-público del supervisor (en la rama `evaluacion-profesor`,
-`contrato/`).
+público del supervisor, materializado en el paquete
+[`contrato/`](../contrato/) de la raíz del proyecto.
 
 ---
 
@@ -730,38 +738,67 @@ Comprobaciones:
 
 ## 9. Pruebas automáticas
 
-El conjunto de pruebas reside en `tests/agente_profesor/` y está
-en proceso de migración al Nivel 3 (fase F6). Tras la migración
-cubrirá los nuevos comportamientos asíncronos y los manejadores
-HTTP con filtro de grupo, con la misma filosofía del Nivel 2: sin
-servidor REST real, sin Centralitas reales y sin red.
+Tras el cierre de la migración (F6), el conjunto de pruebas vive
+en dos directorios complementarios y se ejecuta sin servidor REST
+real, sin Centralitas reales y sin red:
 
 ```bash
-pytest tests/agente_profesor/ -v
+pytest tests/ -v
+# 371 tests pasan en ~0,5 s
 ```
 
-Distribución prevista por fichero (la cuenta exacta se cerrará en
-F6, junto con la guía de pruebas en
-[`docs/agente_profesor/testing_profesor.md`](../docs/agente_profesor/testing_profesor.md)):
+### 9.1. `tests/agente_profesor/` — supervisor del profesor (309 tests)
 
-| Fichero                                  | Componente                                                                                          | Estado            |
-|------------------------------------------|-----------------------------------------------------------------------------------------------------|-------------------|
-| `test_seguimientos.py`                   | Autómata `Seguimiento` (transiciones, latencias, serialización)                                     | Conservado de N2  |
-| `test_escenarios.py`                     | Catálogo determinista, modo demostración, UUID v5 reproducibles                                     | Conservado de N2  |
-| `test_almacen_supervisor.py`             | Persistencia SQLite (ciclo de vida, aislamiento, sembrado)                                          | Migración menor   |
-| `test_descubrimiento_a2a.py`             | Re-descubrimiento periódico, alta/baja de grupos, composición pública/privada                       | 🔄 F1 (nuevo)     |
-| `test_inyector.py`                       | Inyector A2A (`tasks/send` + rotación cíclica)                                                      | 🔄 F3             |
-| `test_sondeo.py`                         | Sondeo A2A de los agentes públicos descubiertos en el registro                                      | 🔄 F2             |
-| `test_vigilante.py`                      | Vigilancia de plazos A2A                                                                            | 🔄 F2             |
-| `test_handlers.py`                       | Manejadores HTTP con filtro `?grupo=`, ejecuciones, inyectar, escenarios, autenticación             | 🔄 F4             |
-| `test_agente_supervisor.py`              | Cliente A2A: `registrar_seguimiento`, `registrar_evento`, `inyectar_manualmente`                    | 🔄 F2/F3          |
-| `test_integracion_estados_agentes.py`    | Integración del sondeo de estados (solo públicos) con el panel                                      | 🔄 F2             |
-| `test_agente_consulta.py`                | Modo consulta (apertura de BD en lectura, sembrado idempotente)                                     | Conservado de N2  |
+Cubre el supervisor del Nivel 3 con simuladores (`AgenteSupervisorSimulado`,
+`httpx.MockTransport`, fixture `aiohttp_client`):
+
+| Fichero | Componente | Tests |
+|---|---|---|
+| `test_seguimientos.py`                   | Autómata `Seguimiento` N3 (sin fase `ACEPTADO`, terminales `RESUELTO/RECHAZADO/TIMEOUT/FALLIDO/INCOMPLETO`)   | 19 |
+| `test_almacen_supervisor.py`             | Persistencia SQLite (ciclo de vida, aislamiento)                                                              | 19 |
+| `test_descubrimiento_a2a.py`             | Re-descubrimiento periódico, regla acumulativa §7.2                                                            | 25 |
+| `test_sondeo.py`                         | Sondeo A2A de los públicos descubiertos                                                                       | 21 |
+| `test_vigilante.py`                      | Vigilancia de plazos del autómata N3                                                                          | 8  |
+| `test_inyector.py`                       | Inyector A2A (`tasks/send` con `AlertaEmergencia`) + orquestador individual/colaborativo                      | 17 |
+| `test_dominio_grupo_evaluado.py`         | `GrupoEvaluado`, `AgentePublico`, regla de presencia centrada en la Centralita                                | 23 |
+| `test_dominio_escenario.py`              | `Escenario`, `CoordinacionRequerida`, `CriterioAceptacion`                                                    | 10 |
+| `test_escenarios_validacion.py`          | Reglas de coherencia §8.5                                                                                     | 35 |
+| `test_escenarios_cargador.py`            | Cargador público estricto / examen tolerante / recarga en caliente                                            | 13 |
+| `test_serializacion_n3.py`               | Serializador del estado N3 al JSON del panel (sidebar + estados de agentes)                                   | 19 |
+| `test_serializacion_escenarios.py`       | Serializador del catálogo para el diálogo *Probar escenario*                                                  | 11 |
+| `test_coherencia_colaborativa.py`        | Métrica de resolución uniforme + cobertura de roles                                                           | 11 |
+| `test_handlers.py`                       | Manejadores HTTP (state, seguimientos, CSV, ejecuciones, logout, middleware auth)                             | 46 |
+| `test_handlers_estado_n3.py`             | Puente `_construir_estado` ↔ serializador N3                                                                  | 5  |
+| `test_handlers_f5.py`                    | Endpoints del catálogo y `probar-escenario` (individual + colaborativo)                                       | 18 |
+| `test_integracion_n3.py`                 | Integración F1+F2+F3 con `MockTransport` (descubrimiento → sondeo → inyección, individual y colaborativa)     | 4  |
+| `test_agente_consulta.py`                | Modo consulta (BD en lectura, sembrado desactivado)                                                            | 5  |
+|                                          | **Subtotal**                                                                                                  | **309** |
+
+### 9.2. `tests/profesor/modelos/` — contrato externo (62 tests)
+
+Verifica los modelos Pydantic del paquete [`contrato/`](../contrato/)
+de la raíz del proyecto (fusionado desde la rama
+`evaluacion-profesor`). Cubre la validación de los `DataPart` que
+viajan por A2A entre el supervisor del profesor y las Centralitas
+de los grupos:
+
+| Fichero | Modelo Pydantic | Tests |
+|---|---|---|
+| `test_alerta_emergencia.py`  | `AlertaEmergencia`, `Ubicacion`                                                       | 12 |
+| `test_informe_resolucion.py` | `InformeResolucion`                                                                   | 8  |
+| `test_informe_actuacion.py`  | `InformeActuacion`                                                                    | 5  |
+| `test_traza.py`              | `EventoTraza`, `VisibilidadAgente`, `RolAgente`                                       | 9  |
+| `test_consulta_estado.py`    | `ConsultaEstado`                                                                      | 4  |
+| `test_estado_agente.py`      | `EstadoAgente`                                                                        | 6  |
+| `test_agent_card.py`         | `AgentCard`, `Capacidades`, `Habilidad`                                               | 10 |
+| `test_tipos.py`              | Enumerados (`TipoEmergencia`, `Prioridad`, `RolEspecialista`, `EstadoFinal`, `EstadoTask`) | 8  |
+|                              | **Subtotal**                                                                          | **62** |
 
 Patrón común para las tareas periódicas: simulador del cliente A2A
-en `conftest.py` y `AsyncMock` para los métodos `httpx.AsyncClient`.
+en `conftest.py` y `httpx.MockTransport` para los `AsyncClient`.
 Las pruebas HTTP usan el cliente de pruebas de `pytest-aiohttp`
-(incluido en `requirements.txt`).
+(incluido en `requirements.txt`). Las pruebas del contrato usan
+`pydantic >= 2.0` (también en `requirements.txt`).
 
 Documentación detallada del conjunto de pruebas en
 [`docs/agente_profesor/testing_profesor.md`](../docs/agente_profesor/testing_profesor.md).

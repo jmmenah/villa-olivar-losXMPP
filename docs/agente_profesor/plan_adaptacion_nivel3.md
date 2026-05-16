@@ -104,11 +104,17 @@ El supervisor combina **dos capas** de modelos:
   en los `DataPart` de las llamadas A2A entre el supervisor y los
   agentes públicos del grupo: `AlertaEmergencia`,
   `InformeResolucion`, `InformeActuacion`, `EventoTraza`,
-  `ConsultaEstado`, `EstadoAgente` y `AgentCard`. Viven en el
-  paquete `contrato/` de la rama `evaluacion-profesor` y son
-  responsabilidad del profesor (los grupos los reciben mediante
-  fusión). El detalle observable por el alumno está en
-  `docs/contrato_supervisor_nivel3.md`. Esta sección **no
+  `ConsultaEstado`, `EstadoAgente` y `AgentCard`. La rama origen
+  es `evaluacion-profesor`; en esta rama
+  (`agente-profesor-emergencias-nivel3`) el paquete `contrato/`
+  está **fusionado en la raíz del proyecto** para que el
+  supervisor disponga localmente de los modelos al validar las
+  ``AlertaEmergencia`` que emite y los ``InformeResolucion`` que
+  recibe, y para que los 62 tests del bloque
+  `tests/profesor/modelos/` se ejecuten dentro de la propia suite.
+  Los grupos los reciben mediante la misma fusión desde
+  `evaluacion-profesor`. El detalle observable por el alumno está
+  en `docs/contrato_supervisor_nivel3.md`. Esta sección **no
   redefine esos modelos**: los referencia.
 - La **estructura interna** que el supervisor mantiene por grupo
   en memoria a partir del registro REST y de las respuestas A2A

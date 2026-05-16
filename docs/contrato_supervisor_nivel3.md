@@ -56,10 +56,15 @@ inyectar y qué públicos sondear. Si un grupo no aparece en el
 registro, el supervisor no lo evalúa.
 
 **Modelos compartidos.** Los modelos Pydantic vinculantes del
-Nivel 3 viven, **única y exclusivamente**, en el paquete
-[`contrato/`](../contrato/) de la rama `evaluacion-profesor`. El
-grupo los integra en su línea de desarrollo mediante fusión (es
-parte de la batería del 25 % de pruebas del profesor descrita en
+Nivel 3 viven en el paquete [`contrato/`](../contrato/) de la raíz
+del proyecto. La rama origen es `evaluacion-profesor`; en esta
+rama (`agente-profesor-emergencias-nivel3`) el paquete está
+fusionado tras el cierre de la migración del N3 para que el
+supervisor disponga localmente de los modelos al validar las
+``AlertaEmergencia`` que emite y los ``InformeResolucion`` que
+recibe (los grupos los integran en su línea de desarrollo
+mediante la misma fusión desde `evaluacion-profesor`, como parte
+de la batería del 25 % de pruebas del profesor descrita en
 `doc/HITOS_EVALUACION.md`). Cada modelo se documenta a
 continuación con la referencia del fichero que lo define:
 
