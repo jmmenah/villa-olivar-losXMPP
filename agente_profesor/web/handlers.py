@@ -43,6 +43,15 @@ from aiohttp import web
 from agente_profesor.persistencia.almacen_supervisor import (
     AlmacenSupervisor,
 )
+from agente_profesor.web.coherencia_colaborativa import (
+    agrupar_lotes_colaborativos,
+    calcular_coherencia_lote,
+)
+from agente_profesor.web.serializacion_escenarios import (
+    es_escenario_colaborativo,
+    resolver_escenario_por_id,
+    serializar_catalogos,
+)
 from agente_profesor.web.serializacion_n3 import (
     serializar_grupos_y_estados,
 )
@@ -370,6 +379,22 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         )
         estados_agentes = list(estados_agentes_dict.values())
 
+    # Cabecera del modo examen (§7.5 y §8.3): el banner *"Modo examen
+    # activo — N escenarios cargados"* aparece cuando la carpeta
+    # ``examen/`` contiene escenarios válidos. La info viaja en cada
+    # snapshot de estado para que el banner se sincronice con la
+    # acción *"Recargar catálogos"* sin un fetch adicional.
+    examen_resumen = _resumen_modo_examen(agente)
+
+    # Métrica de coherencia colaborativa (§12 F5): para cada lote de
+    # seguimientos colaborativos (mismo `id_emergencia`, marcados
+    # `es_colaborativo`), el supervisor expone la métrica de
+    # *resolución uniforme* contra el criterio del escenario. El
+    # frontend la pinta en la pestaña *Resumen*.
+    lotes_colaborativos = _resumen_lotes_colaborativos(
+        agente, seguimientos,
+    )
+
     ahora = _ahora_aware()
     resultado = {
         "supervisor": {
@@ -382,6 +407,8 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         "resumen": _resumen_metricas(seguimientos),
         "estados_agentes": estados_agentes,
         "log": log_eventos,
+        "examen": examen_resumen,
+        "lotes_colaborativos": lotes_colaborativos,
         # `timestamp` es solo de display (HH:MM:SS) en las tarjetas.
         # `_actualizado_en` lo añade el handler para que el cliente
         # pueda descartar snapshots más antiguos cuando el fetch
@@ -389,6 +416,92 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         "timestamp": ahora.strftime("%H:%M:%S"),
         "_actualizado_en": ahora.isoformat(),
     }
+    return resultado
+
+
+# ─── Helpers del modo examen y de los lotes colaborativos ──────────────────
+
+def _resumen_modo_examen(agente) -> dict:
+    """Devuelve el resumen del catálogo de examen para el banner.
+
+    El frontend usa este resumen para decidir si pinta el banner
+    *"Modo examen activo — N escenarios cargados"* en la cabecera del
+    panel (§7.5 y §8.3). El cargador se consulta solo cuando el agente
+    lo expone; en otro caso se devuelve la forma neutra (no activo).
+    """
+    cargador = getattr(agente, "cargador_escenarios", None)
+    examen_resumen = {"activo": False, "total": 0}
+    if cargador is not None:
+        examen_escenarios = getattr(cargador, "escenarios_examen", [])
+        examen_resumen = {
+            "activo": len(examen_escenarios) > 0,
+            "total": len(examen_escenarios),
+        }
+    return examen_resumen
+
+
+def _resumen_lotes_colaborativos(
+    agente, seguimientos: list[dict],
+) -> list[dict]:
+    """Calcula la métrica de coherencia para cada lote colaborativo.
+
+    Resuelve el ``escenario_id`` de cada lote contra el catálogo del
+    cargador para extraer ``estados_finales_aceptables`` y
+    ``roles_requeridos``; sin escenario resuelto (lote huérfano, p. ej.
+    un catálogo que cambió tras la inyección), se aplica el criterio
+    permisivo ``("resuelta", "parcial")`` sin exigir roles, para que
+    el panel pueda al menos mostrar el reparto del lote.
+    """
+    cargador = getattr(agente, "cargador_escenarios", None)
+    escenarios = []
+    if cargador is not None:
+        escenarios = list(
+            getattr(cargador, "escenarios_publicos", []),
+        ) + list(
+            getattr(cargador, "escenarios_examen", []),
+        )
+
+    lotes = agrupar_lotes_colaborativos(seguimientos)
+    resultado: list[dict] = []
+    for id_emergencia in sorted(lotes.keys()):
+        seguimientos_del_lote = lotes[id_emergencia]
+        escenario_id = next(
+            (
+                seguimiento.get("escenario_id", "")
+                for seguimiento in seguimientos_del_lote
+                if seguimiento.get("escenario_id")
+            ),
+            "",
+        )
+        escenario = resolver_escenario_por_id(
+            escenarios, escenario_id,
+        ) if escenario_id else None
+
+        if escenario is not None:
+            estados = escenario.criterio_aceptacion.estados_finales_aceptables
+            roles = escenario.criterio_aceptacion.roles_requeridos
+            hito = escenario.hito_evaluado
+        else:
+            estados = ("resuelta", "parcial")
+            roles = ()
+            hito = next(
+                (
+                    seguimiento.get("hito_evaluado", "")
+                    for seguimiento in seguimientos_del_lote
+                    if seguimiento.get("hito_evaluado")
+                ),
+                "",
+            )
+
+        metrica = calcular_coherencia_lote(
+            seguimientos_del_lote,
+            estados_finales_aceptables=estados,
+            roles_requeridos=roles,
+        )
+        metrica["id_emergencia"] = id_emergencia
+        metrica["escenario_id"] = escenario_id
+        metrica["hito_evaluado"] = hito
+        resultado.append(metrica)
     return resultado
 
 
@@ -919,21 +1032,17 @@ def _verificar_origen_xhr(request: web.Request) -> Optional[web.Response]:
 # ─── Inyección manual desde el panel ────────────────────────────────────────
 
 async def handler_escenarios(request: web.Request) -> web.Response:
-    """Lista las claves del catálogo de escenarios.
-
-    El panel usa esta lista para alimentar el selector del mini
-    formulario que aparece al pulsar "Inyectar incidente". Vive como
-    endpoint independiente porque el catálogo es estático en
-    ejecución y así evitamos enviarlo en cada ``/api/state``.
+    """Endpoint heredado del Nivel 2 — solo se conserva por
+    compatibilidad con tests externos. Para el Nivel 3 el diálogo
+    *"Probar escenario"* consume :func:`handler_catalogo_escenarios`.
+    Si el catálogo legacy del N2 ya no está disponible (situación
+    esperada tras F3), devuelve la lista vacía sin error.
     """
-    # Importación local: el catálogo se construye al importar
-    # agente_profesor.escenarios; mantener el import a nivel de
-    # función evita arrastrar la dependencia en tests que no la
-    # necesitan (los handlers se importan desde varios sitios).
-    from agente_profesor.escenarios import _DEFINICIONES_ESCENARIOS
+    try:
+        # type: ignore[attr-defined]
+        from agente_profesor.escenarios import _DEFINICIONES_ESCENARIOS
 
-    cuerpo = {
-        "escenarios": [
+        catalogo = [
             {
                 "clave": clave,
                 "tipo_emergencia": tipo,
@@ -943,8 +1052,132 @@ async def handler_escenarios(request: web.Request) -> web.Response:
             }
             for (clave, tipo, prioridad, ubicacion, descripcion)
             in _DEFINICIONES_ESCENARIOS
-        ],
-    }
+        ]
+    except ImportError:
+        catalogo = []
+    respuesta = web.json_response({"escenarios": catalogo})
+    return respuesta
+
+
+def _contar_grupos_inyectables(agente) -> int:
+    """Calcula cuántos grupos pueden recibir inyecciones ahora mismo.
+
+    Se necesita para deshabilitar los escenarios colaborativos en el
+    diálogo cuando no hay suficientes Centralitas públicas con
+    presencia ``activo``/``parcial`` (plan §8.2). Si el agente
+    todavía no expone el catálogo N3, se asume el peor caso (0).
+    """
+    catalogo_n3 = getattr(agente, "registro_grupos_evaluados", None)
+    inyectables = 0
+    if catalogo_n3:
+        from agente_profesor.dominio import PresenciaRegistro
+        for grupo in catalogo_n3.values():
+            if grupo.presencia_en_registro != PresenciaRegistro.AUSENTE:
+                inyectables += 1
+    return inyectables
+
+
+async def handler_catalogo_escenarios(
+    request: web.Request,
+) -> web.Response:
+    """Devuelve el catálogo N3 cargado por el supervisor.
+
+    El frontend invoca este endpoint para construir el diálogo
+    *"Probar escenario"* con las dos pestañas (*Hitos públicos* y
+    *Modo examen*). Mientras el supervisor no exponga el cargador
+    (modo consulta o cableado pendiente), la respuesta es la
+    forma neutra (catálogo vacío, modo examen inactivo, cero grupos
+    inyectables) que el frontend puede renderizar sin caso especial.
+    """
+    agente = request.app["agente"]
+    cargador = getattr(agente, "cargador_escenarios", None)
+    if cargador is None:
+        cuerpo = {
+            "publicos": {"total": 0, "por_hito": {}},
+            "examen": {"total": 0, "por_hito": {}},
+            "modo_examen_activo": False,
+            "grupos_publicos_inyectables": 0,
+        }
+    else:
+        cuerpo = serializar_catalogos(
+            escenarios_publicos=getattr(
+                cargador, "escenarios_publicos", [],
+            ),
+            escenarios_examen=getattr(
+                cargador, "escenarios_examen", [],
+            ),
+            grupos_publicos_inyectables=_contar_grupos_inyectables(
+                agente,
+            ),
+        )
+    respuesta = web.json_response(cuerpo)
+    return respuesta
+
+
+async def handler_recargar_catalogos(
+    request: web.Request,
+) -> web.Response:
+    """Vuelve a escanear los dos subdirectorios de escenarios.
+
+    El botón *"Recargar catálogos"* del diálogo invoca este endpoint
+    sin reiniciar el supervisor (plan §7.5 y §8.3). Si el catálogo
+    público se rompe en la recarga (algún YAML nuevo inválido), se
+    responde 422 con la lista de problemas para que el panel los
+    presente al profesor.
+    """
+    rechazo = _verificar_origen_xhr(request)
+    if rechazo is not None:
+        return rechazo
+
+    agente = request.app["agente"]
+    cargador = getattr(agente, "cargador_escenarios", None)
+    if cargador is None:
+        respuesta = web.json_response(
+            {
+                "error": (
+                    "El supervisor no expone un cargador de "
+                    "escenarios; no se puede recargar."
+                ),
+            },
+            status=409,
+        )
+        return respuesta
+
+    # Importación local para no arrastrar la dependencia de
+    # ``yaml`` en tests que solo necesitan la rama vacía.
+    from agente_profesor.escenarios.cargador import (
+        CatalogoPublicoInvalido,
+    )
+
+    try:
+        cargador.recargar()
+    except CatalogoPublicoInvalido as error:
+        problemas = [
+            {
+                "fichero": p.fichero,
+                "mensaje": p.mensaje,
+                "critico": p.critico,
+            }
+            for p in error.problemas
+        ]
+        respuesta = web.json_response(
+            {
+                "error": (
+                    "El catálogo público contiene escenarios "
+                    "inválidos; recarga abortada."
+                ),
+                "problemas": problemas,
+            },
+            status=422,
+        )
+        return respuesta
+
+    cuerpo = serializar_catalogos(
+        escenarios_publicos=cargador.escenarios_publicos,
+        escenarios_examen=cargador.escenarios_examen,
+        grupos_publicos_inyectables=_contar_grupos_inyectables(agente),
+    )
+    cuerpo["estado"] = "recargado"
     respuesta = web.json_response(cuerpo)
     return respuesta
 
@@ -1012,8 +1245,12 @@ async def handler_inyectar(request: web.Request) -> web.Response:
     # local evita arrastrar la dependencia en handlers/tests que no la
     # necesitan, mismo patrón que en `handler_escenarios`.
     if clave_escenario is not None:
-        from agente_profesor.escenarios import claves_escenarios
-        claves_validas = set(claves_escenarios())
+        try:
+            # type: ignore[attr-defined]
+            from agente_profesor.escenarios import claves_escenarios
+            claves_validas = set(claves_escenarios())
+        except ImportError:
+            claves_validas = set()
         if clave_escenario not in claves_validas:
             respuesta = web.json_response(
                 {
@@ -1047,6 +1284,178 @@ async def handler_inyectar(request: web.Request) -> web.Response:
             "prioridad": seguimiento.prioridad,
         })
     return respuesta
+
+
+# ─── Probar escenario (Nivel 3 — individual y colaborativo) ────────────────
+
+async def handler_probar_escenario(
+    request: web.Request,
+) -> web.Response:
+    """Lanza la inyección de un escenario del catálogo N3.
+
+    Cuerpo JSON esperado::
+
+        {
+          "escenario_id": "h3-e5-incendio-con-victima",
+          "grupos": ["fenix"]                  # individual
+          // o, para colaborativo:
+          "grupos": ["fenix", "ave", "zafir"]
+        }
+
+    Reglas:
+
+    - El supervisor debe estar en modo activo y exponer el
+      ``cargador_escenarios`` y el ``orquestador_inyeccion``.
+    - El ``escenario_id`` debe existir en el catálogo cargado
+      (público o examen). Para escenarios colaborativos, la
+      lista ``grupos`` debe tener al menos
+      ``coordinacion_requerida.grupos_minimos`` entradas, y para
+      individuales, exactamente una.
+    - Todos los ``grupos`` deben ser inyectables (presencia distinta
+      de :data:`PresenciaRegistro.AUSENTE`).
+
+    El handler abre **un seguimiento por grupo**; en el colaborativo,
+    los N seguimientos comparten el mismo ``id_emergencia`` para
+    permitir la métrica de coherencia.
+    """
+    rechazo = _verificar_origen_xhr(request)
+    if rechazo is not None:
+        return rechazo
+
+    agente = request.app["agente"]
+
+    if getattr(agente, "modo", "") != "activo":
+        return web.json_response(
+            {
+                "error": "El supervisor está en modo consulta; "
+                         "no se pueden lanzar escenarios.",
+            },
+            status=409,
+        )
+
+    cargador = getattr(agente, "cargador_escenarios", None)
+    orquestador = getattr(agente, "orquestador_inyeccion", None)
+    if cargador is None or orquestador is None:
+        return web.json_response(
+            {
+                "error": (
+                    "El supervisor todavía no expone el cargador de "
+                    "escenarios o el orquestador de inyección."
+                ),
+            },
+            status=409,
+        )
+
+    try:
+        cuerpo = await request.json()
+    except json.JSONDecodeError:
+        cuerpo = {}
+
+    escenario_id = cuerpo.get("escenario_id", "")
+    grupos_destino = cuerpo.get("grupos", [])
+    if not escenario_id:
+        return web.json_response(
+            {"error": "Falta el campo 'escenario_id' en el cuerpo JSON."},
+            status=400,
+        )
+    if not isinstance(grupos_destino, list) or not grupos_destino:
+        return web.json_response(
+            {
+                "error": (
+                    "El campo 'grupos' debe ser una lista no vacía "
+                    "con los identificadores de los grupos destino."
+                ),
+            },
+            status=400,
+        )
+
+    escenarios = list(
+        getattr(cargador, "escenarios_publicos", []),
+    ) + list(
+        getattr(cargador, "escenarios_examen", []),
+    )
+    escenario = resolver_escenario_por_id(escenarios, escenario_id)
+    if escenario is None:
+        return web.json_response(
+            {
+                "error": (
+                    f"Escenario desconocido: '{escenario_id}'. "
+                    "Consulta /supervisor/api/catalogo-escenarios "
+                    "para ver el catálogo cargado."
+                ),
+            },
+            status=400,
+        )
+
+    es_colab = es_escenario_colaborativo(escenario)
+    grupos_minimos = escenario.coordinacion_requerida.grupos_minimos
+    if es_colab and len(grupos_destino) < grupos_minimos:
+        return web.json_response(
+            {
+                "error": (
+                    f"El escenario es colaborativo y requiere al "
+                    f"menos {grupos_minimos} grupos; se recibieron "
+                    f"{len(grupos_destino)}."
+                ),
+            },
+            status=400,
+        )
+    if not es_colab and len(grupos_destino) != 1:
+        return web.json_response(
+            {
+                "error": (
+                    "Los escenarios individuales se inyectan a un "
+                    "único grupo; se recibieron "
+                    f"{len(grupos_destino)}."
+                ),
+            },
+            status=400,
+        )
+
+    catalogo_n3 = getattr(agente, "registro_grupos_evaluados", {}) or {}
+    grupos_no_inyectables = [
+        id_grupo for id_grupo in grupos_destino
+        if id_grupo not in catalogo_n3
+        or catalogo_n3[id_grupo].presencia_en_registro.value == "ausente"
+    ]
+    if grupos_no_inyectables:
+        return web.json_response(
+            {
+                "error": (
+                    "Los siguientes grupos no son inyectables ahora "
+                    f"mismo: {sorted(grupos_no_inyectables)}."
+                ),
+            },
+            status=400,
+        )
+
+    if es_colab:
+        seguimientos = await orquestador.inyectar_colaborativo(
+            escenario=escenario,
+            ids_grupos=grupos_destino,
+        )
+    else:
+        seguimiento_individual = (
+            await orquestador.inyectar_individual(
+                escenario=escenario,
+                id_grupo=grupos_destino[0],
+            )
+        )
+        seguimientos = [seguimiento_individual]
+
+    cuerpo_respuesta = {
+        "estado": "lanzado",
+        "es_colaborativo": es_colab,
+        "id_emergencia": seguimientos[0].id_emergencia,
+        "escenario_id": escenario.id,
+        "hito_evaluado": escenario.hito_evaluado,
+        "grupos": [seguimiento.grupo for seguimiento in seguimientos],
+        "seguimientos": [
+            seguimiento.task_id for seguimiento in seguimientos
+            if seguimiento.task_id
+        ],
+    }
+    return web.json_response(cuerpo_respuesta)
 
 
 # ─── Finalización desde el panel ────────────────────────────────────────────
@@ -1169,8 +1578,20 @@ def registrar_rutas(app: web.Application) -> None:
     app.router.add_get(
         "/supervisor/api/escenarios", handler_escenarios,
     )
+    app.router.add_get(
+        "/supervisor/api/catalogo-escenarios",
+        handler_catalogo_escenarios,
+    )
+    app.router.add_post(
+        "/supervisor/api/recargar-catalogos",
+        handler_recargar_catalogos,
+    )
     app.router.add_post(
         "/supervisor/api/inyectar", handler_inyectar,
+    )
+    app.router.add_post(
+        "/supervisor/api/probar-escenario",
+        handler_probar_escenario,
     )
     app.router.add_post(
         "/supervisor/api/finalizar", handler_finalizar,

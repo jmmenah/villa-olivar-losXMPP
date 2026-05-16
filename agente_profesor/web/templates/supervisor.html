@@ -60,8 +60,8 @@
                 0 grupos · 0 seguimientos
             </div>
             <button class="sv-inyectar-btn" id="sv-inyectar"
-                    title="Abrir formulario de inyección de incidentes">
-                ⚡ Inyectar incidente
+                    title="Abrir el diálogo de pruebas del catálogo">
+                ⚡ Probar escenario
             </button>
             <button class="sv-finalizar-btn" id="sv-finalizar"
                     title="Finalizar el supervisor de forma ordenada">
@@ -98,6 +98,19 @@
                 type="button">
             Recargar
         </button>
+    </div>
+
+    <!-- ─── BANNER DEL MODO EXAMEN (§7.5, §8.3) ────────────────────── -->
+    <!-- Aparece cuando el catálogo `agente_profesor/escenarios/examen/`
+         contiene escenarios válidos. El estado viene en `state.examen`
+         (handler `_construir_estado`); el JS muestra/oculta este banner
+         en cada renderizado. -->
+    <div class="sv-banner-examen hidden" id="sv-banner-examen"
+         role="status" aria-live="polite">
+        <span class="sv-banner-examen-icono" aria-hidden="true">▣</span>
+        <span class="sv-banner-examen-texto" id="sv-banner-examen-texto">
+            Modo examen activo
+        </span>
     </div>
 
     <!-- ─── DISPOSICIÓN: BARRA LATERAL + ZONA PRINCIPAL ─────────────── -->
@@ -179,40 +192,48 @@
         </div>
     </div>
 
-    <!-- ─── DIÁLOGO DE INYECCIÓN MANUAL ─────────────────────────────── -->
+    <!-- ─── DIÁLOGO PROBAR ESCENARIO (§7.5) ──────────────────────────
+         Dos pestañas (Hitos públicos / Modo examen). La de Modo examen
+         solo aparece cuando el cargador del supervisor reporta
+         `modo_examen_activo == true`. El JS construye el contenido en
+         `probar-cuerpo` a partir de `/supervisor/api/catalogo-escenarios`.
+    -->
     <div class="sv-modal-overlay hidden" id="inyectar-overlay"
          role="dialog" aria-modal="true"
          aria-labelledby="inyectar-titulo">
         <div class="sv-modal sv-modal-form" onclick="event.stopPropagation()">
             <div class="sv-modal-close-row">
                 <h3 class="sv-modal-title" id="inyectar-titulo">
-                    ⚡ Inyectar incidente
+                    ⚡ Probar escenario
                 </h3>
-                <button class="sv-modal-close" id="inyectar-cerrar"
-                        aria-label="Cerrar formulario">✕</button>
-            </div>
-            <p class="sv-modal-desc">
-                Elige un grupo y un escenario del catálogo. Si dejas
-                "Aleatorio", el supervisor selecciona uno al azar.
-            </p>
-            <form class="sv-form" id="inyectar-form">
-                <label for="inyectar-grupo">Grupo destino</label>
-                <select id="inyectar-grupo" required></select>
-
-                <label for="inyectar-escenario">Escenario</label>
-                <select id="inyectar-escenario">
-                    <option value="">Aleatorio del catálogo</option>
-                </select>
-
-                <div class="sv-form-actions">
+                <div class="sv-modal-actions">
                     <button type="button" class="sv-btn-secundario"
-                            id="inyectar-cancelar">Cancelar</button>
-                    <button type="submit" class="sv-inyectar-btn"
-                            id="inyectar-confirmar">Inyectar</button>
+                            id="probar-recargar"
+                            title="Vuelve a leer los YAML del catálogo
+                                   sin reiniciar el supervisor">
+                        ↻ Recargar catálogos
+                    </button>
+                    <button class="sv-modal-close" id="inyectar-cerrar"
+                            aria-label="Cerrar diálogo">✕</button>
                 </div>
-                <div class="sv-form-mensaje" id="inyectar-mensaje"
-                     aria-live="polite"></div>
-            </form>
+            </div>
+            <div class="sv-probar-tabs" id="probar-tabs" role="tablist">
+                <button class="sv-probar-tab active"
+                        id="probar-tab-publicos"
+                        role="tab" aria-selected="true"
+                        data-pestana="publicos">
+                    Hitos públicos
+                </button>
+                <button class="sv-probar-tab hidden"
+                        id="probar-tab-examen"
+                        role="tab" aria-selected="false"
+                        data-pestana="examen">
+                    Modo examen
+                </button>
+            </div>
+            <div class="sv-probar-cuerpo" id="probar-cuerpo"></div>
+            <div class="sv-form-mensaje" id="inyectar-mensaje"
+                 aria-live="polite"></div>
         </div>
     </div>
 

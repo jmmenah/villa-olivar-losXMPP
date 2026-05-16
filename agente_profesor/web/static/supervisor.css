@@ -384,6 +384,28 @@ code, pre {
     font-size: 0.9rem;
 }
 
+/* ─── Banner del modo examen (§7.5, §8.3) ────────────────────────────────
+   Aparece bajo la cabecera cuando el cargador del supervisor reporta que
+   la carpeta `examen/` contiene escenarios. Diferencia visual del banner
+   de desconexión: paleta de aviso (ámbar) en lugar de error (rojo). */
+.sv-banner-examen {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    border-bottom: 1px solid var(--warn);
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.sv-banner-examen.hidden { display: none; }
+
+.sv-banner-examen-icono {
+    font-size: 1.1rem;
+}
+
 .sv-banner-icono {
     font-size: 1.1rem;
 }
@@ -886,6 +908,183 @@ code, pre {
     justify-content: flex-end;
     gap: 10px;
     margin-top: 16px;
+}
+
+/* ─── Diálogo "Probar escenario" (§7.5) ─────────────────────────────── */
+.sv-modal-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.sv-probar-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+}
+
+.sv-probar-tab {
+    padding: 8px 14px;
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.sv-probar-tab.active {
+    color: var(--primary);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+
+.sv-probar-tab.hidden { display: none; }
+
+.sv-probar-cuerpo {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.sv-probar-hito-grupo h4 {
+    margin: 6px 0 4px 0;
+    color: var(--primary);
+    font-size: 0.95rem;
+}
+
+.sv-probar-lista-escenarios {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sv-probar-lista-escenarios li.active .sv-probar-escenario-btn {
+    border-color: var(--accent);
+    background: var(--active-bg);
+}
+
+.sv-probar-escenario-btn {
+    width: 100%;
+    text-align: left;
+    padding: 8px 10px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    display: grid;
+    gap: 2px;
+}
+
+.sv-probar-escenario-btn:hover {
+    border-color: var(--accent);
+}
+
+.sv-probar-escenario-id {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.sv-probar-escenario-alerta {
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+.sv-probar-detalle {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    background: var(--card);
+}
+
+.sv-probar-detalle h4 {
+    margin: 0 0 6px 0;
+    color: var(--primary);
+    font-family: var(--mono);
+    font-size: 0.9rem;
+}
+
+.sv-probar-detalle-desc {
+    color: var(--text);
+    font-size: 0.85rem;
+    margin: 0 0 8px 0;
+}
+
+.sv-probar-detalle-meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 10px;
+    margin: 0;
+    font-size: 0.8rem;
+}
+
+.sv-probar-detalle-meta dt {
+    color: var(--muted);
+}
+
+.sv-probar-detalle-meta dd {
+    margin: 0;
+    color: var(--text);
+}
+
+.sv-probar-selector-grupos {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sv-probar-instruccion {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin: 0;
+}
+
+.sv-probar-checkboxes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sv-probar-checkbox-fila {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: 4px;
+}
+
+.sv-probar-checkbox-fila.disabled {
+    color: var(--muted);
+    cursor: not-allowed;
+}
+
+.sv-probar-checkbox-fila em {
+    color: var(--ko);
+    font-style: normal;
+    font-size: 0.8rem;
+}
+
+.sv-probar-aviso {
+    color: var(--warn);
+    font-size: 0.83rem;
+    margin: 0;
+    align-self: flex-start;
+}
+
+.sv-probar-vacio {
+    color: var(--muted);
+    font-style: italic;
+    margin: 8px 0;
 }
 
 .sv-btn-secundario {

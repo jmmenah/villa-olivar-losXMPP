@@ -71,7 +71,7 @@ cada una en esta rama:
 | F2   | Sondeo A2A del estado de los **agentes públicos** descubiertos en el registro                                        | ✅ Completada     |
 | F3   | Inyección A2A de alertas con `AlertaEmergencia` y recepción de `InformeResolucion` en el `DataPart` de la respuesta | ✅ Completada     |
 | F4   | Refactor del frontend: vista general + filtro por grupo en las cuatro pestañas; cabecera con composición pública    | ✅ Completada     |
-| F5   | Modo examen (catálogo privado con clave) y escenarios colaborativos multi-grupo                                      | 🔄 Pendiente      |
+| F5   | Modo examen (catálogo privado con clave) y escenarios colaborativos multi-grupo                                      | ✅ Completada     |
 | F6   | Suite de pruebas y manual de uso actualizados                                                                        | 🔄 Pendiente      |
 
 > **Nota de alcance.** En el plan original había una fase

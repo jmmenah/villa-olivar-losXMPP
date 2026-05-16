@@ -20,6 +20,9 @@
     const URL_FINALIZAR      = "/supervisor/api/finalizar";
     const URL_INYECTAR       = "/supervisor/api/inyectar";
     const URL_ESCENARIOS     = "/supervisor/api/escenarios";
+    const URL_CATALOGO_N3    = "/supervisor/api/catalogo-escenarios";
+    const URL_RECARGAR_CAT   = "/supervisor/api/recargar-catalogos";
+    const URL_PROBAR         = "/supervisor/api/probar-escenario";
     const URL_LISTA_EJEC     = "/supervisor/api/ejecuciones";
     const URL_DETALLE_EJEC   = (id) => `/supervisor/api/ejecuciones/${id}`;
     const URL_CSV_VIVO       = (t) => `/supervisor/api/csv/${t}`;
@@ -40,6 +43,8 @@
         resumen: { total: 0, ok: 0, ko: 0,
                    por_estado: {}, por_grupo: {}, por_tipo: {},
                    latencia_total_ms: { mediana: 0, p95: 0, maximo: 0 } },
+        examen: { activo: false, total: 0 },
+        lotes_colaborativos: [],
         estados_agentes: [],
         log: [],
         timestamp: "",
@@ -138,126 +143,352 @@
         setInterval(tick, 1000);
     }
 
-    // ── Botón Inyectar incidente ──────────────────────────────────
+    // ── Diálogo "Probar escenario" (§7.5, §8.2, §8.3) ─────────────
     //
-    // Al pulsar el botón se abre un mini formulario en modal donde
-    // el profesor escoge el grupo destino y el escenario del
-    // catálogo. Si deja "Aleatorio", el backend elige un escenario
-    // al azar (compatibilidad con el comportamiento previo).
+    // Al pulsar el botón de la cabecera se abre un modal con dos
+    // pestañas: Hitos públicos (siempre visible) y Modo examen (solo
+    // si el cargador del supervisor encuentra YAML en `examen/`).
+    // Cada pestaña expone los escenarios agrupados por hito; al
+    // elegir uno, el formulario adapta el selector de grupos:
+    //   - escenario individual → selector simple con un único grupo;
+    //   - escenario colaborativo → multi-selector que exige al menos
+    //     `grupos_minimos` Centralitas con presencia activa/parcial.
 
-    let escenariosCache = null;
+    // Cache del último catálogo cargado y de la pestaña activa del
+    // diálogo. Se rellenan en `cargarCatalogoEscenarios` y se reusan
+    // entre aperturas; el botón "Recargar catálogos" fuerza el fetch.
+    let catalogoCache = null;
+    let pestanaProbarActiva = "publicos";
+    let escenarioSeleccionado = null;
 
-    async function cargarEscenariosUnaVez() {
-        if (escenariosCache !== null) return escenariosCache;
+    async function cargarCatalogoEscenarios({ forzar = false } = {}) {
+        if (catalogoCache !== null && !forzar) return catalogoCache;
         try {
-            const resp = await fetch(URL_ESCENARIOS);
-            const datos = await resp.json();
-            escenariosCache = datos.escenarios || [];
+            const resp = await fetch(URL_CATALOGO_N3);
+            catalogoCache = await resp.json();
         } catch (err) {
-            console.error("Fallo al cargar escenarios:", err);
-            escenariosCache = [];
+            console.error("Fallo al cargar el catálogo:", err);
+            catalogoCache = {
+                publicos: { total: 0, por_hito: {} },
+                examen: { total: 0, por_hito: {} },
+                modo_examen_activo: false,
+                grupos_publicos_inyectables: 0,
+            };
         }
-        return escenariosCache;
+        return catalogoCache;
     }
 
-    function rellenarSelectGrupo() {
-        const select = document.getElementById("inyectar-grupo");
-        select.innerHTML = "";
-        estado.grupos.forEach((grupo) => {
-            const opcion = document.createElement("option");
-            opcion.value = grupo.id;
-            const etiqueta = grupo.nombre
-                ? `${grupo.id} — ${grupo.nombre}`
-                : grupo.id;
-            // Regla §7.2: si la Centralita no figura en el registro,
-            // el grupo deja de ser inyectable. Lo mostramos en el
-            // selector con la leyenda "Centralita caída" para que el
-            // profesor entienda por qué la opción aparece deshabilitada.
-            const inyectable = grupo.inyectable !== false;
-            opcion.disabled = !inyectable;
-            opcion.textContent = inyectable
-                ? etiqueta
-                : `${etiqueta} (Centralita caída)`;
-            select.appendChild(opcion);
-        });
-    }
-
-    function rellenarSelectEscenario(escenarios) {
-        const select = document.getElementById("inyectar-escenario");
-        // Limpiamos todo menos la opción "aleatorio" que ya está en el HTML.
-        const opcionAleatorio = select.options[0];
-        select.innerHTML = "";
-        select.appendChild(opcionAleatorio);
-        escenarios.forEach((esc) => {
-            const opcion = document.createElement("option");
-            opcion.value = esc.clave;
-            opcion.textContent =
-                `${esc.clave} · ${esc.tipo_emergencia}/${esc.prioridad}`;
-            opcion.title = `${esc.ubicacion} — ${esc.descripcion}`;
-            select.appendChild(opcion);
-        });
-    }
-
-    function abrirDialogoInyectar() {
+    function abrirDialogoProbar() {
         const overlay = document.getElementById("inyectar-overlay");
         document.getElementById("inyectar-mensaje").textContent = "";
-        rellenarSelectGrupo();
         overlay.classList.remove("hidden");
-        document.getElementById("inyectar-grupo").focus();
     }
 
-    function cerrarDialogoInyectar() {
+    function cerrarDialogoProbar() {
         document.getElementById("inyectar-overlay")
             .classList.add("hidden");
+        escenarioSeleccionado = null;
     }
 
-    async function enviarInyeccion(evento) {
-        evento.preventDefault();
-        const idGrupo = document.getElementById("inyectar-grupo").value;
-        const claveEscenario =
-            document.getElementById("inyectar-escenario").value;
-        const boton = document.getElementById("inyectar-confirmar");
-        const mensajeEl = document.getElementById("inyectar-mensaje");
+    // Renderiza el cuerpo del diálogo según la pestaña activa.
+    // El cuerpo se compone de tres secciones: (a) lista de hitos del
+    // catálogo elegido; (b) detalle del escenario seleccionado; (c)
+    // selector de grupos + botón "Lanzar". La sección (b) y (c) solo
+    // aparecen cuando hay escenario seleccionado.
+    function renderizarDialogoProbar() {
+        const tabPublicos = document.getElementById("probar-tab-publicos");
+        const tabExamen   = document.getElementById("probar-tab-examen");
+        const cuerpo      = document.getElementById("probar-cuerpo");
 
-        boton.disabled = true;
-        boton.textContent = "Inyectando…";
+        const examenDisponible =
+            (catalogoCache && catalogoCache.modo_examen_activo) === true;
+        tabExamen.classList.toggle("hidden", !examenDisponible);
+        if (!examenDisponible && pestanaProbarActiva === "examen") {
+            pestanaProbarActiva = "publicos";
+        }
+        tabPublicos.classList.toggle(
+            "active", pestanaProbarActiva === "publicos",
+        );
+        tabExamen.classList.toggle(
+            "active", pestanaProbarActiva === "examen",
+        );
+
+        const seccion = catalogoCache
+            ? catalogoCache[pestanaProbarActiva]
+            : { total: 0, por_hito: {} };
+        cuerpo.innerHTML = "";
+        cuerpo.appendChild(renderizarListaHitos(seccion));
+        if (escenarioSeleccionado) {
+            cuerpo.appendChild(
+                renderizarDetalleEscenario(escenarioSeleccionado),
+            );
+            cuerpo.appendChild(
+                renderizarSelectorGrupos(escenarioSeleccionado),
+            );
+        }
+    }
+
+    function renderizarListaHitos(seccion) {
+        const cont = document.createElement("div");
+        cont.className = "sv-probar-hitos";
+        if (!seccion || seccion.total === 0) {
+            cont.innerHTML = `
+                <p class="sv-probar-vacio">
+                    No hay escenarios cargados en este catálogo.
+                </p>
+            `;
+            return cont;
+        }
+        for (const [hito, escenarios] of Object.entries(seccion.por_hito)) {
+            const grupoHito = document.createElement("div");
+            grupoHito.className = "sv-probar-hito-grupo";
+            grupoHito.innerHTML = `<h4>${escaparHTML(hito)}</h4>`;
+            const lista = document.createElement("ul");
+            lista.className = "sv-probar-lista-escenarios";
+            for (const esc of escenarios) {
+                const li = document.createElement("li");
+                if (
+                    escenarioSeleccionado
+                    && escenarioSeleccionado.id === esc.id
+                ) {
+                    li.classList.add("active");
+                }
+                const marcaColab = esc.es_colaborativo
+                    ? ` <span class="sv-pill warn">colab.×${esc.grupos_minimos}</span>`
+                    : "";
+                li.innerHTML = `
+                    <button type="button" class="sv-probar-escenario-btn"
+                            data-escenario-id="${escaparHTML(esc.id)}">
+                        <span class="sv-probar-escenario-id">
+                            ${escaparHTML(esc.id)}
+                        </span>${marcaColab}
+                        <span class="sv-probar-escenario-alerta">
+                            ${escaparHTML(esc.alerta_texto || "—")}
+                        </span>
+                    </button>
+                `;
+                li.querySelector("button")
+                    .addEventListener("click", () => {
+                        escenarioSeleccionado = esc;
+                        renderizarDialogoProbar();
+                    });
+                lista.appendChild(li);
+            }
+            grupoHito.appendChild(lista);
+            cont.appendChild(grupoHito);
+        }
+        return cont;
+    }
+
+    function renderizarDetalleEscenario(escenario) {
+        const cont = document.createElement("div");
+        cont.className = "sv-probar-detalle";
+        const modalidad = escenario.es_colaborativo
+            ? `Colaborativa (≥ ${escenario.grupos_minimos} grupos)`
+            : "Individual";
+        cont.innerHTML = `
+            <h4>${escaparHTML(escenario.id)}</h4>
+            <p class="sv-probar-detalle-desc">
+                ${escaparHTML(escenario.descripcion || "—")}
+            </p>
+            <dl class="sv-probar-detalle-meta">
+                <dt>Hito</dt><dd>${escaparHTML(escenario.hito_evaluado)}</dd>
+                <dt>Modalidad</dt><dd>${escaparHTML(modalidad)}</dd>
+                <dt>Procedencia</dt><dd>${escaparHTML(
+                    escenario.procedencia,
+                )}</dd>
+                <dt>Estados aceptables</dt><dd>${escaparHTML(
+                    (escenario.estados_finales_aceptables || []).join(", ")
+                    || "—",
+                )}</dd>
+                <dt>Roles requeridos</dt><dd>${escaparHTML(
+                    (escenario.roles_requeridos || []).join(", ") || "—",
+                )}</dd>
+            </dl>
+        `;
+        return cont;
+    }
+
+    function renderizarSelectorGrupos(escenario) {
+        const cont = document.createElement("div");
+        cont.className = "sv-probar-selector-grupos";
+
+        const inyectables = estado.grupos.filter(
+            (g) => g.inyectable !== false,
+        );
+        const cumpleMinimos = (
+            !escenario.es_colaborativo
+            || inyectables.length >= escenario.grupos_minimos
+        );
+
+        if (escenario.es_colaborativo) {
+            cont.innerHTML = `
+                <p class="sv-probar-instruccion">
+                    Selecciona al menos ${escenario.grupos_minimos}
+                    grupos con Centralita activa o parcial.
+                </p>
+                <div class="sv-probar-checkboxes"
+                     id="probar-checkboxes"></div>
+            `;
+            const checkboxes = cont.querySelector("#probar-checkboxes");
+            for (const grupo of estado.grupos) {
+                const inyectable = grupo.inyectable !== false;
+                const id = `probar-grupo-${escaparHTML(grupo.id)}`;
+                const fila = document.createElement("label");
+                fila.className = "sv-probar-checkbox-fila";
+                if (!inyectable) {
+                    fila.classList.add("disabled");
+                }
+                fila.innerHTML = `
+                    <input type="checkbox" id="${id}"
+                           value="${escaparHTML(grupo.id)}"
+                           ${inyectable ? "" : "disabled"}/>
+                    <span>${escaparHTML(
+                        grupo.nombre || grupo.id,
+                    )}</span>
+                    ${inyectable ? "" : "<em>(Centralita caída)</em>"}
+                `;
+                checkboxes.appendChild(fila);
+            }
+        } else {
+            cont.innerHTML = `
+                <label for="probar-grupo">Grupo destino</label>
+                <select id="probar-grupo"></select>
+            `;
+            const select = cont.querySelector("#probar-grupo");
+            for (const grupo of estado.grupos) {
+                const inyectable = grupo.inyectable !== false;
+                const opt = document.createElement("option");
+                opt.value = grupo.id;
+                opt.disabled = !inyectable;
+                opt.textContent = inyectable
+                    ? (grupo.nombre || grupo.id)
+                    : `${grupo.nombre || grupo.id} (Centralita caída)`;
+                select.appendChild(opt);
+            }
+        }
+
+        const aviso = !cumpleMinimos
+            ? `<p class="sv-probar-aviso">
+                    Solo hay ${inyectables.length} grupos inyectables; este
+                    escenario requiere al menos ${escenario.grupos_minimos}.
+               </p>`
+            : "";
+
+        const acciones = document.createElement("div");
+        acciones.className = "sv-form-actions";
+        acciones.innerHTML = `
+            ${aviso}
+            <button type="button" class="sv-btn-secundario"
+                    id="probar-cancelar">Cancelar</button>
+            <button type="button" class="sv-inyectar-btn"
+                    id="probar-lanzar"
+                    ${cumpleMinimos ? "" : "disabled"}>
+                Lanzar
+            </button>
+        `;
+        cont.appendChild(acciones);
+
+        cont.querySelector("#probar-cancelar")
+            .addEventListener("click", cerrarDialogoProbar);
+        const botonLanzar = cont.querySelector("#probar-lanzar");
+        if (cumpleMinimos) {
+            botonLanzar.addEventListener("click", lanzarEscenario);
+        }
+        return cont;
+    }
+
+    async function lanzarEscenario() {
+        if (!escenarioSeleccionado) return;
+        const mensajeEl = document.getElementById("inyectar-mensaje");
+        const botonLanzar = document.getElementById("probar-lanzar");
+
+        let gruposDestino;
+        if (escenarioSeleccionado.es_colaborativo) {
+            gruposDestino = Array.from(
+                document.querySelectorAll(
+                    "#probar-checkboxes input:checked",
+                ),
+            ).map((c) => c.value);
+        } else {
+            gruposDestino = [
+                document.getElementById("probar-grupo").value,
+            ];
+        }
+
+        if (gruposDestino.length === 0) {
+            mensajeEl.textContent = "Selecciona al menos un grupo.";
+            mensajeEl.dataset.tono = "ko";
+            return;
+        }
+
+        botonLanzar.disabled = true;
+        botonLanzar.textContent = "Lanzando…";
         mensajeEl.textContent = "";
 
-        const cuerpo = { grupo: idGrupo };
-        if (claveEscenario) cuerpo.clave_escenario = claveEscenario;
-
         try {
-            const resp = await fetch(URL_INYECTAR, {
+            const resp = await fetch(URL_PROBAR, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    // Cabecera anti-CSRF: el handler del supervisor
-                    // rechaza POST sin esta marca para que un HTML
-                    // malicioso desde otra pestaña no pueda disparar
-                    // inyecciones aprovechando una sesión ya abierta.
                     "X-Requested-With": "XMLHttpRequest",
                 },
-                body: JSON.stringify(cuerpo),
+                body: JSON.stringify({
+                    escenario_id: escenarioSeleccionado.id,
+                    grupos: gruposDestino,
+                }),
             });
             const datos = await resp.json().catch(() => ({}));
             if (resp.ok) {
                 mensajeEl.textContent =
-                    `Inyectado: ${datos.tipo_emergencia}/`
-                    + `${datos.prioridad} a ${datos.grupo}`;
+                    `Escenario lanzado: ${datos.escenario_id} → `
+                    + `${datos.grupos.join(", ")}`;
                 mensajeEl.dataset.tono = "ok";
-                setTimeout(cerrarDialogoInyectar, 900);
+                setTimeout(cerrarDialogoProbar, 1100);
             } else {
                 mensajeEl.textContent =
                     "Error: " + (datos.error || resp.statusText);
                 mensajeEl.dataset.tono = "ko";
             }
         } catch (err) {
-            console.error("Fallo al inyectar:", err);
-            mensajeEl.textContent = "Fallo de red al inyectar.";
+            console.error("Fallo al lanzar:", err);
+            mensajeEl.textContent = "Fallo de red al lanzar el escenario.";
             mensajeEl.dataset.tono = "ko";
         } finally {
-            boton.disabled = false;
-            boton.textContent = "Inyectar";
+            botonLanzar.disabled = false;
+            botonLanzar.textContent = "Lanzar";
+        }
+    }
+
+    async function recargarCatalogos() {
+        const mensajeEl = document.getElementById("inyectar-mensaje");
+        mensajeEl.textContent = "Recargando…";
+        try {
+            const resp = await fetch(URL_RECARGAR_CAT, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+                body: "{}",
+            });
+            const datos = await resp.json().catch(() => ({}));
+            if (resp.ok) {
+                catalogoCache = datos;
+                escenarioSeleccionado = null;
+                renderizarDialogoProbar();
+                mensajeEl.textContent =
+                    `Recarga correcta: ${datos.publicos.total} `
+                    + `públicos, ${datos.examen.total} de examen.`;
+                mensajeEl.dataset.tono = "ok";
+            } else {
+                mensajeEl.textContent =
+                    "Error: " + (datos.error || resp.statusText);
+                mensajeEl.dataset.tono = "ko";
+            }
+        } catch (err) {
+            mensajeEl.textContent = "Fallo de red al recargar.";
+            mensajeEl.dataset.tono = "ko";
         }
     }
 
@@ -269,34 +500,35 @@
             if (estado.supervisor.modo !== "activo") {
                 alert(
                     "El supervisor está en modo consulta. Para "
-                    + "inyectar incidentes arráncalo con --modo activo.",
+                    + "lanzar escenarios arráncalo con --modo activo.",
                 );
                 return;
             }
             if (estado.grupos.length === 0) {
-                alert(
-                    "No hay grupos configurados en "
-                    + "agente_profesor/config_profesor.yaml.",
-                );
+                alert("No hay grupos descubiertos por el supervisor.");
                 return;
             }
-            const escenarios = await cargarEscenariosUnaVez();
-            rellenarSelectEscenario(escenarios);
-            abrirDialogoInyectar();
+            await cargarCatalogoEscenarios();
+            renderizarDialogoProbar();
+            abrirDialogoProbar();
         });
 
-        document.getElementById("inyectar-form")
-            .addEventListener("submit", enviarInyeccion);
         document.getElementById("inyectar-cerrar")
-            .addEventListener("click", cerrarDialogoInyectar);
-        document.getElementById("inyectar-cancelar")
-            .addEventListener("click", cerrarDialogoInyectar);
+            .addEventListener("click", cerrarDialogoProbar);
         document.getElementById("inyectar-overlay")
             .addEventListener("click", (ev) => {
                 if (ev.target.id === "inyectar-overlay") {
-                    cerrarDialogoInyectar();
+                    cerrarDialogoProbar();
                 }
             });
+        document.getElementById("probar-recargar")
+            .addEventListener("click", recargarCatalogos);
+        for (const tab of document.querySelectorAll(".sv-probar-tab")) {
+            tab.addEventListener("click", () => {
+                pestanaProbarActiva = tab.dataset.pestana;
+                renderizarDialogoProbar();
+            });
+        }
     }
 
     // ── Botón Finalizar ───────────────────────────────────────────
@@ -607,6 +839,26 @@
         const stats = `${estado.grupos.length} grupos · `
             + `${estado.seguimientos.length} seguimientos`;
         document.getElementById("sv-global-stats").textContent = stats;
+
+        // Banner del modo examen (§7.5 y §8.3): visible solo cuando el
+        // cargador del supervisor reporta que la carpeta `examen/`
+        // contiene escenarios válidos. Aparece bajo la cabecera y se
+        // sincroniza con cada snapshot SSE para reflejar de inmediato
+        // la acción "Recargar catálogos".
+        const banner = document.getElementById("sv-banner-examen");
+        if (banner) {
+            const examen = estado.examen || { activo: false, total: 0 };
+            if (examen.activo) {
+                banner.classList.remove("hidden");
+                document.getElementById("sv-banner-examen-texto")
+                    .textContent =
+                        `Modo examen activo — ${examen.total} `
+                        + `escenario${examen.total === 1 ? "" : "s"} cargado`
+                        + `${examen.total === 1 ? "" : "s"}`;
+            } else {
+                banner.classList.add("hidden");
+            }
+        }
 
         // El dot se vuelve gris en vista histórica para que el
         // usuario sepa que no hay flujo en vivo.
@@ -1104,8 +1356,69 @@
         wrap.innerHTML = filaTotales
             + crearTablaReparto("Por estado", r.por_estado)
             + crearTablaReparto("Por grupo", r.por_grupo)
-            + crearTablaReparto("Por tipo de emergencia", r.por_tipo);
+            + crearTablaReparto("Por tipo de emergencia", r.por_tipo)
+            + crearTablaLotesColaborativos(estado.lotes_colaborativos);
         return wrap;
+    }
+
+    // Tabla de coherencia colaborativa (plan §8.2 y §12 F5). Cada
+    // fila es un lote correlacionado por `id_emergencia`; las
+    // columnas resumen la métrica de resolución uniforme y la
+    // cobertura de roles requeridos. Si no hay lotes, no se emite
+    // ninguna tabla para no añadir ruido visual al Resumen.
+    function crearTablaLotesColaborativos(lotes) {
+        if (!lotes || lotes.length === 0) return "";
+        const filas = lotes.map((lote) => {
+            const rolesCubiertos = (lote.roles_cubiertos || []).join(", ")
+                || "—";
+            const rolesFalta = (lote.roles_no_cubiertos || []).join(", ")
+                || "—";
+            const tonoCoherencia =
+                lote.coherencia === "uniforme" ? "ok"
+                : lote.coherencia === "parcial" ? "warn"
+                : "ko";
+            const idCorto = (lote.id_emergencia || "").slice(0, 8);
+            return `
+                <tr>
+                    <td><span class="sv-id">${escaparHTML(idCorto)}</span></td>
+                    <td>${escaparHTML(lote.hito_evaluado || "—")}</td>
+                    <td>${escaparHTML(lote.escenario_id || "—")}</td>
+                    <td>${lote.total}</td>
+                    <td>
+                        <span class="sv-pill ${tonoCoherencia}">
+                            ${escaparHTML(lote.coherencia)}
+                        </span>
+                        (${lote.aceptables}/${lote.total},
+                         ${lote.porcentaje_aceptables}%)
+                    </td>
+                    <td>${escaparHTML(rolesCubiertos)}</td>
+                    <td>${escaparHTML(rolesFalta)}</td>
+                </tr>
+            `;
+        }).join("");
+        return `
+            <h3 style="color:var(--primary);margin:18px 0 8px 0;font-size:1rem">
+                Coherencia colaborativa
+            </h3>
+            <div class="sv-table-wrap">
+                <table class="sv-table">
+                    <caption class="sv-sr-only">
+                        Coherencia colaborativa por lote (id de emergencia,
+                        hito, escenario, total de grupos, resultado y roles).
+                    </caption>
+                    <thead><tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Hito</th>
+                        <th scope="col">Escenario</th>
+                        <th scope="col">Grupos</th>
+                        <th scope="col">Coherencia</th>
+                        <th scope="col">Roles cubiertos</th>
+                        <th scope="col">Roles que faltan</th>
+                    </tr></thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+        `;
     }
 
     function crearTablaReparto(titulo, datos) {
