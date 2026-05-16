@@ -44,7 +44,7 @@ Además, el supervisor del Nivel 3 deja de ser un inyector de
 incidentes genéricos y pasa a ser un **banco de pruebas
 estructurado sobre los hitos de evaluación**. Mantiene **dos
 catálogos disyuntos** (público de hitos + privado de examen) y
-soporta inyecciones tanto individuales como colaborativas
+admite inyecciones tanto individuales como colaborativas
 multi-grupo (plan §8). Todas las inyecciones tienen siempre como
 destino las **Centralitas públicas** descubiertas en el registro.
 
@@ -704,8 +704,8 @@ Resumen de fases por orden de ejecución:
    descubiertos en el registro REST; adaptar `vigilante.py` a los
    plazos del ciclo A2A.
 3. **F3 — Inyección A2A y catálogo público.** Reescribir
-   `inyector.py` para emitir `tasks/send` con `AlertaEmergencia` y
-   parsear el `InformeResolucion`. Enriquecer
+   `inyector.py` para emitir `tasks/send` con `AlertaEmergencia` e
+   interpretar el `InformeResolucion`. Enriquecer
    `agente_profesor/escenarios.py` con `hito_evaluado`,
    `criterio_aceptacion` y `coordinacion_requerida` (plan §8.1).
    El botón del panel queda como **"Probar escenario"** con la

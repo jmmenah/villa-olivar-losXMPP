@@ -110,10 +110,10 @@ siguiente.
 
 > La URL base del registro (`registro.perfiles.<perfil>.base_url`),
 > el modo de despliegue del servicio y cualquier otro parámetro de
-> red **no se hardcodean** en el contrato: cada grupo los lee del
-> `config.yaml` mediante el perfil activo. De este modo el contrato
-> permanece estable si la ubicación del registro cambia en el
-> futuro.
+> red **no se fijan literalmente** en el contrato: cada grupo los
+> lee del `config.yaml` mediante el perfil activo. De este modo el
+> contrato permanece estable si la ubicación del registro cambia en
+> el futuro.
 
 | Campo del alta    | Valor                                                                       |
 |-------------------|------------------------------------------------------------------------------|

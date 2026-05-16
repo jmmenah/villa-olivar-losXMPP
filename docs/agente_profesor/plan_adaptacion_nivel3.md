@@ -190,7 +190,7 @@ perfil_registro_activo: "docker"
 
 - **`url_base`**: raíz del servicio REST. El supervisor compone los
   extremos a partir de ella (`{url_base}/agentes`,
-  `{url_base}/agentes/{id}`, …) sin volver a hardcodear ninguna URL
+  `{url_base}/agentes/{id}`, …) sin volver a fijar literalmente ninguna URL
   en los módulos Python.
 - **`proyecto`**: identificador del proyecto en el registro central.
   Se usa para filtrar los agentes que pertenecen al despliegue
