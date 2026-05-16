@@ -48,12 +48,15 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
+from pydantic import ValidationError
 
 from agente_profesor.dominio import (
     AgentePublico,
     EstadoObservado,
     GrupoEvaluado,
 )
+from contrato.consulta_estado import ConsultaEstado
+from contrato.estado_agente import EstadoAgente
 
 
 logger = logging.getLogger(__name__)
@@ -77,10 +80,10 @@ TIMEOUT_SONDEO_SEGUNDOS_DEFECTO: float = 5.0
 SUFIJO_RUTA_A2A: str = "/a2a"
 
 # Identificador interno de la operación que viaja en el cuerpo de
-# la consulta de estado. Coincide con ``OPERACION_CONSULTAR_ESTADO``
-# del módulo ``contrato.consulta_estado`` de la rama
-# ``evaluacion-profesor`` (Pydantic). Aquí se mantiene como cadena
-# para no acoplar el supervisor a la fusión del paquete contrato/.
+# la consulta de estado. Coincide con
+# ``contrato.consulta_estado.OPERACION_CONSULTAR_ESTADO`` y se
+# mantiene como módulo-local para que los tests que no quieran
+# importar el paquete del contrato puedan seguir usándolo.
 OPERACION_CONSULTAR_ESTADO: str = "consultar_estado"
 
 # Método JSON-RPC del protocolo A2A.
@@ -214,14 +217,20 @@ class ClienteSondeoPublicos:
 
     @staticmethod
     def _construir_payload_consulta(rol: str) -> dict[str, Any]:
-        """Construye el cuerpo JSON-RPC ``tasks/send`` con la ConsultaEstado."""
+        """Construye el cuerpo JSON-RPC ``tasks/send`` con la ConsultaEstado.
+
+        El cuerpo ``ConsultaEstado`` se materializa con el modelo
+        Pydantic del contrato y se serializa con
+        ``model_dump(mode="json", exclude_none=True)`` para que el
+        ``DataPart`` cumpla literalmente el §5.1 del contrato.
+        """
         identificador_tarea = str(uuid.uuid4())
         identificador_peticion = str(uuid.uuid4())
-        cuerpo_consulta = {
-            "operacion": OPERACION_CONSULTAR_ESTADO,
-            "rol_destino": rol,
-            "momento": datetime.now(timezone.utc).isoformat(),
-        }
+        consulta = ConsultaEstado(
+            operacion=OPERACION_CONSULTAR_ESTADO,
+            rol_destino=rol,
+            momento=datetime.now(timezone.utc),
+        )
         payload = {
             "jsonrpc": "2.0",
             "method": METODO_JSONRPC_TASKS_SEND,
@@ -230,7 +239,12 @@ class ClienteSondeoPublicos:
                 "message": {
                     "role": "user",
                     "parts": [
-                        {"type": "data", "data": cuerpo_consulta},
+                        {
+                            "type": "data",
+                            "data": consulta.model_dump(
+                                mode="json", exclude_none=True,
+                            ),
+                        },
                     ],
                 },
             },
@@ -269,10 +283,13 @@ def _interpretar_respuesta_jsonrpc(
     - Si la ``Task`` no terminó en ``completed`` (`failed`,
       `working`, `submitted`, …), el agente está vivo pero su
       sondeo no es fiable: degradado.
-    - Si la ``Task`` está ``completed`` pero el `DataPart` no se
-      puede interpretar como ``EstadoAgente`` (campos
-      obligatorios ausentes, tipo erróneo, JSON anidado roto),
-      es degradado.
+    - Si la ``Task`` está ``completed`` pero el ``DataPart`` no
+      valida contra :class:`contrato.estado_agente.EstadoAgente`
+      (campos obligatorios ausentes, tipo erróneo, enumerado fuera
+      de rango…), también degradado.
+    - Si el ``EstadoAgente`` declarado por el agente tiene un
+      ``rol`` distinto del esperado, es una incoherencia que se
+      reporta como degradación (el panel la destaca).
     - Si todo encaja, el resultado es operativo con los detalles
       que el agente haya devuelto.
     """
@@ -296,28 +313,39 @@ def _interpretar_respuesta_jsonrpc(
         return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
 
     datos = primera_parte.get("data") or {}
-    estado_devuelto = datos.get("estado", "")
-    rol_devuelto = datos.get("rol", "")
-    if not estado_devuelto:
+    if not isinstance(datos, dict):
         return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
-    if rol_devuelto and rol_devuelto != rol:
-        # El agente declaró otro rol del esperado: incoherencia
-        # menor que se reporta como degradación para que el panel
-        # destaque el caso.
-        logger.warning(
-            "Sondeo a rol '%s' devolvió un EstadoAgente con rol='%s'",
-            rol, rol_devuelto,
+
+    try:
+        estado_agente = EstadoAgente.model_validate(datos)
+    except ValidationError as error:
+        logger.debug(
+            "Sondeo a rol '%s': EstadoAgente no valida contra el "
+            "contrato (%d error(es) Pydantic): %s",
+            rol, error.error_count(), error.errors(),
         )
         return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
 
-    emergencia_actual_raw = datos.get("emergencia_actual")
+    # Comprobación adicional (no estructural): el rol declarado por el
+    # agente debe coincidir con el rol esperado por el supervisor. El
+    # esquema lo admite siempre porque `RolAgente` cubre todos los
+    # valores; aquí se detecta una incoherencia menor de configuración.
+    if estado_agente.rol.value != rol:
+        logger.warning(
+            "Sondeo a rol '%s' devolvió un EstadoAgente con rol='%s'",
+            rol, estado_agente.rol.value,
+        )
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
+
     emergencia_actual = (
-        str(emergencia_actual_raw) if emergencia_actual_raw else None
+        str(estado_agente.emergencia_actual)
+        if estado_agente.emergencia_actual is not None
+        else None
     )
 
     return ResultadoSondeo(
         estado_observado=EstadoObservado.OPERATIVO,
-        detalle_estado=str(estado_devuelto),
+        detalle_estado=estado_agente.estado,
         emergencia_actual=emergencia_actual,
     )
 

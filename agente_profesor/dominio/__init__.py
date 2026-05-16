@@ -23,15 +23,25 @@ con Pydantic) porque:
 
 Convivencia con :mod:`contrato`:
 
-- El inyector (:mod:`agente_profesor.comportamientos.inyector`) podrá
-  construir y validar la ``AlertaEmergencia`` con
-  ``contrato.alerta_emergencia.AlertaEmergencia`` antes de enviarla,
-  y validar el ``InformeResolucion`` recibido con
-  ``contrato.informe_resolucion.InformeResolucion``. El refactor está
-  pendiente: ahora mismo el inyector construye el ``dict`` directamente
-  y aplica validación blanda en :func:`_interpretar_respuesta`.
-- El sondeo análogamente podrá usar ``contrato.consulta_estado.ConsultaEstado``
-  y ``contrato.estado_agente.EstadoAgente`` para validar el sondeo.
+- El inyector (:mod:`agente_profesor.comportamientos.inyector`)
+  construye la ``AlertaEmergencia`` con
+  ``contrato.alerta_emergencia.AlertaEmergencia`` antes de enviarla
+  (validación Pydantic en el momento de la construcción) y valida
+  el ``InformeResolucion`` recibido con
+  ``contrato.informe_resolucion.InformeResolucion`` antes de
+  guardarlo en el seguimiento.
+- El sondeo (:mod:`agente_profesor.comportamientos.sondeo`) usa
+  ``contrato.consulta_estado.ConsultaEstado`` para serializar la
+  consulta y ``contrato.estado_agente.EstadoAgente`` para validar
+  la respuesta del público sondeado.
+- :class:`CriterioAceptacion` tipa sus colecciones con los
+  enumerados del contrato (``EstadoFinal``, ``RolAgente``); como
+  todos heredan de ``str``, los serializadores del panel y la
+  métrica de coherencia colaborativa los manejan transparentemente.
+- El estado interno del supervisor (``Seguimiento``, almacenamiento
+  SQLite, JSON del panel) sigue trabajando con ``dict`` para no
+  obligar a serializar/deserializar modelos Pydantic en cada salto
+  intermedio.
 """
 
 from agente_profesor.dominio.escenario import (

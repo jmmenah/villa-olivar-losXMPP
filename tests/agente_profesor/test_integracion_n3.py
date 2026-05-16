@@ -211,7 +211,9 @@ class _FabricaCentralitasMock:
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": "x"})
         # operativo: Task completed con EstadoAgente en
         # ``result.status.message.parts[0].data`` (contrato §5.2).
+        # `agente_id` es obligatorio en el modelo Pydantic.
         estado_agente = {
+            "agente_id": f"id-test-{rol}",
             "rol": rol,
             "estado": "libre",
             "emergencia_actual": None,
@@ -249,14 +251,33 @@ class _FabricaCentralitasMock:
             return httpx.Response(500)
         # "informe": Task completed con InformeResolucion en
         # ``result.status.message.parts[0].data`` (contrato §3.3).
+        # Cada `EventoTraza` cumple el esquema Pydantic completo
+        # (`instante`, `agente_id`, `rol`, `visibilidad`, `accion`,
+        # `detalle`) que el inyector valida con
+        # `InformeResolucion.model_validate`.
+        instante_traza = datetime.now(timezone.utc).isoformat()
         informe = {
             "id_emergencia": datapart.get("id_emergencia", task_id),
             "tipo_emergencia": "incendio",
             "prioridad": "alta",
             "estado_final": "resuelta",
             "traza_participacion": [
-                {"rol": "bomberos", "accion": "evaluar_situacion"},
-                {"rol": "sanitario", "accion": "atender_evacuados"},
+                {
+                    "instante": instante_traza,
+                    "agente_id": "bomberos-1",
+                    "rol": "bomberos",
+                    "visibilidad": "publico",
+                    "accion": "evaluar_situacion",
+                    "detalle": "valoración inicial in situ",
+                },
+                {
+                    "instante": instante_traza,
+                    "agente_id": "sanitario-1",
+                    "rol": "sanitario",
+                    "visibilidad": "publico",
+                    "accion": "atender_evacuados",
+                    "detalle": "evaluación rápida de los evacuados",
+                },
             ],
         }
         return httpx.Response(200, json={

@@ -27,18 +27,23 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
 
+from contrato.tipos import EstadoFinal
+from contrato.traza import RolAgente
+
 
 # ─── Constantes del catálogo ────────────────────────────────────────────────
 
 # Valores admitidos en el campo ``estado_final`` del
 # ``InformeResolucion`` (contrato §4.1). El criterio de aceptación
-# de un escenario solo puede listar un subconjunto no vacío de
-# estos tres.
-ESTADOS_FINALES_VALIDOS: frozenset[str] = frozenset({
-    "resuelta",
-    "parcial",
-    "no_resuelta",
-})
+# de un escenario solo puede listar un subconjunto no vacío de los
+# valores del enum :class:`contrato.tipos.EstadoFinal`. Se mantiene
+# como ``frozenset[str]`` para que las comparaciones existentes con
+# cadenas literales (en YAML, en los serializadores y en la
+# coherencia colaborativa) sigan funcionando: ``EstadoFinal`` hereda
+# de ``str`` y ``EstadoFinal.RESUELTA == "resuelta"``.
+ESTADOS_FINALES_VALIDOS: frozenset[str] = frozenset(
+    estado.value for estado in EstadoFinal
+)
 
 # Valores admitidos en el campo ``modalidad`` de
 # :class:`CoordinacionRequerida` cuando es colaborativa.
@@ -140,8 +145,8 @@ class CriterioAceptacion:
             exige ninguna acción concreta.
     """
 
-    estados_finales_aceptables: tuple[str, ...]
-    roles_requeridos: tuple[str, ...] = ()
+    estados_finales_aceptables: tuple[EstadoFinal, ...]
+    roles_requeridos: tuple[RolAgente, ...] = ()
     acciones_requeridas: tuple[str, ...] = ()
 
 

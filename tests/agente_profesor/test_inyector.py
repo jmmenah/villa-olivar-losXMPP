@@ -21,6 +21,7 @@ Las pruebas respetan la directriz del usuario: simuladores
 
 from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -44,19 +45,35 @@ from agente_profesor.seguimientos import (
     EstadoSeguimiento,
     Seguimiento,
 )
+from contrato.alerta_emergencia import AlertaEmergencia
 
 
 INSTANTE_T0 = datetime(2026, 5, 30, 17, 32, 11, tzinfo=timezone.utc)
 INSTANTE_T1 = datetime(2026, 5, 30, 17, 32, 26, tzinfo=timezone.utc)
 URL_CENTRALITA = "http://192.168.1.10:8110"
 
+# UUID estable usado en los mocks para correlacionar AlertaEmergencia e
+# InformeResolucion. Las pruebas que necesitan otro UUID lo declaran
+# localmente con `uuid4()`.
+ID_EMERGENCIA_PRUEBA: UUID = UUID("12345678-1234-5678-1234-567812345678")
+
 
 # ─── Helpers de construcción ────────────────────────────────────────────────
 
-def _informe_completo() -> dict[str, Any]:
-    """`InformeResolucion` mínimo con todos los campos obligatorios."""
+def _informe_completo(
+    *, id_emergencia: UUID = ID_EMERGENCIA_PRUEBA,
+) -> dict[str, Any]:
+    """`InformeResolucion` mínimo con todos los campos obligatorios.
+
+    El cuerpo cumple el esquema de
+    :class:`contrato.informe_resolucion.InformeResolucion` para que
+    pase la validación Pydantic del inyector. El ``id_emergencia``
+    se inyecta para que coincida con el de la
+    ``AlertaEmergencia`` que el test envía (correlación entre
+    petición y respuesta).
+    """
     return {
-        "id_emergencia": "emer-1",
+        "id_emergencia": str(id_emergencia),
         "tipo_emergencia": "incendio",
         "prioridad": "alta",
         "ubicacion": {"direccion": "Calle Mayor 14"},
@@ -126,12 +143,19 @@ def _cliente_que_responde(
     return ClienteInyectorAlertas(cliente_http=cliente_http)
 
 
-def _alerta_minima() -> dict[str, Any]:
-    """`AlertaEmergencia` con solo los campos obligatorios."""
-    return {
-        "id_emergencia": "emer-1",
-        "texto": "Incendio en la calle Mayor 14",
-    }
+def _alerta_minima(
+    *, id_emergencia: UUID = ID_EMERGENCIA_PRUEBA,
+) -> AlertaEmergencia:
+    """`AlertaEmergencia` Pydantic con solo los campos obligatorios.
+
+    El inyector exige ahora una instancia ya validada (no un dict
+    suelto), lo que garantiza que cualquier defecto de la plantilla
+    se detecta en el momento de la construcción y no en la red.
+    """
+    return AlertaEmergencia(
+        id_emergencia=id_emergencia,
+        texto="Incendio en la calle Mayor 14",
+    )
 
 
 def _crear_escenario(

@@ -47,6 +47,8 @@ from agente_profesor.dominio import (
     coordinacion_colaborativa,
     coordinacion_individual,
 )
+from contrato.tipos import EstadoFinal
+from contrato.traza import RolAgente
 
 
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
@@ -381,7 +383,7 @@ def _construir_criterio_aceptacion(
         errores.append(
             "'estados_finales_aceptables' debe ser una lista no vacía"
         )
-        estados_validos = ("resuelta",)
+        estados_validos: tuple[EstadoFinal, ...] = (EstadoFinal.RESUELTA,)
     else:
         invalidos = [
             e for e in estados_raw
@@ -392,14 +394,14 @@ def _construir_criterio_aceptacion(
                 f"'estados_finales_aceptables' contiene valores fuera "
                 f"de {sorted(ESTADOS_FINALES_VALIDOS)}: {invalidos!r}"
             )
-            estados_validos = ("resuelta",)
+            estados_validos = (EstadoFinal.RESUELTA,)
         else:
-            estados_validos = tuple(estados_raw)
+            estados_validos = tuple(EstadoFinal(e) for e in estados_raw)
 
     roles_raw = bloque.get("roles_requeridos") or []
     if not isinstance(roles_raw, list):
         errores.append("'roles_requeridos' debe ser una lista (o estar ausente)")
-        roles_validos: tuple[str, ...] = ()
+        roles_validos: tuple[RolAgente, ...] = ()
     else:
         roles_invalidos = [
             r for r in roles_raw
@@ -412,7 +414,7 @@ def _construir_criterio_aceptacion(
             )
             roles_validos = ()
         else:
-            roles_validos = tuple(roles_raw)
+            roles_validos = tuple(RolAgente(r) for r in roles_raw)
 
     acciones_raw = bloque.get("acciones_requeridas") or []
     if not isinstance(acciones_raw, list):

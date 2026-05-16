@@ -45,6 +45,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 import httpx
+from pydantic import ValidationError
 
 from agente_profesor.dominio import (
     Escenario,
@@ -55,6 +56,8 @@ from agente_profesor.seguimientos import (
     EstadoSeguimiento,
     Seguimiento,
 )
+from contrato.alerta_emergencia import AlertaEmergencia
+from contrato.informe_resolucion import InformeResolucion
 
 
 logger = logging.getLogger(__name__)
@@ -154,7 +157,7 @@ class ClienteInyectorAlertas:
         self,
         *,
         url_a2a: str,
-        alerta: dict[str, Any],
+        alerta: AlertaEmergencia,
         es_colaborativa: bool = False,
     ) -> ResultadoInyeccion:
         """Envía una ``AlertaEmergencia`` a una Centralita y devuelve el resultado.
@@ -162,9 +165,15 @@ class ClienteInyectorAlertas:
         Args:
             url_a2a: URL base A2A de la Centralita destinataria
                 (la registrada por F1 en el catálogo).
-            alerta: Cuerpo ``AlertaEmergencia`` ya construido (con
-                ``id_emergencia``, ``texto`` y, opcionalmente,
-                ``hito_evaluado`` y ``coordinacion``).
+            alerta: Instancia de
+                :class:`contrato.alerta_emergencia.AlertaEmergencia`
+                ya validada (Pydantic garantiza que ``id_emergencia``
+                y ``texto`` están presentes y bien formados).
+                Construirla con :func:`_construir_alerta` desde un
+                :class:`~agente_profesor.dominio.Escenario` del
+                catálogo. El cuerpo se serializa con
+                ``model_dump(mode="json", exclude_none=True)``
+                para envolverlo en el ``DataPart`` del JSON-RPC.
             es_colaborativa: Cuando es ``True``, se aplica el
                 timeout ampliado del plan §6.3.
 
@@ -231,9 +240,19 @@ class ClienteInyectorAlertas:
 
     @staticmethod
     def _construir_payload(
-        *, task_id: str, alerta: dict[str, Any],
+        *, task_id: str, alerta: AlertaEmergencia,
     ) -> dict[str, Any]:
-        """Envoltura JSON-RPC ``tasks/send`` con la alerta en el DataPart."""
+        """Envoltura JSON-RPC ``tasks/send`` con la alerta en el DataPart.
+
+        Serializa la ``AlertaEmergencia`` con
+        ``model_dump(mode="json", exclude_none=True)`` para que el
+        ``DataPart`` contenga los tipos compatibles con JSON
+        (``UUID``→cadena, ``datetime``→ISO 8601) y para que los
+        campos opcionales no rellenados (``ubicacion``, ``momento``,
+        ``informador``, ``hito_evaluado``) no viajen como ``null``
+        innecesarios. La lista ``coordinacion`` se preserva siempre
+        (su default es lista vacía, no ``None``).
+        """
         identificador_peticion = str(uuid.uuid4())
         payload = {
             "jsonrpc": "2.0",
@@ -243,7 +262,12 @@ class ClienteInyectorAlertas:
                 "message": {
                     "role": "user",
                     "parts": [
-                        {"type": "data", "data": dict(alerta)},
+                        {
+                            "type": "data",
+                            "data": alerta.model_dump(
+                                mode="json", exclude_none=True,
+                            ),
+                        },
                     ],
                 },
             },
@@ -275,11 +299,20 @@ def _interpretar_respuesta(
 
     - ``error`` JSON-RPC o sin ``result`` → ``fallido``.
     - ``Task`` en ``failed`` → ``rechazado``.
-    - ``Task`` en ``completed`` con ``DataPart`` no interpretable
-      como ``InformeResolucion`` → ``fallido``.
-    - ``InformeResolucion`` sin ``traza_participacion`` o con lista
-      vacía → ``incompleto`` (plan §4.3 regla 1).
+    - ``Task`` en ``completed`` con ``DataPart`` que no valida
+      contra :class:`contrato.informe_resolucion.InformeResolucion`
+      → ``incompleto`` si el único error es la
+      ``traza_participacion`` (ausente o vacía, plan §4.3 regla 1),
+      ``fallido`` para el resto de errores de validación.
     - ``InformeResolucion`` válido → ``resuelto``.
+
+    El ``informe`` que viaja dentro del :class:`ResultadoInyeccion`
+    se guarda como ``dict`` para mantener la compatibilidad con
+    ``Seguimiento.marcar_resuelto`` (que lo persiste en SQLite y lo
+    envía al panel por SSE). La validación Pydantic es el filtro de
+    entrada; la representación interna sigue siendo dict para no
+    obligar al resto del supervisor a depender del modelo del
+    contrato.
     """
     if "error" in cuerpo or "result" not in cuerpo:
         return ResultadoInyeccion(
@@ -328,21 +361,32 @@ def _interpretar_respuesta(
             motivo="DataPart no es un objeto JSON",
         )
 
-    # InformeResolucion mínimo: id_emergencia + traza_participacion no vacía.
-    if "id_emergencia" not in informe:
+    # Validación estricta con el modelo del contrato. Si pasa, el
+    # informe se considera ``resuelto``. Si falla, se distingue
+    # entre dos casos: ausencia/vacuidad de `traza_participacion`
+    # (regla §4.3 → ``incompleto``) y cualquier otro error
+    # (``fallido``).
+    try:
+        InformeResolucion.model_validate(informe)
+    except ValidationError as error:
+        if _es_unico_error_traza(error):
+            return ResultadoInyeccion(
+                estado_final="incompleto",
+                task_id=task_id,
+                informe=informe,
+                motivo=(
+                    "InformeResolucion sin 'traza_participacion' "
+                    "o con lista vacía"
+                ),
+            )
         return ResultadoInyeccion(
             estado_final="fallido",
             task_id=task_id,
             informe=informe,
-            motivo="InformeResolucion sin 'id_emergencia'",
-        )
-    traza = informe.get("traza_participacion") or []
-    if not isinstance(traza, list) or len(traza) == 0:
-        return ResultadoInyeccion(
-            estado_final="incompleto",
-            task_id=task_id,
-            informe=informe,
-            motivo="InformeResolucion sin 'traza_participacion' o con lista vacía",
+            motivo=(
+                f"InformeResolucion no valida contra el contrato "
+                f"({error.error_count()} error(es) Pydantic)"
+            ),
         )
 
     return ResultadoInyeccion(
@@ -350,6 +394,37 @@ def _interpretar_respuesta(
         task_id=task_id,
         informe=informe,
     )
+
+
+def _es_unico_error_traza(error: ValidationError) -> bool:
+    """``True`` si todos los errores son sobre la lista ``traza_participacion``.
+
+    La validación Pydantic del :class:`InformeResolucion` puede
+    fallar por varias razones simultáneamente (campos obligatorios
+    ausentes, tipo erróneo, enumerado fuera de rango…). El criterio
+    operativo (contrato §4.3) es:
+
+    - Solo cuando **todos** los fallos son sobre la lista
+      ``traza_participacion`` **considerada como un todo** (ausente
+      o con longitud por debajo del mínimo: ``loc == ("traza_participacion",)``),
+      el seguimiento se cierra como ``incompleto`` para reflejar que
+      la Centralita hizo el trabajo pero olvidó la evidencia.
+    - Si los fallos están en algún ``EventoTraza`` individual (``loc``
+      con más de una posición, p. ej. ``("traza_participacion", 0,
+      "instante")``), el informe está estructuralmente roto y se
+      considera ``fallido``.
+    - Si convive con cualquier otro fallo (id_emergencia ausente,
+      tipo_emergencia inválido, etc.), también ``fallido``.
+    """
+    errores = error.errors()
+    if not errores:
+        return False
+    todos_son_traza = all(
+        len(e.get("loc") or ()) == 1
+        and (e.get("loc") or (None,))[0] == "traza_participacion"
+        for e in errores
+    )
+    return todos_son_traza
 
 
 # ─── Aplicación del resultado al seguimiento ───────────────────────────────
@@ -569,17 +644,27 @@ def _construir_alerta(
     escenario: Escenario,
     id_emergencia: str,
     ids_grupos_coordinados: Iterable[str],
-) -> dict[str, Any]:
+) -> AlertaEmergencia:
     """Combina la plantilla del escenario con los campos del runtime.
 
-    Sigue la forma de ``AlertaEmergencia`` (contrato §3.1): copia
-    los campos opcionales de la plantilla (``texto``, ``ubicacion``,
-    ``momento``, ``informador``) y añade los obligatorios del
-    runtime (``id_emergencia``) junto con ``hito_evaluado`` y
+    Construye una instancia de
+    :class:`contrato.alerta_emergencia.AlertaEmergencia` ya validada
+    contra el contrato §3.1. La plantilla del escenario aporta los
+    campos opcionales (``texto``, ``ubicacion``, ``momento``,
+    ``informador``) y el runtime añade los obligatorios
+    (``id_emergencia``) junto con ``hito_evaluado`` y
     ``coordinacion``.
+
+    Si la plantilla no es válida (texto demasiado corto, ubicación
+    mal formada…), Pydantic lanza :class:`pydantic.ValidationError`
+    en el momento de la construcción y la inyección no se llega a
+    enviar: el orquestador deja constancia del error en el log y
+    cierra el seguimiento como ``FALLIDO`` antes de salir a la red.
+    Esto es deseable: un escenario público mal definido se descubre
+    aquí, no en la Centralita del grupo.
     """
-    alerta = dict(escenario.alerta_emergencia)
-    alerta["id_emergencia"] = id_emergencia
-    alerta["hito_evaluado"] = escenario.hito_evaluado
-    alerta["coordinacion"] = list(ids_grupos_coordinados)
-    return alerta
+    datos = dict(escenario.alerta_emergencia)
+    datos["id_emergencia"] = id_emergencia
+    datos["hito_evaluado"] = escenario.hito_evaluado
+    datos["coordinacion"] = list(ids_grupos_coordinados)
+    return AlertaEmergencia.model_validate(datos)
