@@ -10,15 +10,22 @@
 
 **Rama de desarrollo:** `agente-profesor-emergencias-nivel3`
 
-> **Aviso.** Este documento describe el supervisor **tal y como
-> quedará al cierre de la migración al Nivel 3**, no el código que
-> ahora mismo vive en la rama. La rama parte del supervisor del
-> Nivel 2 (transporte XMPP/FIPA-ACL) y se está reescribiendo por
-> fases para usar HTTP/A2A. El plan operativo de la migración (qué
-> se cambia, qué se conserva y en qué orden) está en
+> **Aviso.** Este documento describe el supervisor del Nivel 3
+> tras el cierre de la migración (fases F0–F6 del plan). El plan
+> operativo completo (qué se cambia, qué se conserva y en qué
+> orden) vive en
 > [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
-> Las secciones de este README marcan con `🔄 En migración (Fx)`
-> los componentes que todavía no se han adaptado.
+> El cliente A2A (descubrimiento, sondeo, inyección individual y
+> colaborativa, autómata de seguimientos, catálogos público y de
+> examen) está implementado, probado y documentado; el cableado
+> de las tareas asíncronas al servidor del panel se completa en
+> F6, donde se enchufa la `TareaDescubrimiento` al
+> `SupervisorEmergencias` para que `python profesor_main.py
+> --modo activo` muestre la barra lateral del Nivel 3 alimentada
+> por el registro REST. El resto de tareas (sondeo, inyección,
+> cargador de escenarios) se cablearán en una fase posterior; sus
+> handlers degradan elegantemente al estado neutro mientras tanto
+> (catálogo vacío, modo examen inactivo, 409 al probar escenario).
 
 ---
 
@@ -72,7 +79,7 @@ cada una en esta rama:
 | F3   | Inyección A2A de alertas con `AlertaEmergencia` y recepción de `InformeResolucion` en el `DataPart` de la respuesta | ✅ Completada     |
 | F4   | Refactor del frontend: vista general + filtro por grupo en las cuatro pestañas; cabecera con composición pública    | ✅ Completada     |
 | F5   | Modo examen (catálogo privado con clave) y escenarios colaborativos multi-grupo                                      | ✅ Completada     |
-| F6   | Suite de pruebas y manual de uso actualizados                                                                        | 🔄 Pendiente      |
+| F6   | Suite de pruebas y manual de uso actualizados                                                                        | ✅ Completada     |
 
 > **Nota de alcance.** En el plan original había una fase
 > intermedia para inferir el estado de los privados consultando
@@ -818,6 +825,174 @@ corrección:
    Centralita simulada: pruebas rápidas de validación (en inglés
    *smoke tests*) que cubran el flujo descubrimiento → sondeo →
    inyección → informe de extremo a extremo.
+
+---
+
+## 11. Manual de uso del Nivel 3
+
+Esta sección consolida los flujos del profesor durante una sesión
+real con la migración cerrada (fases F0–F6). El supervisor del N3
+se opera desde el navegador; las únicas decisiones operativas en
+la línea de órdenes son el modo de arranque y, si procede, la
+ruta al fichero de configuración.
+
+### 11.1. Arranque
+
+Dos modos, ambos sin XMPP:
+
+```bash
+# Modo activo: arranca el servidor web del panel y la tarea
+# periódica de descubrimiento contra el registro REST del perfil
+# `perfil_registro_activo` de `agente_profesor/config_profesor.yaml`.
+python profesor_main.py --modo activo
+
+# Modo consulta: el panel apunta a una BD SQLite preexistente para
+# revisar sesiones pasadas (no descubre, no sondea, no inyecta).
+python profesor_main.py --modo consulta
+```
+
+Cambiar entre los perfiles `docker` y `servidor` del registro REST
+se hace editando `perfil_registro_activo` en
+`agente_profesor/config_profesor.yaml` o pasando
+`--perfil-registro <perfil>` en la línea de órdenes para una
+ejecución concreta sin tocar el fichero.
+
+### 11.2. Interpretación de la barra lateral
+
+La barra lateral es **acumulativa** (§7.2 del plan): un grupo
+descubierto al menos una vez en la sesión queda visible hasta el
+final aunque deje de figurar en el registro. Cada entrada lleva un
+dot de presencia centrado en la Centralita:
+
+| Color | Estado | Significado | Inyectable |
+|---|---|---|---|
+| Verde  | `activo`   | Centralita en el registro y todos los públicos esperados también. | Sí |
+| Ámbar  | `parcial`  | Centralita presente pero falta algún especialista público. | Sí (con marca textual del rol caído) |
+| Rojo   | `ausente`  | Centralita no figura en el registro o no responde. | No (leyenda *"Centralita caída desde HH:MM:SS"*) |
+
+El recuento al pie de cada entrada (`X segs · X OK · X KO ·
+N púb. op.`) se actualiza con cada snapshot SSE.
+
+### 11.3. Diálogo *"Probar escenario"*
+
+Pulsando ⚡ *Probar escenario* en la cabecera se abre el diálogo
+con dos pestañas:
+
+- **Hitos públicos.** Visible siempre. Lista los escenarios del
+  catálogo público (`agente_profesor/escenarios/publicos/*.yaml`)
+  agrupados por hito (`H1-E1`, `H1-E2`, …, `H6-E3`).
+- **Modo examen.** **Visible solo** si la carpeta
+  `agente_profesor/escenarios/examen/` contiene escenarios
+  válidos. El indicador del modo examen aparece también como
+  banner *"Modo examen activo — N escenarios cargados"* bajo la
+  cabecera del panel.
+
+Cada escenario lleva:
+
+- `id` único en el catálogo cargado, `hito_evaluado` (p. ej.
+  `H3-E5`), descripción breve y previsualización del texto de la
+  alerta.
+- Modalidad: `Individual` (un grupo destino) o
+  `Colaborativa (≥ N grupos)` con marca ámbar `colab.×N`.
+
+Al seleccionar un escenario aparece la ficha de detalle (criterio
+de aceptación, roles requeridos) y el selector de grupos:
+
+- En **individuales**, un único `<select>` con los grupos
+  inyectables; los AUSENTES aparecen deshabilitados con la marca
+  *"Centralita caída"*.
+- En **colaborativos**, una lista de *checkboxes* — el botón
+  *Lanzar* se deshabilita con un aviso si no hay suficientes
+  grupos inyectables para alcanzar el `grupos_minimos` del
+  escenario.
+
+El botón *↻ Recargar catálogos* de la cabecera del diálogo invoca
+`POST /supervisor/api/recargar-catalogos` y vuelve a escanear los
+dos subdirectorios sin reiniciar el supervisor. Si el catálogo
+público se rompe (un YAML inválido), la respuesta es 422 con la
+lista de problemas y los catálogos en memoria no cambian; el
+panel los presenta al profesor.
+
+### 11.4. Modo examen — flujo del día de la prueba
+
+El modo examen del N3 **no usa clave** (plan §8.3): la
+confidencialidad del catálogo recae en la **ausencia física** de
+los ficheros hasta el momento del examen.
+
+1. **Antes del examen.** La carpeta `escenarios/examen/` está
+   vacía (solo `.gitkeep`). El `.gitignore` excluye los `.yaml`
+   para evitar commits accidentales.
+2. **Al iniciar el examen.** El profesor copia los `.yaml` del
+   examen a `agente_profesor/escenarios/examen/` (desde un
+   archivo cifrado o una memoria USB). En el panel pulsa
+   *Recargar catálogos*: el banner aparece y la pestaña *Modo
+   examen* se hace visible con los nuevos escenarios.
+3. **Durante el examen.** El profesor lanza escenarios desde la
+   pestaña *Modo examen*; cada seguimiento se marca con
+   `procedencia_escenario = "examen"` para poder separarlos a
+   posteriori en el modo consulta.
+4. **Al finalizar.** El profesor borra los `.yaml` de
+   `escenarios/examen/` (o ejecuta `git clean -f -X
+   agente_profesor/escenarios/examen/`). La siguiente recarga
+   oculta la pestaña y deshabilita el banner.
+
+### 11.5. Escenarios colaborativos y coherencia
+
+Un escenario colaborativo (`coordinacion_requerida.modalidad ==
+"colaborativa"`) se inyecta a varias Centralitas dentro de una
+ventana acotada (`ventana_segundos`, plan §11 D7). Los N
+seguimientos comparten el mismo `id_emergencia` para correlacionar
+el lote.
+
+La pestaña *Resumen* del panel incluye una tabla *Coherencia
+colaborativa* con una fila por lote:
+
+| Columna | Significado |
+|---|---|
+| ID | Primer fragmento del `id_emergencia` compartido |
+| Hito | `hito_evaluado` del escenario |
+| Escenario | `id` del escenario inyectado |
+| Grupos | Número de Centralitas del lote |
+| Coherencia | `uniforme` (todos aceptados según el criterio del escenario), `parcial` (alguno sí y alguno no) o `incoherente` (ninguno aceptado), con `(aceptables/total, %)` al lado |
+| Roles cubiertos | Unión de los roles que aparecen en la `traza_participacion` de los seguimientos del lote |
+| Roles que faltan | `roles_requeridos` del criterio que no aparecen en la unión |
+
+### 11.6. Las cuatro pestañas del panel
+
+- **Seguimientos.** Una fila por inyección con
+  `ID/Grupo/Hito/Escenario/Tipo/Prioridad/Estado/Latencia total`.
+  Al pulsar una fila se abre la ventana de detalle con el informe
+  completo y la línea de tiempo. En vista por grupo, solo los del
+  grupo seleccionado.
+- **Estados de agentes.** Una fila por **agente público**
+  (Centralita + dos especialistas públicos) con
+  `Rol/URL A2A/Estado observado/Detalle/Emergencia actual/Último
+  sondeo`. Los privados no aparecen aquí (§7.3): sus roles solo
+  se anuncian en la cabecera del grupo como "privados
+  esperados".
+- **Resumen.** Métricas agregadas, reparto por estado/grupo/tipo
+  y la tabla de coherencia colaborativa de §11.5.
+- **Registro.** Log cronológico de eventos (arranque,
+  inyecciones, respuestas, avisos) filtrable por grupo.
+
+### 11.7. Modo consulta y CSV
+
+Al pulsar ⏹ *Finalizar* en la cabecera, el supervisor vuelca
+automáticamente tres CSV (`seguimientos.csv`, `resumen.csv`,
+`log.csv`) en una subcarpeta con marca temporal junto a la BD
+SQLite. La misma BD se puede revisar después con `--modo
+consulta`. Los botones *⤓ CSV ...* de cada pestaña permiten
+descargar las tablas a la carta sin esperar al cierre.
+
+### 11.8. Solución de problemas
+
+| Síntoma | Diagnóstico habitual |
+|---|---|
+| La barra lateral está vacía | El registro REST del perfil activo no es accesible. Comprueba `url_base` del perfil y la conectividad. |
+| Un grupo aparece AUSENTE constantemente | La Centralita del grupo no se inscribe en el registro o ha caído. Revisa el log del grupo y los heartbeats. |
+| El botón *Lanzar* está deshabilitado en un colaborativo | No hay suficientes grupos inyectables (presencia ≠ AUSENTE) para alcanzar `grupos_minimos`. |
+| La pestaña *Modo examen* no aparece | La carpeta `escenarios/examen/` está vacía o los YAML son inválidos. Pulsa *Recargar catálogos* para forzar el escaneo. |
+| *Recargar catálogos* responde 422 | Algún YAML del catálogo público es inválido. La respuesta lista los problemas; corrige el fichero indicado. |
 
 ---
 

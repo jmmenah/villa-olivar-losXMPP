@@ -21,10 +21,10 @@ from aiohttp import web
 from agente_profesor.persistencia.almacen_supervisor import (
     AlmacenSupervisor,
 )
-from agente_profesor.seguimientos import (
-    EstadoSeguimiento,
-    Seguimiento,
-)
+from datetime import datetime, timedelta, timezone
+
+from agente_profesor.dominio import PROCEDENCIA_PUBLICA
+from agente_profesor.seguimientos import Seguimiento
 from agente_profesor.web.handlers import (
     BOM_UTF8,
     LIMITE_LOG_RECIENTES,
@@ -45,19 +45,38 @@ from agente_profesor.web.handlers import (
 
 
 # ─── Helpers ───────────────────────────────────────────────────────────────
+# Los seguimientos se construyen con el modelo del Nivel 3 (`url_destino`
+# en lugar de `jid_destino`, atajos `marcar_*` en lugar del autómata
+# agree/inform del N2, una única latencia `latencia_total_ms`).
+
+_INSTANTE_T0 = datetime(2026, 5, 16, 17, 32, 11, tzinfo=timezone.utc)
+_INSTANTE_T1 = _INSTANTE_T0 + timedelta(seconds=10)
+
 
 def _seguimiento_resuelto(id_emergencia: str = "x") -> Seguimiento:
     seguimiento = Seguimiento(
         id_emergencia=id_emergencia,
         grupo="fenix",
-        jid_destino="centralita_fenix@localhost",
+        url_destino="http://192.168.1.10:8110/a2a",
+        escenario_id="h3-e5-incendio",
+        hito_evaluado="H3-E5",
+        procedencia_escenario=PROCEDENCIA_PUBLICA,
         tipo_emergencia="incendio",
         prioridad="alta",
         descripcion="Calle Mayor 14",
     )
-    seguimiento.registrar_envio()
-    seguimiento.registrar_agree()
-    seguimiento.registrar_informe({"tipo_mensaje": "informe_resolucion"})
+    seguimiento.marcar_enviado(task_id=f"task-{id_emergencia}",
+                               instante=_INSTANTE_T0)
+    seguimiento.marcar_resuelto(
+        informe={
+            "id_emergencia": id_emergencia,
+            "tipo_emergencia": "incendio",
+            "prioridad": "alta",
+            "estado_final": "resuelta",
+            "traza_participacion": [{"rol": "bomberos"}],
+        },
+        instante=_INSTANTE_T1,
+    )
     return seguimiento
 
 
@@ -65,15 +84,17 @@ def _seguimiento_timeout(id_emergencia: str = "y") -> Seguimiento:
     seguimiento = Seguimiento(
         id_emergencia=id_emergencia,
         grupo="olivar42",
-        jid_destino="centralita_olivar42@localhost",
+        url_destino="http://192.168.1.11:8210/a2a",
+        escenario_id="h1-e2-inundacion",
+        hito_evaluado="H1-E2",
+        procedencia_escenario=PROCEDENCIA_PUBLICA,
         tipo_emergencia="inundacion",
         prioridad="media",
         descripcion="Ribera del Olivar",
     )
-    seguimiento.registrar_envio()
-    seguimiento.registrar_error(
-        EstadoSeguimiento.TIMEOUT, "No llegó agree",
-    )
+    seguimiento.marcar_enviado(task_id=f"task-{id_emergencia}",
+                               instante=_INSTANTE_T0)
+    seguimiento.marcar_timeout(instante=_INSTANTE_T1)
     return seguimiento
 
 
@@ -517,77 +538,35 @@ class TestHandlerEjecuciones:
         assert resp.status == 404
 
 
-# ─── /supervisor/api/escenarios ────────────────────────────────────────────
+# ─── /supervisor/api/escenarios — endpoint heredado del N2 ─────────────────
+# El endpoint sigue registrado por compatibilidad con tests externos pero
+# devuelve la lista vacía tras la migración a Nivel 3 (el catálogo legacy
+# `agente_profesor.escenarios._DEFINICIONES_ESCENARIOS` ya no existe). El
+# diálogo "Probar escenario" del Nivel 3 consume
+# `/supervisor/api/catalogo-escenarios` (cubierto en `test_handlers_f5.py`).
 
-class TestHandlerEscenarios:
-    """``GET /supervisor/api/escenarios`` lista el catálogo."""
+class TestHandlerEscenariosLegacy:
+    """El endpoint legacy responde 200 con lista vacía tras la migración."""
 
     @pytest.mark.asyncio
-    async def test_devuelve_lista_no_vacia(self, cliente_panel):
+    async def test_devuelve_lista_vacia(self, cliente_panel):
         resp = await cliente_panel.get("/supervisor/api/escenarios")
         assert resp.status == 200
         datos = await resp.json()
-        assert "escenarios" in datos
-        assert len(datos["escenarios"]) > 0
-
-    @pytest.mark.asyncio
-    async def test_cada_escenario_tiene_campos_completos(
-        self, cliente_panel,
-    ):
-        resp = await cliente_panel.get("/supervisor/api/escenarios")
-        datos = await resp.json()
-        for esc in datos["escenarios"]:
-            for clave in (
-                "clave", "tipo_emergencia", "prioridad",
-                "ubicacion", "descripcion",
-            ):
-                assert clave in esc
+        assert datos == {"escenarios": []}
 
 
-# ─── /supervisor/api/inyectar ──────────────────────────────────────────────
+# ─── /supervisor/api/inyectar — endpoint heredado del N2 ───────────────────
+# El handler sigue registrado pero el catálogo demo del Nivel 2 ya no
+# existe, así que toda inyección con clave concreta se rechaza por
+# "Escenario desconocido". El Nivel 3 expone
+# `/supervisor/api/probar-escenario` (cubierto en `test_handlers_f5.py`).
+# Aquí solo se prueban las defensas comunes (modo, CSRF) y el rechazo
+# del cuerpo malformado, que siguen aplicando.
 
-class TestHandlerInyectar:
-    """``POST /supervisor/api/inyectar`` (incluye defensas H6 y H7).
+class TestHandlerInyectarLegacy:
+    """Validaciones de cuerpo, modo y defensa CSRF del endpoint heredado."""
 
-    Cubre tanto la validación clásica de cuerpo y modo del manejador
-    como las dos protecciones añadidas durante la auditoría:
-    cabecera anti-CSRF (H6) y validación dura de entrada (H7).
-
-    Escenarios cubiertos:
-
-    Validación de cuerpo y modo de operación:
-
-    - ``test_falta_grupo_devuelve_400``: una petición con cuerpo
-      JSON sin la clave ``grupo`` se rechaza con 400.
-    - ``test_modo_consulta_devuelve_409``: si el supervisor está
-      en modo consulta, la inyección se rechaza con 409 porque no
-      hay agente activo al que delegar.
-
-    Defensa contra peticiones cruzadas (CSRF, hallazgo H6):
-
-    - ``test_post_sin_cabecera_xhr_devuelve_403``: una petición
-      POST sin la cabecera ``X-Requested-With: XMLHttpRequest`` se
-      rechaza con 403. Reproduce el escenario clásico de petición
-      cruzada (un HTML malicioso desde otra pestaña no puede
-      añadir cabeceras propias).
-    - ``test_finalizar_sin_cabecera_xhr_devuelve_403``: la misma
-      protección se aplica al manejador paralelo
-      ``POST /supervisor/api/finalizar``.
-
-    Validación de entrada (hallazgo H7):
-
-    - ``test_grupo_desconocido_devuelve_400_con_mensaje``: un
-      ``id_grupo`` que no está en la configuración del supervisor
-      se rechaza con 400, y el mensaje de error incluye el
-      identificador problemático para orientar al profesor.
-    - ``test_clave_escenario_desconocida_devuelve_400``: una clave
-      de escenario que no pertenece al catálogo se rechaza con 400
-      antes de invocar al comportamiento inyector.
-    """
-
-    # La cabecera anti-CSRF que el handler exige a los POST. Sin esto
-    # el endpoint responde 403, así que todos los tests de este
-    # bloque la incluyen explícitamente.
     HEADERS_XHR = {"X-Requested-With": "XMLHttpRequest"}
 
     @pytest.mark.asyncio
@@ -606,18 +585,15 @@ class TestHandlerInyectar:
         )
         assert resp.status == 409
 
-    # ── Defensa anti-CSRF (hallazgo H6) ────────────────────────────
-
     @pytest.mark.asyncio
     async def test_post_sin_cabecera_xhr_devuelve_403(
         self, cliente_panel,
     ):
-        """Un POST sin `X-Requested-With` se rechaza con 403.
+        """Un POST sin `X-Requested-With` se rechaza con 403 (defensa CSRF).
 
-        Reproduce el escenario CSRF: un HTML malicioso desde otra
-        pestaña no puede enviar cabeceras custom (las CORS-safelisted
-        son solo Content-Type/Accept/etc.), así que su POST se
-        bloquea aunque las credenciales HTTP Basic estén cacheadas.
+        Reproduce el escenario: un HTML malicioso desde otra pestaña no
+        puede enviar cabeceras custom, así que su POST se bloquea aunque
+        las credenciales HTTP Basic estén cacheadas en el navegador.
         """
         resp = await cliente_panel.post(
             "/supervisor/api/inyectar",
@@ -633,39 +609,6 @@ class TestHandlerInyectar:
     ):
         resp = await cliente_panel.post("/supervisor/api/finalizar")
         assert resp.status == 403
-
-    # ── Validación de entrada (hallazgo H7) ────────────────────────
-
-    @pytest.mark.asyncio
-    async def test_grupo_desconocido_devuelve_400_con_mensaje(
-        self, cliente_panel,
-    ):
-        """Un grupo no configurado se rechaza en el handler con 400."""
-        resp = await cliente_panel.post(
-            "/supervisor/api/inyectar",
-            json={"grupo": "no-existe"},
-            headers=self.HEADERS_XHR,
-        )
-        assert resp.status == 400
-        datos = await resp.json()
-        assert "Grupo desconocido" in datos["error"]
-        assert "no-existe" in datos["error"]
-
-    @pytest.mark.asyncio
-    async def test_clave_escenario_desconocida_devuelve_400(
-        self, cliente_panel,
-    ):
-        resp = await cliente_panel.post(
-            "/supervisor/api/inyectar",
-            json={
-                "grupo": "fenix",
-                "clave_escenario": "escenario_inventado",
-            },
-            headers=self.HEADERS_XHR,
-        )
-        assert resp.status == 400
-        datos = await resp.json()
-        assert "Escenario desconocido" in datos["error"]
 
 
 # ─── Logout HTTP Basic (hallazgo H8) ───────────────────────────────────────

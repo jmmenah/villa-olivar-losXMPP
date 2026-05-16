@@ -1429,16 +1429,24 @@ async def handler_probar_escenario(
             status=400,
         )
 
+    # El orquestador recibe objetos `GrupoEvaluado` (no ids sueltos)
+    # para que pueda leer ``url_centralita`` y demás campos del
+    # dominio sin volver a consultar el catálogo. La resolución
+    # id → GrupoEvaluado vive aquí, en el handler, porque es donde
+    # el catálogo N3 ya está disponible.
+    grupos_objetos = [
+        catalogo_n3[id_grupo] for id_grupo in grupos_destino
+    ]
     if es_colab:
         seguimientos = await orquestador.inyectar_colaborativo(
             escenario=escenario,
-            ids_grupos=grupos_destino,
+            grupos=grupos_objetos,
         )
     else:
         seguimiento_individual = (
             await orquestador.inyectar_individual(
                 escenario=escenario,
-                id_grupo=grupos_destino[0],
+                grupo=grupos_objetos[0],
             )
         )
         seguimientos = [seguimiento_individual]

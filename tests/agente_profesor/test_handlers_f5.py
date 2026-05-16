@@ -131,27 +131,33 @@ class _CargadorSimulado:
 
 
 class _OrquestadorSimulado:
-    """Simulador del :class:`OrquestadorInyeccion` de F3."""
+    """Simulador del :class:`OrquestadorInyeccion` de F3.
+
+    Reproduce la firma real del orquestador (recibe ``GrupoEvaluado``,
+    no ids sueltos) para que los tests detecten las mismas
+    inconsistencias que la integración produciría en tiempo real.
+    """
 
     def __init__(self) -> None:
         self.individual_calls: list[tuple[str, str]] = []
         self.colaborativo_calls: list[tuple[str, list[str]]] = []
 
-    async def inyectar_individual(self, *, escenario, id_grupo):
-        self.individual_calls.append((escenario.id, id_grupo))
+    async def inyectar_individual(self, *, escenario, grupo):
+        self.individual_calls.append((escenario.id, grupo.id_grupo))
         return _FakeSeguimiento(
-            id_emergencia="emer-1", grupo=id_grupo, task_id="t-1",
+            id_emergencia="emer-1", grupo=grupo.id_grupo, task_id="t-1",
         )
 
-    async def inyectar_colaborativo(self, *, escenario, ids_grupos):
-        self.colaborativo_calls.append((escenario.id, list(ids_grupos)))
+    async def inyectar_colaborativo(self, *, escenario, grupos):
+        ids = [g.id_grupo for g in grupos]
+        self.colaborativo_calls.append((escenario.id, list(ids)))
         return [
             _FakeSeguimiento(
                 id_emergencia="emer-col-1",
                 grupo=id_grupo,
                 task_id=f"t-{i}",
             )
-            for i, id_grupo in enumerate(ids_grupos, start=1)
+            for i, id_grupo in enumerate(ids, start=1)
         ]
 
 

@@ -239,22 +239,24 @@ class TestListarEjecuciones:
 # ─── Sembrado demo ─────────────────────────────────────────────────────────
 
 class TestSembradoDemo:
-    """``sembrar_demo_si_vacio`` es idempotente."""
+    """En el Nivel 3, el catálogo demo del N2 (`construir_seguimientos_demo`,
+    `grupos_demo`) ya no existe: F3 reemplazó el módulo
+    `agente_profesor.escenarios` por el paquete homónimo orientado al
+    catálogo de escenarios públicos/examen. ``sembrar_demo_si_vacio``
+    detecta esa ausencia y se desactiva sin error, por lo que la BD
+    no se siembra y el método devuelve ``False`` aunque esté vacía.
+    """
 
-    def test_siembra_si_db_vacia(self, almacen_temporal):
+    def test_sin_catalogo_demo_no_siembra(self, almacen_temporal):
         sembrada = sembrar_demo_si_vacio(almacen_temporal)
-        assert sembrada is True
-        assert almacen_temporal.hay_ejecuciones()
+        assert sembrada is False
+        assert not almacen_temporal.hay_ejecuciones()
 
-    def test_no_siembra_dos_veces(self, almacen_temporal):
+    def test_dos_invocaciones_siguen_devolviendo_false(
+        self, almacen_temporal,
+    ):
         primera = sembrar_demo_si_vacio(almacen_temporal)
         segunda = sembrar_demo_si_vacio(almacen_temporal)
-        assert primera is True
+        assert primera is False
         assert segunda is False
-        assert len(almacen_temporal.listar_ejecuciones()) == 1
-
-    def test_demo_genera_seis_seguimientos(self, almacen_temporal):
-        sembrar_demo_si_vacio(almacen_temporal)
-        ejec_id = almacen_temporal.listar_ejecuciones()[0]["id"]
-        datos = almacen_temporal.obtener_ejecucion(ejec_id)
-        assert len(datos["seguimientos"]) == 6
+        assert almacen_temporal.listar_ejecuciones() == []

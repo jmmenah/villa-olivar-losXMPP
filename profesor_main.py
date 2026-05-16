@@ -255,62 +255,47 @@ async def ejecutar_modo_activo(
     puerto: int,
     abrir_navegador: bool,
 ) -> None:
-    """Arranca el agente SPADE conectado al servidor XMPP del proyecto.
+    """Arranca el supervisor del Nivel 3 (HTTP/A2A, sin XMPP).
 
-    En esta primera etapa el agente sigue mostrando el dashboard pero
-    no añade behaviours de inyección — esos se incorporarán en una
-    iteración posterior. La conexión XMPP se establece para verificar
-    que el JID y las credenciales son correctos antes de seguir.
+    El supervisor del N3 ya no es un agente SPADE: levanta el
+    servidor aiohttp del panel y la tarea de descubrimiento periódico
+    contra el registro REST del perfil activo. El sondeo y la
+    inyección viven en módulos puros listos para cablearse en una
+    fase posterior; mientras tanto, el panel muestra la sidebar
+    acumulativa con los grupos descubiertos.
     """
-    perfil_activo = config_general.get("perfil_xmpp_activo", "local")
-    perfiles = config_general.get("perfiles_xmpp", {})
-    if perfil_activo not in perfiles:
-        logger.error(
-            "Perfil XMPP '%s' no encontrado en config.yaml",
-            perfil_activo,
-        )
-        sys.exit(1)
-    config_xmpp = perfiles[perfil_activo]
-
-    identidad = config_profesor.get("identidad", {})
-    usuario = identidad.get("usuario", "profesor_emergencias")
-    contrasena = identidad.get(
-        "contrasena", "profesor_emergencias_pass",
-    )
-
-    # Forzamos puerto del CLI sobre el del YAML para facilitar pruebas
+    # Forzamos puerto del CLI sobre el del YAML para facilitar pruebas.
     config_web = dict(config_profesor.get("web", {}))
     config_web["puerto"] = puerto
     config_supervisor = dict(config_profesor)
     config_supervisor["web"] = config_web
     config_supervisor["modo_arranque"] = MODO_ACTIVO
 
+    perfil_registro = config_supervisor.get(
+        "perfil_registro_activo", "docker",
+    )
+    perfil_info = (
+        config_supervisor.get("perfiles_registro", {})
+        .get(perfil_registro, {})
+    )
     logger.info(
-        "Modo ACTIVO — perfil XMPP '%s' (servidor: %s:%d)",
-        perfil_activo, config_xmpp.get("servidor"),
-        config_xmpp.get("puerto"),
+        "Modo ACTIVO — perfil de registro '%s' (URL: %s)",
+        perfil_registro, perfil_info.get("url_base", "—"),
     )
 
     from agente_profesor.agente_supervisor import SupervisorEmergencias
-    from utils import arrancar_agente, crear_agente
 
-    agente = crear_agente(
-        SupervisorEmergencias, usuario, contrasena, config_xmpp,
-    )
-    agente.config_supervisor = config_supervisor
-
-    await arrancar_agente(agente, config_xmpp)
+    supervisor = SupervisorEmergencias(config_supervisor)
+    await supervisor.arrancar()
 
     url = URL_DASHBOARD_PATRON.format(puerto=puerto)
     logger.info(
-        "Supervisor arrancado (JID: %s) — dashboard en %s",
-        agente.jid, url,
+        "Supervisor arrancado — dashboard en %s", url,
     )
 
     evento_parada = asyncio.Event()
-    if hasattr(agente, "web") and hasattr(agente.web, "app"):
-        agente.web.app["evento_parada"] = evento_parada
-        agente.web.app["modo"] = MODO_ACTIVO
+    if supervisor._runner_web is not None:  # noqa: SLF001
+        supervisor._runner_web.app["evento_parada"] = evento_parada  # noqa: SLF001
 
     bucle = asyncio.get_running_loop()
     registrar_senales_parada(bucle, evento_parada)
@@ -321,8 +306,7 @@ async def ejecutar_modo_activo(
     logger.info("Pulsa Ctrl+C o el botón Finalizar para detener.")
     await evento_parada.wait()
 
-    await agente.detener()
-    await agente.stop()
+    await supervisor.detener()
     logger.info("Supervisor detenido correctamente.")
 
 
