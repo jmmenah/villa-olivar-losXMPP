@@ -100,6 +100,18 @@ cada una en esta rama:
 > profesor habilita el modo examen copiando los YAML al directorio
 > antes de la sesión y lo deshabilita borrándolos al terminar.
 
+> **Estado del catálogo.** El catálogo público está **materializado**
+> con **37 escenarios YAML** versionados que cubren los seis hitos
+> del documento `doc/HITOS_EVALUACION.md` (9 H1 + 8 H2 + 5 H3 +
+> 5 H4 + 5 H5 + 5 H6; 30 individuales + 7 colaborativos). Cada
+> escenario lleva un comentario pedagógico que explica qué demuestra
+> el grupo si la prueba pasa y qué errores típicos detecta. El
+> catálogo de examen local del profesor contiene además las
+> **53 pruebas no anunciadas** del §2 del documento de hitos
+> (20 latencia + 15 completitud + 10 precisión + 5 malformadas +
+> 3 negociación); estos YAML viven en `escenarios/examen/` y
+> **no se versionan** (`.gitignore` con `examen/*.yaml`).
+
 Componentes que se **conservan** del Nivel 2 con cambios menores
 (plan §8.3): persistencia SQLite (`persistencia/`), autómata de
 seguimientos (`seguimientos.py`), catálogo determinista
@@ -993,6 +1005,44 @@ descargar las tablas a la carta sin esperar al cierre.
 | El botón *Lanzar* está deshabilitado en un colaborativo | No hay suficientes grupos inyectables (presencia ≠ AUSENTE) para alcanzar `grupos_minimos`. |
 | La pestaña *Modo examen* no aparece | La carpeta `escenarios/examen/` está vacía o los YAML son inválidos. Pulsa *Recargar catálogos* para forzar el escaneo. |
 | *Recargar catálogos* responde 422 | Algún YAML del catálogo público es inválido. La respuesta lista los problemas; corrige el fichero indicado. |
+
+### 11.9. Catálogo de escenarios disponibles
+
+El catálogo público está materializado y se carga automáticamente
+desde `agente_profesor/escenarios/publicos/`. Cada YAML incluye una
+cabecera con comentario pedagógico que enumera el escenario del
+documento `doc/HITOS_EVALUACION.md` (rama `desarrollo-nivel3`) al
+que corresponde, qué demuestra el grupo si la prueba cierra
+correctamente y qué errores típicos detecta.
+
+**Resumen por hito** (37 escenarios públicos):
+
+| Hito | Escenarios | Modalidad | Ejemplos representativos |
+|------|------------|-----------|--------------------------|
+| H1 — Infraestructura A2A + Centralita        | 9 (E1–E9) | individuales | Incendio básico, accidente leve, derrame químico, inundación, entrada degenerada, derrumbe, alarma sin confirmar, alerta breve tras error, dos emergencias en un texto |
+| H2 — Tres agentes con comunicación           | 8 (E1–E8) | individuales | Envío a un único especialista (Bomberos, Sanitario, Municipal), cadena con dependencia (Bomberos→Sanitario), paralelo sin dependencia, robo sin heridos (NO Sanitario), validación Pydantic, fallo localizado |
+| H3 — Cinco agentes con coordinación          | 5 (E1–E5) | individuales | Cuatro roles (accidente compuesto), dos roles (robo con herido), los cinco roles (concentración multitudinaria), resolución sin registro, privado indispensable |
+| H4 — Contract Net y respuesta al coordinador | 5 (E1–E5) | individuales | CFP entre unidades de Bomberos, `input-required` por datos faltantes, contrato estricto, reintento del ganador, ciclo de vida observable |
+| H5 — Interoperabilidad y cascada             | 5 (E1–E5) | colaborativos (`grupos_minimos: 2`–`3`) | Despliegue policial extenso, emergencia sanitaria masiva, cascada química con víctimas, selección entre proveedores externos, compatibilidad inversa entre vecinos |
+| H6 — Excelencia y robustez                   | 5 (E1–E5) | 3 individuales + 2 colaborativos | Petición degenerada, modalidad A+B mixta (colab.), streaming SSE en Task larga, caída de socio externo (colab.), latencia bajo umbrales |
+
+**Catálogo de examen del profesor** (53 escenarios locales, no
+versionados): vive en `agente_profesor/escenarios/examen/` y
+materializa las cinco categorías de pruebas no anunciadas del §2
+del documento de hitos:
+
+| Categoría del documento | Pruebas | Hito asociado | Qué mide |
+|---|---|---|---|
+| §2.5 Latencia      | 20 | H6-E50..E69 | Tiempo medio, P95 y tasa de éxito sobre peticiones simples variadas (todos los tipos del catálogo) |
+| §2.6 Completitud   | 15 | H3-E50..E64 | Campos obligatorios del informe, agentes participantes, coherencia subtarea↔rol |
+| §2.7 Precisión     | 10 | H1-E50..E59 | Clasificación correcta, prioridad adecuada, especialistas correctos sin sobre-despacho |
+| §2.8 Malformadas   |  5 | H6-E70..E74 | Estabilidad del agente, Task `failed` con mensaje, registro de error tras petición hostil |
+| §2.9 Negociación   |  3 | H4-E50..E52 | Propuesta válida, comparación de propuestas, ejecución del ganador (Contract Net) |
+
+El profesor copia los 53 YAML a la carpeta `examen/` antes de la
+sesión real y los borra al terminar; mientras estén presentes, el
+banner *"Modo examen activo"* y la pestaña *Modo examen* del diálogo
+los expondrán automáticamente.
 
 ---
 
