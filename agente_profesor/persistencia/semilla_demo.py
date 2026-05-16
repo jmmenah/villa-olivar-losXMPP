@@ -11,13 +11,26 @@ Es seguro llamarla múltiples veces: solo siembra si la tabla
 import logging
 from datetime import datetime, timedelta
 
-from agente_profesor.escenarios import (
-    construir_seguimientos_demo,
-    grupos_demo,
-)
 from agente_profesor.persistencia.almacen_supervisor import (
     AlmacenSupervisor,
 )
+
+# El catálogo demo del Nivel 2 (`construir_seguimientos_demo`,
+# `grupos_demo`) vivía en el módulo `agente_profesor.escenarios`. En
+# F3 ese módulo se reemplazó por el paquete homónimo orientado al
+# Nivel 3 (catálogo público + examen), que no expone los helpers
+# demo. Se importan de forma defensiva para que la cadena de imports
+# de la capa web no se rompa cuando el supervisor del Nivel 3 ya no
+# los necesita. Si los nombres no están disponibles, la siembra demo
+# queda desactivada (`sembrar_demo_si_vacio` devuelve ``False``).
+try:
+    from agente_profesor.escenarios import (  # type: ignore[attr-defined]
+        construir_seguimientos_demo,
+        grupos_demo,
+    )
+    _SEMILLA_DEMO_DISPONIBLE = True
+except ImportError:
+    _SEMILLA_DEMO_DISPONIBLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +53,12 @@ def sembrar_demo_si_vacio(almacen: AlmacenSupervisor) -> bool:
         BD ya tenía datos previos.
     """
     sembrada = False
-    if almacen.hay_ejecuciones():
+    if not _SEMILLA_DEMO_DISPONIBLE:
+        logger.debug(
+            "Catálogo demo del Nivel 2 no disponible tras la "
+            "migración a Nivel 3; siembra omitida.",
+        )
+    elif almacen.hay_ejecuciones():
         logger.debug("BD ya inicializada, no se siembra demo")
     else:
         seguimientos = construir_seguimientos_demo()

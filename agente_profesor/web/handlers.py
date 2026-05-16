@@ -43,6 +43,9 @@ from aiohttp import web
 from agente_profesor.persistencia.almacen_supervisor import (
     AlmacenSupervisor,
 )
+from agente_profesor.web.serializacion_n3 import (
+    serializar_grupos_y_estados,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +92,9 @@ def _limite_panel(agente, atributo: str, defecto: int) -> int:
     return resultado
 
 ESTADOS_OK = frozenset({"RESUELTO"})
-ESTADOS_KO = frozenset({"RECHAZADO", "TIMEOUT", "FALLIDO"})
+ESTADOS_KO = frozenset({
+    "RECHAZADO", "TIMEOUT", "FALLIDO", "INCOMPLETO",
+})
 
 _TIPOS_CSV_VALIDOS = ("seguimientos", "resumen", "log")
 
@@ -260,13 +265,21 @@ def _seguimientos_como_dicts(agente) -> list[dict]:
 
 
 def _resumen_metricas(seguimientos: list[dict]) -> dict:
-    """Calcula el resumen agregado a partir de seguimientos en dict."""
+    """Calcula el resumen agregado a partir de seguimientos en dict.
+
+    En el Nivel 3 el autómata de :class:`Seguimiento` colapsa la fase
+    intermedia *agree* del Nivel 2 en un único terminal HTTP. La
+    métrica de latencia queda reducida a ``latencia_total_ms``
+    (alerta → informe). El cálculo de ``por_estado``, ``por_grupo`` y
+    ``por_tipo`` no cambia respecto al N2 porque las claves del dict
+    serializado siguen siendo ``estado``, ``grupo`` y
+    ``tipo_emergencia``.
+    """
     total = len(seguimientos)
     por_estado: dict[str, int] = {}
     por_grupo: dict[str, int] = {}
     por_tipo: dict[str, int] = {}
-    latencias_agree: list[int] = []
-    latencias_informe: list[int] = []
+    latencias_total: list[int] = []
     ok = 0
     ko = 0
 
@@ -281,12 +294,9 @@ def _resumen_metricas(seguimientos: list[dict]) -> dict:
             ok += 1
         if estado in ESTADOS_KO:
             ko += 1
-        lat_agree = seguimiento.get("latencia_agree_ms")
-        lat_informe = seguimiento.get("latencia_informe_ms")
-        if lat_agree is not None:
-            latencias_agree.append(lat_agree)
-        if lat_informe is not None:
-            latencias_informe.append(lat_informe)
+        lat_total = seguimiento.get("latencia_total_ms")
+        if lat_total is not None:
+            latencias_total.append(lat_total)
 
     resultado = {
         "total": total,
@@ -295,8 +305,7 @@ def _resumen_metricas(seguimientos: list[dict]) -> dict:
         "por_estado": por_estado,
         "por_grupo": por_grupo,
         "por_tipo": por_tipo,
-        "latencia_agree_ms": _percentiles(latencias_agree),
-        "latencia_informe_ms": _percentiles(latencias_informe),
+        "latencia_total_ms": _percentiles(latencias_total),
     }
     return resultado
 
@@ -318,9 +327,19 @@ def _percentiles(valores: list[int]) -> dict:
 
 
 def _construir_estado(agente, modo_app: str = "") -> dict:
-    """Construye el JSON de estado completo del supervisor en vivo."""
+    """Construye el JSON de estado completo del supervisor en vivo.
+
+    Para los grupos y los estados de los agentes se aplica el
+    serializador del Nivel 3 (``serializar_grupos_y_estados``) cuando
+    el agente expone el catálogo N3 (``registro_grupos_evaluados``,
+    diccionario ``{id_grupo: GrupoEvaluado}`` mantenido por la tarea
+    de descubrimiento de F1 y enriquecido por la de sondeo de F2).
+    Cuando ese atributo aún no existe (supervisor del Nivel 2 sin
+    cablear el descubrimiento), se cae al formato heredado: la lista
+    ``agente.grupos`` se reenvía tal cual y ``estados_agentes`` se
+    aplana desde ``agente.estados_agentes`` como hasta ahora.
+    """
     seguimientos = _seguimientos_como_dicts(agente)
-    grupos = list(getattr(agente, "grupos", []))
     tope_log = _limite_panel(
         agente, "limite_log_recientes_panel", LIMITE_LOG_RECIENTES,
     )
@@ -334,10 +353,22 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         agente, "es_agente_vivo", True,
     )
 
-    # Estados de los agentes (sondeo de telemetría). Lo aplanamos a
-    # lista porque el frontend lo consume así.
-    estados_agentes_dict = getattr(agente, "estados_agentes", {}) or {}
-    estados_agentes = list(estados_agentes_dict.values())
+    catalogo_n3 = getattr(agente, "registro_grupos_evaluados", None)
+    if catalogo_n3:
+        serializado = serializar_grupos_y_estados(
+            catalogo_n3, seguimientos,
+        )
+        grupos = serializado["grupos"]
+        estados_agentes = serializado["estados_agentes"]
+    else:
+        # Compatibilidad con el supervisor todavía no migrado: el
+        # backend produce un sidebar plano sin presencia y la pestaña
+        # *Estados de agentes* se alimenta del diccionario heredado.
+        grupos = list(getattr(agente, "grupos", []))
+        estados_agentes_dict = (
+            getattr(agente, "estados_agentes", {}) or {}
+        )
+        estados_agentes = list(estados_agentes_dict.values())
 
     ahora = _ahora_aware()
     resultado = {
@@ -602,27 +633,35 @@ async def handler_detalle_ejecucion(
 # ─── Exportación CSV ────────────────────────────────────────────────────────
 
 def _csv_seguimientos(seguimientos: list[dict]) -> str:
-    """Genera el CSV de la tabla de seguimientos."""
+    """Genera el CSV de la tabla de seguimientos.
+
+    El conjunto de columnas corresponde al autómata del Nivel 3: el
+    seguimiento expone un único instante de cierre (``instante_informe``)
+    y una única latencia (``latencia_total_ms``). Las columnas de
+    trazabilidad al hito evaluado (``escenario_id``, ``hito_evaluado``)
+    permiten al profesor cruzar el CSV con la rúbrica.
+    """
     salida = io.StringIO()
     escritor = csv.writer(salida)
     escritor.writerow([
-        "id_emergencia", "grupo", "estado", "tipo_emergencia",
-        "prioridad", "instante_envio", "instante_agree",
-        "instante_informe", "latencia_agree_ms",
-        "latencia_informe_ms", "error",
+        "id_emergencia", "grupo", "estado", "escenario_id",
+        "hito_evaluado", "procedencia_escenario", "tipo_emergencia",
+        "prioridad", "instante_envio", "instante_informe",
+        "latencia_total_ms", "error",
     ])
     for s in seguimientos:
         escritor.writerow([
             s.get("id_emergencia", ""),
             s.get("grupo", ""),
             s.get("estado", ""),
+            s.get("escenario_id", ""),
+            s.get("hito_evaluado", ""),
+            s.get("procedencia_escenario", ""),
             s.get("tipo_emergencia", ""),
             s.get("prioridad", ""),
             s.get("instante_envio") or "",
-            s.get("instante_agree") or "",
             s.get("instante_informe") or "",
-            s.get("latencia_agree_ms") or "",
-            s.get("latencia_informe_ms") or "",
+            s.get("latencia_total_ms") or "",
             s.get("error") or "",
         ])
     resultado = salida.getvalue()

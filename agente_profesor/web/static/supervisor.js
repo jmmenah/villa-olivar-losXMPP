@@ -39,8 +39,7 @@
         seguimientos: [],
         resumen: { total: 0, ok: 0, ko: 0,
                    por_estado: {}, por_grupo: {}, por_tipo: {},
-                   latencia_agree_ms: { mediana: 0, p95: 0, maximo: 0 },
-                   latencia_informe_ms: { mediana: 0, p95: 0, maximo: 0 } },
+                   latencia_total_ms: { mediana: 0, p95: 0, maximo: 0 } },
         estados_agentes: [],
         log: [],
         timestamp: "",
@@ -167,9 +166,18 @@
         estado.grupos.forEach((grupo) => {
             const opcion = document.createElement("option");
             opcion.value = grupo.id;
-            opcion.textContent = grupo.nombre
+            const etiqueta = grupo.nombre
                 ? `${grupo.id} — ${grupo.nombre}`
                 : grupo.id;
+            // Regla §7.2: si la Centralita no figura en el registro,
+            // el grupo deja de ser inyectable. Lo mostramos en el
+            // selector con la leyenda "Centralita caída" para que el
+            // profesor entienda por qué la opción aparece deshabilitada.
+            const inyectable = grupo.inyectable !== false;
+            opcion.disabled = !inyectable;
+            opcion.textContent = inyectable
+                ? etiqueta
+                : `${etiqueta} (Centralita caída)`;
             select.appendChild(opcion);
         });
     }
@@ -620,34 +628,69 @@
             id: "",
             nombre: "Vista general",
             descripcion: "Resumen agregado de todos los grupos",
-        }, totalSeguimientos(), totalOK(), totalKO());
+            esVistaGeneral: true,
+        }, totalSeguimientos(), totalOK(), totalKO(), 0);
         cont.appendChild(vistaGeneral);
 
+        // La barra lateral es **acumulativa**: la lista `estado.grupos`
+        // viene del serializador N3 (§7.2) y conserva los grupos que se
+        // hayan descubierto al menos una vez en la sesión, aunque su
+        // presencia actual sea AUSENTE. No se reordena por presencia
+        // para no agitar la vista entre rondas.
         for (const grupo of estado.grupos) {
-            const seguimientos = seguimientosDeGrupo(grupo.id);
-            const ok = seguimientos.filter(esOK).length;
-            const ko = seguimientos.filter(esKO).length;
+            const total = grupo.seguimientos_total
+                ?? seguimientosDeGrupo(grupo.id).length;
+            const ok = grupo.seguimientos_ok
+                ?? seguimientosDeGrupo(grupo.id).filter(esOK).length;
+            const ko = grupo.seguimientos_ko
+                ?? seguimientosDeGrupo(grupo.id).filter(esKO).length;
+            const operativos = grupo.publicos_operativos ?? 0;
             cont.appendChild(
-                crearItemGrupo(grupo, seguimientos.length, ok, ko),
+                crearItemGrupo(grupo, total, ok, ko, operativos),
             );
         }
     }
 
-    function crearItemGrupo(grupo, total, ok, ko) {
+    function crearItemGrupo(grupo, total, ok, ko, publicosOperativos) {
         const div = document.createElement("div");
         div.className = "sv-grupo-item";
         if (grupoActivo === grupo.id) div.classList.add("active");
 
+        // Indicador de presencia §7.2 (centrado en la Centralita).
+        // En la Vista general el indicador no aplica.
+        const presencia = grupo.esVistaGeneral
+            ? null
+            : (grupo.presencia || "activo");
+        if (presencia !== null) {
+            div.classList.add(`sv-grupo-presencia-${presencia}`);
+        }
+
         const nombre = grupo.nombre || grupo.id || "Vista general";
-        const meta = grupo.jid_centralita || grupo.descripcion || "—";
+        const indicadorHTML = presencia === null
+            ? ""
+            : `<span class="sv-presencia-dot sv-presencia-${presencia}"
+                       title="${escaparHTML(textoPresencia(grupo))}"
+                       aria-label="${escaparHTML(textoPresencia(grupo))}"
+                  ></span>`;
+        const metaHTML = grupo.esVistaGeneral
+            ? escaparHTML(grupo.descripcion || "—")
+            : escaparHTML(composicionResumida(grupo));
+
+        const operativosPillHTML = grupo.esVistaGeneral
+            ? ""
+            : `<span class="sv-pill">${publicosOperativos} púb. op.</span>`;
 
         div.innerHTML = `
-            <div class="sv-grupo-nombre">${escaparHTML(nombre)}</div>
-            <div class="sv-grupo-meta">${escaparHTML(meta)}</div>
+            <div class="sv-grupo-cabecera">
+                ${indicadorHTML}
+                <span class="sv-grupo-nombre">${escaparHTML(nombre)}</span>
+            </div>
+            <div class="sv-grupo-meta">${metaHTML}</div>
             <div class="sv-grupo-pills">
                 <span class="sv-pill">${total} segs</span>
                 <span class="sv-pill ok">${ok} OK</span>
                 <span class="sv-pill ko">${ko} KO</span>
+                ${operativosPillHTML}
             </div>
         `;
         div.addEventListener("click", () => {
@@ -655,6 +698,44 @@
             renderizarTodo();
         });
         return div;
+    }
+
+    // Texto que describe la presencia del grupo en el registro.
+    // Se usa en el atributo `title` y `aria-label` del dot indicador
+    // para que un lector de pantalla anuncie el estado completo.
+    function textoPresencia(grupo) {
+        const presencia = grupo.presencia || "activo";
+        const rolCaido = grupo.rol_caido;
+        let texto;
+        if (presencia === "activo") {
+            texto = "Activo en el registro";
+        } else if (presencia === "parcial") {
+            texto = rolCaido
+                ? `Parcial — falta el especialista público "${rolCaido}"`
+                : "Parcial — falta algún especialista público esperado";
+        } else {
+            const desde = grupo.instante_ultima_presencia
+                ? ` (caída desde ${formatearISO(
+                      grupo.instante_ultima_presencia,
+                  )})`
+                : "";
+            texto = `Centralita ausente del registro${desde}`;
+        }
+        return texto;
+    }
+
+    // Resumen de la composición pública observada para la entrada
+    // de la barra lateral. Cuando aún no se ha observado ningún
+    // público, se usa el placeholder "—" para no dejar la línea vacía.
+    function composicionResumida(grupo) {
+        const composicion = grupo.composicion_publica_observada || [];
+        let resumen;
+        if (composicion.length === 0) {
+            resumen = "—";
+        } else {
+            resumen = composicion.join(" + ");
+        }
+        return resumen;
     }
 
     // ── Métricas (cabecera del panel) ────────────────────────────
@@ -668,12 +749,8 @@
         const ko = seguimientos.filter(esKO).length;
         const enCurso = seguimientos.length - ok - ko;
 
-        const latAgree = mediana(
-            seguimientos.map((s) => s.latencia_agree_ms)
-                .filter((v) => v != null),
-        );
-        const latInforme = mediana(
-            seguimientos.map((s) => s.latencia_informe_ms)
+        const latTotal = mediana(
+            seguimientos.map((s) => s.latencia_total_ms)
                 .filter((v) => v != null),
         );
 
@@ -686,12 +763,9 @@
               sub: porcentaje(ko, seguimientos.length) },
             { label: "En curso", value: enCurso, claseExtra: "warn",
               sub: porcentaje(enCurso, seguimientos.length) },
-            { label: "Latencia agree (mediana)",
-              value: formatearMs(latAgree),
-              sub: "request → agree" },
-            { label: "Latencia informe (mediana)",
-              value: formatearMs(latInforme),
-              sub: "agree → inform" },
+            { label: "Latencia total (mediana)",
+              value: formatearMs(latTotal),
+              sub: "alerta → informe" },
         ];
 
         for (const t of tarjetas) {
@@ -710,7 +784,28 @@
 
         let descripcion = "Resumen agregado de todos los grupos";
         if (grupoActivo) {
-            descripcion = "Seguimientos del grupo seleccionado";
+            // En vista por grupo (§7.2) la cabecera expone la
+            // composición pública observada (centralita + especialistas
+            // presentes) y, a título informativo, los roles privados
+            // esperados deducidos por el contrato del §4.
+            const grupoSel = estado.grupos.find(
+                (g) => g.id === grupoActivo,
+            );
+            if (grupoSel) {
+                const composicion = (
+                    grupoSel.composicion_publica_observada || []
+                ).join(" + ") || "—";
+                const privados = (
+                    grupoSel.roles_privados_esperados || []
+                ).join(", ");
+                descripcion = `Composición pública: ${composicion}`;
+                if (privados) {
+                    descripcion +=
+                        ` · privados esperados: ${privados}`;
+                }
+            } else {
+                descripcion = "Seguimientos del grupo seleccionado";
+            }
         }
         if (ejecucionSeleccionada !== VALOR_EN_VIVO) {
             const select = document.getElementById("sv-ejecucion-select");
@@ -773,7 +868,12 @@
             if (el) el.textContent = String(valor);
         };
         set("seguimientos", segs.length);
-        set("estados", estado.grupos.length);
+        // En la pestaña *Estados* el badge cuenta los públicos sondeados
+        // del filtro activo: en Vista general son todos; con un grupo
+        // seleccionado, solo los del grupo.
+        const publicos = (estado.estados_agentes || [])
+            .filter((e) => !grupoActivo || e.grupo === grupoActivo);
+        set("estados", publicos.length);
         set("resumen", Object.keys(estado.resumen.por_estado || {}).length);
         set("log", estado.log.length);
     }
@@ -817,6 +917,11 @@
     // correspondiente: la cabecera y el cuerpo se generan a partir
     // de aquí, sin tocar el HTML de la tabla.
 
+    // En N3 el autómata de seguimientos colapsa la fase agree/inform
+    // del N2 en un único terminal HTTP. La tabla de seguimientos refleja
+    // esa simplificación: una sola latencia (`latencia_total_ms`) y los
+    // metadatos del escenario evaluado (hito, procedencia) para que el
+    // profesor identifique de un vistazo qué hito se está probando.
     const COLUMNAS_SEGUIMIENTOS = [
         {
             etiqueta: "ID",
@@ -826,6 +931,14 @@
             },
         },
         { etiqueta: "Grupo", render: (s) => escaparHTML(s.grupo) },
+        {
+            etiqueta: "Hito",
+            render: (s) => escaparHTML(s.hito_evaluado || "—"),
+        },
+        {
+            etiqueta: "Escenario",
+            render: (s) => escaparHTML(s.escenario_id || "—"),
+        },
         { etiqueta: "Tipo", render: (s) => escaparHTML(s.tipo_emergencia) },
         { etiqueta: "Prioridad", render: (s) => escaparHTML(s.prioridad) },
         {
@@ -835,31 +948,41 @@
                 + `${escaparHTML(s.estado)}</span>`,
         },
         {
-            etiqueta: "Latencia agree",
-            render: (s) => formatearMs(s.latencia_agree_ms),
-        },
-        {
-            etiqueta: "Latencia inform",
-            render: (s) => formatearMs(s.latencia_informe_ms),
+            etiqueta: "Latencia total",
+            render: (s) => formatearMs(s.latencia_total_ms),
         },
     ];
 
+    // Plan §7.3: la pestaña *Estados de agentes* del Nivel 3 está
+    // reservada a los **públicos** (Centralita + dos especialistas
+    // públicos del grupo). Los privados no se sondean y solo aparecen
+    // como etiqueta informativa en la cabecera del grupo, no aquí.
     const COLUMNAS_ESTADOS = [
         { etiqueta: "Grupo", render: (e) => escaparHTML(e.grupo) },
         { etiqueta: "Rol", render: (e) => escaparHTML(e.rol) },
         {
-            etiqueta: "JID",
-            render: (e) => `<span class="sv-id">${escaparHTML(e.jid)}</span>`,
+            etiqueta: "URL A2A",
+            render: (e) =>
+                `<span class="sv-id">${escaparHTML(e.url_a2a || "—")}</span>`,
         },
-        { etiqueta: "Estado", render: (e) => escaparHTML(e.estado) },
+        {
+            etiqueta: "Estado observado",
+            render: (e) =>
+                `<span class="sv-estado-tag `
+                + `${claseCSSSegura(e.estado_observado || "sin_sondear")}">`
+                + `${escaparHTML(e.estado_observado || "sin_sondear")}</span>`,
+        },
+        {
+            etiqueta: "Detalle",
+            render: (e) => escaparHTML(e.detalle_estado || "—"),
+        },
         {
             etiqueta: "Emergencia actual",
             render: (e) => escaparHTML(e.emergencia_actual || "—"),
         },
-        { etiqueta: "Latencia", render: (e) => formatearMs(e.latencia_ms) },
         {
             etiqueta: "Último sondeo",
-            render: (e) => escaparHTML(formatearISO(e.marca_temporal)),
+            render: (e) => escaparHTML(formatearISO(e.ultima_observacion)),
         },
     ];
 
@@ -964,12 +1087,16 @@
                     <div class="sv-stat-value">${r.ko}</div>
                 </div>
                 <div class="sv-stat">
-                    <div class="sv-stat-label">Latencia agree (P95)</div>
-                    <div class="sv-stat-value">${formatearMs(r.latencia_agree_ms.p95)}</div>
+                    <div class="sv-stat-label">Latencia total (P95)</div>
+                    <div class="sv-stat-value">${formatearMs(
+                        (r.latencia_total_ms || {}).p95,
+                    )}</div>
                 </div>
                 <div class="sv-stat">
-                    <div class="sv-stat-label">Latencia informe (P95)</div>
-                    <div class="sv-stat-value">${formatearMs(r.latencia_informe_ms.p95)}</div>
+                    <div class="sv-stat-label">Latencia total (máximo)</div>
+                    <div class="sv-stat-value">${formatearMs(
+                        (r.latencia_total_ms || {}).maximo,
+                    )}</div>
                 </div>
             </div>
         `;

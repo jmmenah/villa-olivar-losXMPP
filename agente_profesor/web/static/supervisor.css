@@ -486,6 +486,49 @@ code, pre {
 .sv-pill.ko  { color: var(--ko);  border-color: var(--ko);  background: var(--ko-bg); }
 .sv-pill.warn { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
 
+/* ─── Indicador de presencia §7.2 (centrado en la Centralita) ────────────
+   El círculo va junto al nombre del grupo en la barra lateral. El color
+   refleja la presencia: verde (activo) · ámbar (parcial) · rojo (ausente).
+   El borde lateral izquierdo del item refuerza el estado para los grupos
+   no inyectables (ausente), donde además el cursor pasa a "no drop" para
+   anticipar al profesor que la opción "Probar escenario" estará bloqueada. */
+.sv-grupo-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+
+.sv-presencia-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+
+.sv-presencia-activo   { background: var(--ok);   }
+.sv-presencia-parcial  { background: var(--warn); }
+.sv-presencia-ausente  { background: var(--ko);   }
+
+.sv-grupo-presencia-ausente {
+    border-left: 3px solid var(--ko);
+    padding-left: 9px;
+    opacity: 0.85;
+}
+
+.sv-grupo-presencia-parcial {
+    border-left: 3px solid var(--warn);
+    padding-left: 9px;
+}
+
+/* ─── Estados observados del sondeo A2A (pestaña Estados de agentes) ──── */
+.sv-estado-tag.operativo   { color: var(--ok);   border-color: var(--ok);   background: var(--ok-bg); }
+.sv-estado-tag.degradado   { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+.sv-estado-tag.no_responde { color: var(--ko);   border-color: var(--ko);   background: var(--ko-bg); }
+.sv-estado-tag.sin_sondear { color: var(--muted); border-color: var(--muted); background: transparent; }
+
 .sv-sidebar-info {
     margin-top: 22px;
     padding: 12px;
