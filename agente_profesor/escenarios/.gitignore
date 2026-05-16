@@ -1,0 +1,6 @@
+# Los YAML del catálogo de examen NO se versionan: el profesor los
+# copia a esta carpeta solo el día de la prueba y los elimina al
+# terminar. El .gitkeep mantiene la carpeta para que el cargador
+# encuentre la estructura aunque esté vacía.
+examen/*.yaml
+examen/*.yml

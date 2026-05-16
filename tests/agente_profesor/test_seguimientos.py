@@ -1,267 +1,213 @@
-"""Tests del autómata ``Seguimiento``.
+"""Tests del autómata ``Seguimiento`` del Nivel 3 (fase F3).
 
-Verifican las transiciones permitidas, las que deben rechazarse
-(estado terminal o transición no contemplada por el grafo), las
-métricas de latencia y la serialización a dict que consume el
-dashboard.
-
-Son tests puros: no requieren SPADE, ni red, ni servidor XMPP.
+Cubren las transiciones del autómata simplificado del N3 (sin
+fase ``ACEPTADO``), los atajos ``marcar_*`` y los nuevos campos
+de trazabilidad (`escenario_id`, `hito_evaluado`,
+`procedencia_escenario`, `task_id`, `traza_participacion`).
 """
-from datetime import datetime, timedelta
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from agente_profesor.dominio import (
+    PROCEDENCIA_EXAMEN,
+    PROCEDENCIA_PUBLICA,
+)
 from agente_profesor.seguimientos import (
     ESTADOS_OK,
     ESTADOS_TERMINALES,
     EstadoSeguimiento,
+    EventoTimeline,
     Seguimiento,
 )
 
 
-# ─── Helper de fabricación ─────────────────────────────────────────────────
-
-def _construir_seguimiento(**overrides) -> Seguimiento:
-    """Devuelve un Seguimiento con valores por defecto coherentes."""
-    base = {
-        "id_emergencia": "test-id-123",
-        "grupo": "fenix",
-        "jid_destino": "centralita_fenix@localhost",
-        "tipo_emergencia": "incendio",
-        "prioridad": "alta",
-        "descripcion": "Calle Mayor 14 — humo denso",
-    }
-    base.update(overrides)
-    return Seguimiento(**base)
+INSTANTE_T0 = datetime(2026, 5, 30, 17, 32, 11, tzinfo=timezone.utc)
+INSTANTE_T1 = INSTANTE_T0 + timedelta(seconds=15)
 
 
-# ─── Estado inicial ────────────────────────────────────────────────────────
-
-class TestEstadoInicial:
-    """El seguimiento se construye en estado PREPARADO."""
-
-    def test_estado_inicial_es_preparado(self):
-        seguimiento = _construir_seguimiento()
-        assert seguimiento.estado == EstadoSeguimiento.PREPARADO
-
-    def test_eventos_iniciales_estan_vacios(self):
-        seguimiento = _construir_seguimiento()
-        assert seguimiento.eventos == []
-
-    def test_instantes_arranque_son_none(self):
-        seguimiento = _construir_seguimiento()
-        assert seguimiento.instante_envio is None
-        assert seguimiento.instante_agree is None
-        assert seguimiento.instante_informe is None
-
-    def test_no_es_terminal_al_inicio(self):
-        seguimiento = _construir_seguimiento()
-        assert not seguimiento.es_terminal()
+def _crear_seguimiento_preparado(
+    *, es_colaborativo: bool = False,
+) -> Seguimiento:
+    """Construye un seguimiento recién creado, en estado PREPARADO."""
+    return Seguimiento(
+        id_emergencia="emer-uuid",
+        grupo="fenix",
+        url_destino="http://192.168.1.10:8110",
+        escenario_id="h3-e5-incendio",
+        hito_evaluado="H3-E5",
+        procedencia_escenario=PROCEDENCIA_PUBLICA,
+        descripcion="Incendio con víctima",
+        es_colaborativo=es_colaborativo,
+    )
 
 
-# ─── Transiciones positivas ────────────────────────────────────────────────
+@pytest.mark.hito_3
+class TestEstadosTerminales:
+    """Verifica el conjunto de estados terminales del Nivel 3."""
 
-class TestTransicionesValidas:
-    """Cada transición permitida del autómata."""
-
-    def test_preparado_a_enviado(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        assert seguimiento.estado == EstadoSeguimiento.ENVIADO
-        assert seguimiento.instante_envio is not None
-
-    def test_enviado_a_aceptado(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_agree()
-        assert seguimiento.estado == EstadoSeguimiento.ACEPTADO
-        assert seguimiento.instante_agree is not None
-
-    def test_aceptado_a_resuelto(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_agree()
-        seguimiento.registrar_informe({"tipo_mensaje": "informe_resolucion"})
-        assert seguimiento.estado == EstadoSeguimiento.RESUELTO
-        assert seguimiento.informe is not None
-
-    def test_secuencia_completa_genera_eventos_timeline(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_agree()
-        seguimiento.registrar_informe({"k": "v"})
-        # Tres transiciones registradas en la línea de tiempo.
-        tipos = [e.tipo for e in seguimiento.eventos]
-        assert tipos == [
-            "estado:ENVIADO",
-            "estado:ACEPTADO",
-            "estado:RESUELTO",
-        ]
-
-
-# ─── Transiciones a estados terminales de error ─────────────────────────────
-
-class TestTransicionesAError:
-    """Desde cualquier estado transitorio se puede ir a un terminal KO."""
-
-    @pytest.mark.parametrize("destino_error", [
-        EstadoSeguimiento.TIMEOUT,
-        EstadoSeguimiento.RECHAZADO,
-        EstadoSeguimiento.FALLIDO,
-    ])
-    def test_desde_preparado_a_error(self, destino_error):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_error(destino_error, "motivo de prueba")
-        assert seguimiento.estado == destino_error
-        assert seguimiento.error == "motivo de prueba"
-
-    @pytest.mark.parametrize("destino_error", [
-        EstadoSeguimiento.TIMEOUT,
-        EstadoSeguimiento.RECHAZADO,
-        EstadoSeguimiento.FALLIDO,
-    ])
-    def test_desde_enviado_a_error(self, destino_error):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_error(destino_error, "fallo")
-        assert seguimiento.estado == destino_error
-
-    @pytest.mark.parametrize("destino_error", [
-        EstadoSeguimiento.TIMEOUT,
-        EstadoSeguimiento.RECHAZADO,
-        EstadoSeguimiento.FALLIDO,
-    ])
-    def test_desde_aceptado_a_error(self, destino_error):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_agree()
-        seguimiento.registrar_error(destino_error, "fallo")
-        assert seguimiento.estado == destino_error
-
-
-# ─── Transiciones inválidas ────────────────────────────────────────────────
-
-class TestTransicionesInvalidas:
-    """El autómata rechaza saltos no contemplados por el grafo."""
-
-    def test_estado_terminal_no_admite_transicion(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_error(
-            EstadoSeguimiento.TIMEOUT, "sin agree",
-        )
-        ok = seguimiento.transicionar(EstadoSeguimiento.RESUELTO)
-        assert ok is False
-        assert seguimiento.estado == EstadoSeguimiento.TIMEOUT
-
-    def test_no_se_puede_saltar_de_preparado_a_resuelto(self):
-        seguimiento = _construir_seguimiento()
-        ok = seguimiento.transicionar(EstadoSeguimiento.RESUELTO)
-        assert ok is False
-        assert seguimiento.estado == EstadoSeguimiento.PREPARADO
-
-    def test_no_se_puede_saltar_de_preparado_a_aceptado(self):
-        seguimiento = _construir_seguimiento()
-        ok = seguimiento.transicionar(EstadoSeguimiento.ACEPTADO)
-        assert ok is False
-
-    def test_no_se_puede_saltar_de_enviado_a_resuelto(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        ok = seguimiento.transicionar(EstadoSeguimiento.RESUELTO)
-        assert ok is False
-        assert seguimiento.estado == EstadoSeguimiento.ENVIADO
-
-
-# ─── Métricas de latencia ──────────────────────────────────────────────────
-
-class TestLatencias:
-    """Cálculo de latencias en milisegundos."""
-
-    def test_latencia_agree_es_none_sin_agree(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        assert seguimiento.latencia_agree_ms() is None
-
-    def test_latencia_agree_se_calcula_correctamente(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.instante_envio = datetime(2026, 5, 1, 12, 0, 0)
-        seguimiento.instante_agree = (
-            seguimiento.instante_envio + timedelta(milliseconds=350)
-        )
-        assert seguimiento.latencia_agree_ms() == 350
-
-    def test_latencia_informe_es_none_sin_informe(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        seguimiento.registrar_agree()
-        assert seguimiento.latencia_informe_ms() is None
-
-    def test_latencia_informe_se_calcula_desde_agree(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.instante_agree = datetime(2026, 5, 1, 12, 0, 0)
-        seguimiento.instante_informe = (
-            seguimiento.instante_agree + timedelta(seconds=12)
-        )
-        assert seguimiento.latencia_informe_ms() == 12_000
-
-
-# ─── Conjuntos de estados ──────────────────────────────────────────────────
-
-class TestConjuntosEstados:
-    """Los conjuntos exportados son coherentes con el grafo."""
-
-    def test_terminales_incluyen_los_cuatro_finales(self):
+    def test_los_cinco_terminales_estan_incluidos(self) -> None:
         assert ESTADOS_TERMINALES == frozenset({
             EstadoSeguimiento.RESUELTO,
             EstadoSeguimiento.RECHAZADO,
             EstadoSeguimiento.TIMEOUT,
             EstadoSeguimiento.FALLIDO,
+            EstadoSeguimiento.INCOMPLETO,
         })
 
-    def test_estados_ok_solo_contiene_resuelto(self):
+    def test_solo_resuelto_cuenta_como_ok(self) -> None:
+        """`INCOMPLETO` no es OK aunque haya llegado un informe."""
         assert ESTADOS_OK == frozenset({EstadoSeguimiento.RESUELTO})
 
-    def test_es_terminal_marca_correctamente_los_estados_finales(self):
-        for estado in ESTADOS_TERMINALES:
-            seguimiento = _construir_seguimiento(estado=estado)
-            assert seguimiento.es_terminal()
+    def test_aceptado_ya_no_es_un_estado_valido(self) -> None:
+        """El N3 colapsa agree/inform: el estado ACEPTADO desaparece."""
+        valores = {v.value for v in EstadoSeguimiento}
+        assert "ACEPTADO" not in valores
 
 
-# ─── Serialización a dict ──────────────────────────────────────────────────
+@pytest.mark.hito_3
+class TestAutomataTransiciones:
+    """Verifica que el autómata solo permite las transiciones legales."""
 
+    def test_preparado_a_enviado(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        assert seg.transicionar(EstadoSeguimiento.ENVIADO)
+        assert seg.estado == EstadoSeguimiento.ENVIADO
+
+    def test_enviado_a_resuelto(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.transicionar(EstadoSeguimiento.ENVIADO)
+        assert seg.transicionar(EstadoSeguimiento.RESUELTO)
+        assert seg.es_terminal()
+
+    @pytest.mark.parametrize("destino", [
+        EstadoSeguimiento.RECHAZADO,
+        EstadoSeguimiento.TIMEOUT,
+        EstadoSeguimiento.FALLIDO,
+        EstadoSeguimiento.INCOMPLETO,
+    ])
+    def test_enviado_a_cualquier_terminal_de_error(self, destino) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.transicionar(EstadoSeguimiento.ENVIADO)
+        assert seg.transicionar(destino)
+        assert seg.es_terminal()
+
+    def test_preparado_a_terminal_no_legal_no_transiciona(self) -> None:
+        """No se puede ir de PREPARADO a RESUELTO sin pasar por ENVIADO."""
+        seg = _crear_seguimiento_preparado()
+        assert not seg.transicionar(EstadoSeguimiento.RESUELTO)
+        assert seg.estado == EstadoSeguimiento.PREPARADO
+
+    def test_preparado_a_fallido_si_la_inyeccion_nunca_se_emite(self) -> None:
+        """Desde PREPARADO sí se permite saltar a FALLIDO (no salió de inyección)."""
+        seg = _crear_seguimiento_preparado()
+        assert seg.transicionar(EstadoSeguimiento.FALLIDO)
+        assert seg.estado == EstadoSeguimiento.FALLIDO
+
+    def test_un_terminal_no_admite_mas_transiciones(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.transicionar(EstadoSeguimiento.ENVIADO)
+        seg.transicionar(EstadoSeguimiento.RESUELTO)
+        assert not seg.transicionar(EstadoSeguimiento.FALLIDO)
+        assert seg.estado == EstadoSeguimiento.RESUELTO
+
+
+@pytest.mark.hito_3
+class TestAtajosMarcar:
+    """Verifica los atajos `marcar_*` que el inyector y el vigilante usan."""
+
+    def test_marcar_enviado_avanza_estado_y_anota_task_id(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        ok = seg.marcar_enviado(task_id="task-1", instante=INSTANTE_T0)
+        assert ok and seg.estado == EstadoSeguimiento.ENVIADO
+        assert seg.task_id == "task-1"
+        assert seg.instante_envio == INSTANTE_T0
+
+    def test_marcar_resuelto_actualiza_traza_clasificacion_y_latencia(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.marcar_enviado(task_id="task-1", instante=INSTANTE_T0)
+        informe = {
+            "id_emergencia": "emer-uuid",
+            "tipo_emergencia": "incendio",
+            "prioridad": "alta",
+            "estado_final": "resuelta",
+            "traza_participacion": [
+                {"agente_id": "x", "accion": "recibir_alerta"},
+                {"agente_id": "y", "accion": "evaluar_situacion"},
+            ],
+        }
+        ok = seg.marcar_resuelto(informe=informe, instante=INSTANTE_T1)
+        assert ok and seg.estado == EstadoSeguimiento.RESUELTO
+        assert seg.tipo_emergencia == "incendio"
+        assert seg.prioridad == "alta"
+        assert len(seg.traza_participacion) == 2
+        assert seg.latencia_total_ms == 15000  # 15 s
+
+    def test_marcar_incompleto_conserva_informe_pero_marca_motivo(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.marcar_enviado(task_id="t", instante=INSTANTE_T0)
+        informe = {
+            "id_emergencia": "emer-uuid",
+            "tipo_emergencia": "incendio",
+            "prioridad": "alta",
+            "estado_final": "resuelta",
+            "traza_participacion": [],
+        }
+        seg.marcar_incompleto(
+            informe=informe, instante=INSTANTE_T1,
+            motivo="traza_participacion vacía",
+        )
+        assert seg.estado == EstadoSeguimiento.INCOMPLETO
+        assert seg.error == "traza_participacion vacía"
+        assert seg.informe is not None
+
+    def test_marcar_rechazado_pone_motivo_y_no_informe(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.marcar_enviado(task_id="t", instante=INSTANTE_T0)
+        seg.marcar_rechazado(motivo="Task failed", instante=INSTANTE_T1)
+        assert seg.estado == EstadoSeguimiento.RECHAZADO
+        assert seg.error == "Task failed"
+        assert seg.informe is None
+
+    def test_marcar_timeout_pone_error_y_avanza_al_terminal(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.marcar_enviado(task_id="t", instante=INSTANTE_T0)
+        seg.marcar_timeout(instante=INSTANTE_T1)
+        assert seg.estado == EstadoSeguimiento.TIMEOUT
+        assert seg.error is not None and "timeout" in seg.error.lower()
+
+
+@pytest.mark.hito_3
 class TestSerializacion:
-    """``a_dict()`` produce el esquema documentado del dashboard."""
+    """`a_dict()` exporta el seguimiento al panel."""
 
-    def test_a_dict_contiene_campos_obligatorios(self):
-        seguimiento = _construir_seguimiento()
-        datos = seguimiento.a_dict()
-        for clave in (
-            "id_emergencia", "grupo", "jid_destino", "estado",
-            "tipo_emergencia", "prioridad", "descripcion",
-            "instante_creacion", "instante_envio", "instante_agree",
-            "instante_informe", "latencia_agree_ms",
-            "latencia_informe_ms", "informe", "error", "eventos",
-        ):
-            assert clave in datos, f"Falta el campo '{clave}'"
+    def test_serializa_todos_los_campos_de_trazabilidad_n3(self) -> None:
+        seg = _crear_seguimiento_preparado()
+        seg.marcar_enviado(task_id="t", instante=INSTANTE_T0)
+        seg.marcar_resuelto(
+            informe={
+                "id_emergencia": "emer-uuid",
+                "tipo_emergencia": "incendio",
+                "prioridad": "alta",
+                "estado_final": "resuelta",
+                "traza_participacion": [{"accion": "x"}],
+            },
+            instante=INSTANTE_T1,
+        )
+        snapshot = seg.a_dict()
+        assert snapshot["escenario_id"] == "h3-e5-incendio"
+        assert snapshot["hito_evaluado"] == "H3-E5"
+        assert snapshot["procedencia_escenario"] == PROCEDENCIA_PUBLICA
+        assert snapshot["task_id"] == "t"
+        assert snapshot["es_colaborativo"] is False
+        assert snapshot["latencia_total_ms"] == 15000
+        assert snapshot["traza_participacion"] == [{"accion": "x"}]
 
-    def test_estado_se_serializa_como_string(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        datos = seguimiento.a_dict()
-        assert datos["estado"] == "ENVIADO"
-
-    def test_eventos_se_serializan_como_lista(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        datos = seguimiento.a_dict()
-        assert isinstance(datos["eventos"], list)
-        assert len(datos["eventos"]) == 1
-        assert datos["eventos"][0]["tipo"] == "estado:ENVIADO"
-
-    def test_a_dict_serializa_instantes_como_iso(self):
-        seguimiento = _construir_seguimiento()
-        seguimiento.registrar_envio()
-        datos = seguimiento.a_dict()
-        # ISO 8601 contiene 'T' como separador entre fecha y hora.
-        assert "T" in datos["instante_envio"]
-        assert "T" in datos["instante_creacion"]
+    def test_diferencia_procedencia_examen(self) -> None:
+        seg = Seguimiento(
+            id_emergencia="x", grupo="g", url_destino="http://x",
+            escenario_id="e", hito_evaluado="H5-E1",
+            procedencia_escenario=PROCEDENCIA_EXAMEN,
+        )
+        assert seg.a_dict()["procedencia_escenario"] == PROCEDENCIA_EXAMEN

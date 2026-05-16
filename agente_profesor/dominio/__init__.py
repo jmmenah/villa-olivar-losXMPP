@@ -20,6 +20,18 @@ con Pydantic) porque:
   ceremonia de los modelos Pydantic.
 """
 
+from agente_profesor.dominio.escenario import (
+    CoordinacionRequerida,
+    CriterioAceptacion,
+    ESTADOS_FINALES_VALIDOS,
+    Escenario,
+    MODALIDAD_COLABORATIVA,
+    MODALIDAD_INDIVIDUAL,
+    PROCEDENCIA_EXAMEN,
+    PROCEDENCIA_PUBLICA,
+    coordinacion_colaborativa,
+    coordinacion_individual,
+)
 from agente_profesor.dominio.grupo_evaluado import (
     AgentePublico,
     EstadoObservado,
@@ -33,11 +45,21 @@ from agente_profesor.dominio.grupo_evaluado import (
 
 __all__ = (
     "AgentePublico",
+    "CoordinacionRequerida",
+    "CriterioAceptacion",
+    "ESTADOS_FINALES_VALIDOS",
+    "Escenario",
     "EstadoObservado",
     "GrupoEvaluado",
+    "MODALIDAD_COLABORATIVA",
+    "MODALIDAD_INDIVIDUAL",
+    "PROCEDENCIA_EXAMEN",
+    "PROCEDENCIA_PUBLICA",
     "PresenciaRegistro",
     "ROLES_ESPECIALISTAS",
     "ROL_CENTRALITA",
+    "coordinacion_colaborativa",
+    "coordinacion_individual",
     "deducir_roles_privados_esperados",
     "determinar_presencia",
 )

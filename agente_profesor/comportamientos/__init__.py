@@ -33,6 +33,12 @@ from agente_profesor.comportamientos.descubrimiento_a2a import (
     TareaDescubrimiento,
     actualizar_catalogo_de_grupos,
 )
+from agente_profesor.comportamientos.inyector import (
+    ClienteInyectorAlertas,
+    OrquestadorInyeccion,
+    ResultadoInyeccion,
+    aplicar_resultado_a_seguimiento,
+)
 from agente_profesor.comportamientos.sondeo import (
     ClienteSondeoPublicos,
     ResultadoSondeo,
@@ -45,13 +51,17 @@ from agente_profesor.comportamientos.vigilante import (
 )
 
 __all__ = (
+    "ClienteInyectorAlertas",
     "ClienteRegistroSupervisor",
     "ClienteSondeoPublicos",
+    "OrquestadorInyeccion",
+    "ResultadoInyeccion",
     "ResultadoSondeo",
     "TareaDescubrimiento",
     "TareaSondeoPeriodico",
     "TareaVigilanciaSeguimientos",
     "actualizar_catalogo_de_grupos",
     "aplicar_estado_observado",
+    "aplicar_resultado_a_seguimiento",
     "debe_caducar_seguimiento",
 )

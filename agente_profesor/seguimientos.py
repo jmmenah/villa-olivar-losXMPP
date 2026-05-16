@@ -1,59 +1,77 @@
-"""Autómata de seguimiento de incidentes del supervisor.
+"""Autómata de seguimiento de incidentes del supervisor (Nivel 3).
 
-Cada vez que el supervisor inyecta un incidente a un grupo, crea una
-instancia de ``Seguimiento`` que avanza por un autómata determinista.
-Esta pieza es la columna vertebral del estado del agente y vive en su
-propio módulo para poder probarse de forma aislada (tests puros, sin
-SPADE ni red).
+Cada vez que el supervisor inyecta un escenario a la Centralita de
+un grupo, crea una instancia de :class:`Seguimiento` que avanza
+por un autómata determinista. Esta pieza es la columna vertebral
+del estado del agente y vive en su propio módulo para poder
+probarse de forma aislada (tests puros, sin red).
 
-Estados (terminales en mayúsculas, transitorios en negrita):
+A diferencia del Nivel 2, en el Nivel 3 **no hay fase ``ACEPTADO``**:
+la respuesta A2A llega en la propia llamada ``tasks/send``
+(contrato §3) y deja de existir el ciclo intermedio ``agree`` /
+``inform`` de FIPA. Los estados quedan así:
 
-- ``PREPARADO``  → ``ENVIADO``  → ``ACEPTADO``  → ``RESUELTO``  (OK)
-                              ↘  ``RECHAZADO``                   (KO)
-                              ↘  ``TIMEOUT``                     (KO)
-                              ↘  ``FALLIDO``                     (KO)
+- ``PREPARADO``  → ``ENVIADO``  → ``RESUELTO``    (OK total o parcial)
+                              ↘  ``RECHAZADO``    (Task failed)
+                              ↘  ``TIMEOUT``      (sin respuesta a tiempo)
+                              ↘  ``FALLIDO``      (informe ilegible o sin traza)
+
+El módulo añade también los campos de trazabilidad que F3 introduce
+en el supervisor:
+
+- ``escenario_id``: identificador del escenario del catálogo
+  inyectado (publico/examen).
+- ``hito_evaluado``: código del hito al que pertenece el escenario.
+- ``procedencia_escenario``: ``"publico"`` o ``"examen"`` (plan
+  §8.1 y §8.4).
+- ``task_id``: UUID de la ``Task`` A2A del ``tasks/send``.
+- ``traza_participacion``: lista de eventos del
+  ``InformeResolucion`` recibido (contrato §4.2).
 
 Cada transición queda registrada con marca temporal para que la
 interfaz web pueda mostrar la línea de tiempo del seguimiento.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
-
-# ─── Constantes simbólicas ──────────────────────────────────────────────────
-
-TIMEOUT_AGREE_DEFECTO = 5.0
-TIMEOUT_INFORME_DEFECTO = 90.0
+from agente_profesor.dominio import (
+    PROCEDENCIA_PUBLICA,
+)
 
 
 # ─── Enumeración de estados del autómata ────────────────────────────────────
 
 class EstadoSeguimiento(str, Enum):
-    """Estados posibles del seguimiento de un incidente.
+    """Estados posibles del seguimiento de un incidente del Nivel 3.
 
     Los valores se almacenan como cadenas en mayúsculas para que se
-    serialicen tal cual en la API JSON del dashboard.
+    serialicen tal cual en la API JSON del panel.
     """
     PREPARADO = "PREPARADO"
     ENVIADO = "ENVIADO"
-    ACEPTADO = "ACEPTADO"
     RESUELTO = "RESUELTO"
     RECHAZADO = "RECHAZADO"
     TIMEOUT = "TIMEOUT"
     FALLIDO = "FALLIDO"
+    INCOMPLETO = "INCOMPLETO"
 
 
-# Conjunto de estados terminales (no admiten más transiciones)
+# Conjunto de estados terminales (no admiten más transiciones).
 ESTADOS_TERMINALES: frozenset[EstadoSeguimiento] = frozenset({
     EstadoSeguimiento.RESUELTO,
     EstadoSeguimiento.RECHAZADO,
     EstadoSeguimiento.TIMEOUT,
     EstadoSeguimiento.FALLIDO,
+    EstadoSeguimiento.INCOMPLETO,
 })
 
-# Estados terminales considerados "OK" para los resúmenes
+# Estados terminales considerados "OK" en los agregados del panel.
+# RESUELTO cuenta como OK; INCOMPLETO no (el informe llegó pero le
+# faltaba la traza).
 ESTADOS_OK: frozenset[EstadoSeguimiento] = frozenset({
     EstadoSeguimiento.RESUELTO,
 })
@@ -65,22 +83,22 @@ ESTADOS_OK: frozenset[EstadoSeguimiento] = frozenset({
 class EventoTimeline:
     """Una entrada de la línea de tiempo de un seguimiento.
 
-    Cada transición de estado y cada mensaje XMPP relevante se
-    registra como un evento con marca temporal absoluta. La interfaz
-    web los muestra en el detalle de cada incidente.
+    Cada transición de estado y cada hito relevante se registra
+    como un evento con marca temporal absoluta. La interfaz web
+    los muestra en el detalle de cada incidente.
     """
+
     instante: datetime
     tipo: str
     detalle: str
 
-    def a_dict(self) -> dict:
-        """Serializa el evento para enviarlo al dashboard."""
-        resultado = {
+    def a_dict(self) -> dict[str, str]:
+        """Serializa el evento para enviarlo al panel."""
+        return {
             "instante": self.instante.isoformat(),
             "tipo": self.tipo,
             "detalle": self.detalle,
         }
-        return resultado
 
 
 # ─── Seguimiento — pieza central del autómata ───────────────────────────────
@@ -89,43 +107,77 @@ class EventoTimeline:
 class Seguimiento:
     """Estado de un incidente inyectado por el supervisor.
 
-    Atributos:
-        id_emergencia: UUID v4 generado por el supervisor.
-        grupo: Etiqueta legible del grupo destino (no el JID completo).
-        jid_destino: JID de la Centralita del grupo.
-        tipo_emergencia: Tipo del incidente (``incendio``, ``inundacion``,
-            ...).
-        prioridad: Prioridad del incidente.
-        descripcion: Descripción breve para mostrar en la tabla.
+    Atributos identificativos:
+        id_emergencia: UUID v4 generado por el supervisor en el
+            momento de la inyección. Coincide con el campo
+            ``id_emergencia`` del ``AlertaEmergencia`` enviado y
+            con el del ``InformeResolucion`` recibido.
+        grupo: Identificador del grupo destino (campo ``grupo`` del
+            registro REST).
+        url_destino: URL A2A de la Centralita del grupo a la que se
+            envió el ``tasks/send`` (sustituye al ``jid_destino``
+            del Nivel 2).
+
+    Atributos del escenario inyectado:
+        escenario_id: ``id`` del :class:`Escenario` que se inyectó.
+        hito_evaluado: Código del hito asociado al escenario.
+        procedencia_escenario: ``"publico"`` o ``"examen"``.
+        tipo_emergencia: Resultado de la clasificación que devuelva
+            la Centralita en el ``InformeResolucion``.
+        prioridad: Resultado de la asignación de prioridad de la
+            Centralita.
+        descripcion: Texto legible del escenario (típicamente la
+            ``descripcion`` del YAML, no la clasificación).
+
+    Atributos de transporte A2A:
+        task_id: UUID de la ``Task`` A2A del ``tasks/send``.
+        es_colaborativo: ``True`` cuando el seguimiento pertenece a
+            un lote colaborativo multi-grupo.
+
+    Atributos de estado:
         estado: Estado actual del autómata.
-        instante_envio: Instante en que se envió el ``request``.
-        instante_agree: Instante en que se recibió el ``agree`` (o
-            ``None`` si aún no llegó).
-        instante_informe: Instante en que se recibió el ``inform`` (o
-            ``None`` si aún no llegó).
-        informe: Cuerpo del ``InformeResolucion`` recibido como dict
-            serializable, o ``None``.
+        instante_creacion: Cuando se construyó el seguimiento.
+        instante_envio: Cuando se envió el ``tasks/send`` (None si
+            todavía no se ha enviado).
+        instante_informe: Cuando se recibió el ``InformeResolucion``.
+        informe: Cuerpo del ``InformeResolucion`` como dict
+            serializable (None si aún no llegó).
+        traza_participacion: Lista de eventos extraída del campo
+            ``traza_participacion`` del informe (contrato §4.2).
         error: Descripción del error si el estado terminal es
-            ``FALLIDO`` o ``TIMEOUT``. ``None`` si no hubo error.
+            ``FALLIDO``, ``TIMEOUT``, ``RECHAZADO`` o
+            ``INCOMPLETO``.
         eventos: Línea de tiempo del seguimiento.
     """
 
+    # Identificadores
     id_emergencia: str
     grupo: str
-    jid_destino: str
-    tipo_emergencia: str
-    prioridad: str
-    descripcion: str
+    url_destino: str
+
+    # Escenario inyectado
+    escenario_id: str
+    hito_evaluado: str
+    procedencia_escenario: str = PROCEDENCIA_PUBLICA
+    tipo_emergencia: str = ""
+    prioridad: str = ""
+    descripcion: str = ""
+
+    # Transporte A2A
+    task_id: str = ""
+    es_colaborativo: bool = False
+
+    # Estado
     estado: EstadoSeguimiento = EstadoSeguimiento.PREPARADO
     instante_creacion: datetime = field(default_factory=datetime.now)
     instante_envio: Optional[datetime] = None
-    instante_agree: Optional[datetime] = None
     instante_informe: Optional[datetime] = None
-    informe: Optional[dict] = None
+    informe: Optional[dict[str, Any]] = None
+    traza_participacion: list[dict[str, Any]] = field(default_factory=list)
     error: Optional[str] = None
     eventos: list[EventoTimeline] = field(default_factory=list)
 
-    # ── Transiciones del autómata ───────────────────────────────────────
+    # ── Transiciones del autómata ───────────────────────────────────────────
 
     def transicionar(
         self, nuevo_estado: EstadoSeguimiento, detalle: str = "",
@@ -136,13 +188,15 @@ class Seguimiento:
             ``True`` si la transición se aplicó, ``False`` si era
             inválida (estado terminal o transición no permitida).
         """
-        permitida = self.estado not in ESTADOS_TERMINALES \
+        permitida = (
+            self.estado not in ESTADOS_TERMINALES
             and self._transicion_es_valida(nuevo_estado)
-
+        )
         if permitida:
             self.estado = nuevo_estado
-            self._registrar(f"estado:{nuevo_estado.value}", detalle)
-
+            self._registrar(
+                f"estado:{nuevo_estado.value}", detalle,
+            )
         return permitida
 
     def _transicion_es_valida(
@@ -150,136 +204,147 @@ class Seguimiento:
     ) -> bool:
         """Comprueba si una transición concreta está permitida.
 
-        El autómata es lineal con tres ramas terminales: desde
-        cualquier estado transitorio se puede ir a un terminal de
-        error; desde ``ACEPTADO`` se puede además ir a ``RESUELTO``.
+        El autómata del Nivel 3 es lineal con cinco ramas
+        terminales: desde ``PREPARADO`` se puede ir a ``ENVIADO``
+        o directamente a ``FALLIDO`` (si la inyección no se llega
+        a emitir, p. ej. por error de configuración); desde
+        ``ENVIADO`` se va a cualquiera de los terminales.
         """
-        permitida = False
-
         if self.estado == EstadoSeguimiento.PREPARADO:
-            permitida = destino in {
+            permitidos = {
                 EstadoSeguimiento.ENVIADO,
-                EstadoSeguimiento.TIMEOUT,
-                EstadoSeguimiento.RECHAZADO,
                 EstadoSeguimiento.FALLIDO,
             }
-        elif self.estado == EstadoSeguimiento.ENVIADO:
-            permitida = destino in {
-                EstadoSeguimiento.ACEPTADO,
-                EstadoSeguimiento.RECHAZADO,
-                EstadoSeguimiento.TIMEOUT,
-                EstadoSeguimiento.FALLIDO,
-            }
-        elif self.estado == EstadoSeguimiento.ACEPTADO:
-            permitida = destino in {
-                EstadoSeguimiento.RESUELTO,
-                EstadoSeguimiento.RECHAZADO,
-                EstadoSeguimiento.TIMEOUT,
-                EstadoSeguimiento.FALLIDO,
-            }
+            return destino in permitidos
+        if self.estado == EstadoSeguimiento.ENVIADO:
+            return destino in ESTADOS_TERMINALES
+        return False
 
-        return permitida
-
-    def registrar_envio(self) -> None:
-        """Marca el instante de envío del ``request`` y transiciona."""
-        self.instante_envio = datetime.now()
-        self.transicionar(
-            EstadoSeguimiento.ENVIADO,
-            "request enviado a la Centralita",
-        )
-
-    def registrar_agree(self) -> None:
-        """Marca el instante en que se recibió el ``agree``."""
-        self.instante_agree = datetime.now()
-        self.transicionar(
-            EstadoSeguimiento.ACEPTADO,
-            "agree recibido dentro de plazo",
-        )
-
-    def registrar_informe(self, informe: dict) -> None:
-        """Marca el instante en que se recibió el ``inform`` válido."""
-        self.instante_informe = datetime.now()
-        self.informe = informe
-        self.transicionar(
-            EstadoSeguimiento.RESUELTO,
-            "InformeResolucion válido recibido",
-        )
-
-    def registrar_error(
-        self, estado_destino: EstadoSeguimiento, mensaje: str,
-    ) -> None:
-        """Lleva el seguimiento a un estado terminal de error."""
-        self.error = mensaje
-        self.transicionar(estado_destino, mensaje)
-
-    def _registrar(self, tipo: str, detalle: str) -> None:
-        """Añade una entrada a la línea de tiempo."""
-        evento = EventoTimeline(
-            instante=datetime.now(),
-            tipo=tipo,
-            detalle=detalle,
-        )
-        self.eventos.append(evento)
-
-    # ── Métricas derivadas ──────────────────────────────────────────────
-
-    def latencia_agree_ms(self) -> Optional[int]:
-        """Tiempo en milisegundos entre el envío y el ``agree``.
-
-        Returns:
-            Latencia en ms, o ``None`` si aún no se ha recibido el
-            ``agree``.
-        """
-        resultado: Optional[int] = None
-        if self.instante_envio is not None \
-                and self.instante_agree is not None:
-            delta = self.instante_agree - self.instante_envio
-            resultado = int(delta.total_seconds() * 1000)
-        return resultado
-
-    def latencia_informe_ms(self) -> Optional[int]:
-        """Tiempo en milisegundos entre el ``agree`` y el ``inform``."""
-        resultado: Optional[int] = None
-        if self.instante_agree is not None \
-                and self.instante_informe is not None:
-            delta = self.instante_informe - self.instante_agree
-            resultado = int(delta.total_seconds() * 1000)
-        return resultado
+    # ── Atajos legibles ─────────────────────────────────────────────────────
 
     def es_terminal(self) -> bool:
-        """¿El seguimiento ha alcanzado un estado terminal?"""
-        resultado = self.estado in ESTADOS_TERMINALES
-        return resultado
+        """Atajo para los manejadores: el seguimiento ha cerrado."""
+        return self.estado in ESTADOS_TERMINALES
 
-    # ── Serialización para la API JSON del dashboard ────────────────────
+    def marcar_enviado(self, *, task_id: str, instante: datetime) -> bool:
+        """Registra el envío del ``tasks/send`` y transiciona a ENVIADO."""
+        self.task_id = task_id
+        self.instante_envio = instante
+        return self.transicionar(
+            EstadoSeguimiento.ENVIADO,
+            detalle=f"tasks/send id={task_id}",
+        )
 
-    def a_dict(self) -> dict:
-        """Serializa el seguimiento al esquema público del dashboard.
+    def marcar_resuelto(
+        self, *, informe: dict[str, Any], instante: datetime,
+    ) -> bool:
+        """Registra un ``InformeResolucion`` válido y transiciona a RESUELTO."""
+        self.informe = dict(informe)
+        self.instante_informe = instante
+        self.traza_participacion = list(informe.get("traza_participacion", []))
+        self.tipo_emergencia = str(informe.get("tipo_emergencia", "")) or self.tipo_emergencia
+        self.prioridad = str(informe.get("prioridad", "")) or self.prioridad
+        return self.transicionar(
+            EstadoSeguimiento.RESUELTO,
+            detalle=f"estado_final={informe.get('estado_final', '?')}",
+        )
 
-        El esquema coincide con el documentado en
-        ``docs/agente_profesor/caracteristicas_para_tests_grupo.md``
-        (sección 7.6) para que los tests del grupo puedan consumirlo
-        sin acoplarse a detalles internos.
+    def marcar_incompleto(
+        self, *, informe: dict[str, Any], instante: datetime,
+        motivo: str = "traza_participacion ausente o vacía",
+    ) -> bool:
+        """Informe llegó pero no cumple el contrato: transición a INCOMPLETO."""
+        self.informe = dict(informe)
+        self.instante_informe = instante
+        self.traza_participacion = list(informe.get("traza_participacion", []))
+        self.error = motivo
+        return self.transicionar(
+            EstadoSeguimiento.INCOMPLETO, detalle=motivo,
+        )
+
+    def marcar_rechazado(
+        self, *, motivo: str, instante: datetime,
+    ) -> bool:
+        """`Task` terminó en ``failed``: transición a RECHAZADO."""
+        self.instante_informe = instante
+        self.error = motivo
+        return self.transicionar(
+            EstadoSeguimiento.RECHAZADO, detalle=motivo,
+        )
+
+    def marcar_fallido(
+        self, *, motivo: str, instante: datetime,
+    ) -> bool:
+        """Cuerpo no interpretable o error del cliente: FALLIDO."""
+        self.instante_informe = instante
+        self.error = motivo
+        return self.transicionar(
+            EstadoSeguimiento.FALLIDO, detalle=motivo,
+        )
+
+    def marcar_timeout(self, *, instante: datetime) -> bool:
+        """Sin respuesta dentro del plazo: transición a TIMEOUT."""
+        self.error = "timeout sin InformeResolucion"
+        return self.transicionar(
+            EstadoSeguimiento.TIMEOUT,
+            detalle="superado el plazo de espera",
+        )
+
+    # ── Métricas ────────────────────────────────────────────────────────────
+
+    @property
+    def latencia_total_ms(self) -> Optional[int]:
+        """Milisegundos entre el envío y el cierre del seguimiento.
+
+        ``None`` si el seguimiento no se ha enviado todavía o si no
+        ha alcanzado un estado terminal.
         """
-        resultado = {
+        if (
+            self.instante_envio is None
+            or self.instante_informe is None
+        ):
+            return None
+        delta = self.instante_informe - self.instante_envio
+        return int(delta.total_seconds() * 1000)
+
+    # ── Serialización ───────────────────────────────────────────────────────
+
+    def a_dict(self) -> dict[str, Any]:
+        """Vuelca el seguimiento a un dict serializable para la API JSON."""
+        resultado: dict[str, Any] = {
             "id_emergencia": self.id_emergencia,
             "grupo": self.grupo,
-            "jid_destino": self.jid_destino,
-            "estado": self.estado.value,
+            "url_destino": self.url_destino,
+            "escenario_id": self.escenario_id,
+            "hito_evaluado": self.hito_evaluado,
+            "procedencia_escenario": self.procedencia_escenario,
             "tipo_emergencia": self.tipo_emergencia,
             "prioridad": self.prioridad,
             "descripcion": self.descripcion,
+            "task_id": self.task_id,
+            "es_colaborativo": self.es_colaborativo,
+            "estado": self.estado.value,
             "instante_creacion": self.instante_creacion.isoformat(),
-            "instante_envio": self.instante_envio.isoformat()
-                if self.instante_envio is not None else None,
-            "instante_agree": self.instante_agree.isoformat()
-                if self.instante_agree is not None else None,
-            "instante_informe": self.instante_informe.isoformat()
-                if self.instante_informe is not None else None,
-            "latencia_agree_ms": self.latencia_agree_ms(),
-            "latencia_informe_ms": self.latencia_informe_ms(),
-            "informe": self.informe,
+            "instante_envio": (
+                self.instante_envio.isoformat()
+                if self.instante_envio else None
+            ),
+            "instante_informe": (
+                self.instante_informe.isoformat()
+                if self.instante_informe else None
+            ),
+            "latencia_total_ms": self.latencia_total_ms,
             "error": self.error,
-            "eventos": [e.a_dict() for e in self.eventos],
+            "informe": self.informe,
+            "traza_participacion": list(self.traza_participacion),
+            "eventos": [evento.a_dict() for evento in self.eventos],
         }
         return resultado
+
+    # ── Auxiliar privada ────────────────────────────────────────────────────
+
+    def _registrar(self, tipo: str, detalle: str) -> None:
+        """Añade una entrada a la línea de tiempo."""
+        self.eventos.append(EventoTimeline(
+            instante=datetime.now(), tipo=tipo, detalle=detalle,
+        ))
