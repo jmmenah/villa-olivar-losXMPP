@@ -105,9 +105,19 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
         {
           "type": "data",
           "data": {
-            "id_emergencia": "EMG-2026-001",
-            "resultado": "resuelta",
-            "agentes_participantes": ["bomberos", "sanitario"]
+            "id_emergencia": "2efae4fb-ef5e-5920-989d-957b9a511bff",
+            "tipo_emergencia": "incendio",
+            "prioridad": "alta",
+            "estado_final": "resuelta",
+            "informes_especialistas": [
+              {"rol": "bomberos", "completado": true, "acciones_realizadas": []},
+              {"rol": "sanitario", "completado": true, "acciones_realizadas": []}
+            ],
+            "traza_participacion": [
+              {"instante": "2026-05-30T17:32:11.300Z", "agente_id": "centralita_fenix",
+               "rol": "centralita", "visibilidad": "publico",
+               "accion": "recibir_alerta", "detalle": "Alerta recibida"}
+            ]
           }
         }
       ]
@@ -120,9 +130,9 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
         {
           "type": "data",
           "data": {
-            "tipo_emergencia": "incendio",
-            "ubicacion": {"direccion": "Calle Mayor 5, Villa Olivar"},
-            "prioridad": "alta"
+            "id_emergencia": "2efae4fb-ef5e-5920-989d-957b9a511bff",
+            "texto": "Incendio en calle Mayor 5, Villa Olivar",
+            "ubicacion": {"direccion": "Calle Mayor 5, Villa Olivar"}
           }
         }
       ]
@@ -130,6 +140,13 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
   ]
 }
 ```
+
+> Los campos del `DataPart` siguen los modelos Pydantic
+> `AlertaEmergencia` e `InformeResolucion` del paquete
+> [`contrato/`](../contrato/) (rama `evaluacion-profesor`). La
+> Centralita es responsable de la clasificación
+> (`tipo_emergencia`, `prioridad`) a partir del campo `texto` de
+> la alerta; el contrato del Nivel 3 no acepta pre-clasificación.
 
 ### 2.3. Ciclo de vida de un Task
 
@@ -166,24 +183,30 @@ Cada mensaje dentro de un Task tiene un `role` (`user` o `agent`) y una lista de
 | Tipo de Part | Descripción | Uso en Villa Olivar |
 |-------------|-------------|---------------------|
 | `TextPart` | Texto libre | Descripciones en lenguaje natural de emergencias |
-| `DataPart` | Datos estructurados (JSON) | Modelos Pydantic: `DatosEmergencia`, `InformeResolucion` |
+| `DataPart` | Datos estructurados (JSON) | Modelos Pydantic del paquete `contrato/`: `AlertaEmergencia`, `InformeResolucion`, `ConsultaEstado`, `EstadoAgente` |
 | `FilePart` | Archivos binarios | No utilizado en este proyecto |
 
-Los modelos Pydantic de `ontologia/modelos_compartidos.py` se serializan como `DataPart`:
+Los modelos Pydantic vinculantes del Nivel 3 viven en el paquete
+[`contrato/`](../contrato/) de la rama `evaluacion-profesor`
+(`AlertaEmergencia`, `InformeResolucion`, `InformeActuacion`,
+`EventoTraza`, `ConsultaEstado`, `EstadoAgente`, `AgentCard`).
+El antiguo paquete `ontologia/modelos_compartidos.py` (Nivel 2)
+**no se usa** en el contrato externo del Nivel 3: sus modelos
+están pensados para FIPA-ACL sobre XMPP y son incompatibles con
+A2A.
 
 ```python
-from ontologia.modelos_compartidos import DatosEmergencia
+from uuid import uuid4
+from contrato.alerta_emergencia import AlertaEmergencia, Ubicacion
 
-datos = DatosEmergencia(
-    id_emergencia="EMG-2026-001",
-    tipo_emergencia="incendio",
-    ubicacion={"direccion": "Calle Mayor 5"},
-    prioridad="alta",
-    descripcion="Incendio en vivienda de dos plantas"
+datos = AlertaEmergencia(
+    id_emergencia=uuid4(),
+    texto="Incendio en vivienda de dos plantas, calle Mayor 5",
+    ubicacion=Ubicacion(direccion="Calle Mayor 5"),
 )
 
 # Se envía como DataPart en un Task A2A
-part = {"type": "data", "data": datos.model_dump()}
+part = {"type": "data", "data": datos.model_dump(mode="json")}
 ```
 
 ---
@@ -210,10 +233,9 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
         {
           "type": "data",
           "data": {
-            "tipo_emergencia": "derrame_quimico",
-            "ubicacion": {"direccion": "Polígono Industrial, nave 7"},
-            "prioridad": "critica",
-            "descripcion": "Derrame de ácido sulfúrico en nave industrial"
+            "id_emergencia": "8c5b3e1f-0a1b-4c2d-9e3f-5a6b7c8d9e0f",
+            "texto": "Derrame de ácido sulfúrico en nave industrial",
+            "ubicacion": {"direccion": "Polígono Industrial, nave 7"}
           }
         }
       ]
@@ -238,10 +260,23 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
           {
             "type": "data",
             "data": {
-              "id_emergencia": "EMG-2026-002",
-              "resultado": "resuelta",
-              "agentes_participantes": ["bomberos", "sanitario", "policia"],
-              "informe": "Derrame contenido. Perímetro asegurado. 2 heridos leves atendidos."
+              "id_emergencia": "8c5b3e1f-0a1b-4c2d-9e3f-5a6b7c8d9e0f",
+              "tipo_emergencia": "derrame_quimico",
+              "prioridad": "critica",
+              "estado_final": "resuelta",
+              "resumen": "Derrame contenido. Perímetro asegurado. 2 heridos leves atendidos.",
+              "informes_especialistas": [
+                {"rol": "bomberos", "completado": true},
+                {"rol": "sanitario", "completado": true},
+                {"rol": "policia", "completado": true}
+              ],
+              "traza_participacion": [
+                {"instante": "2026-05-30T17:32:11.300Z",
+                 "agente_id": "centralita_fenix",
+                 "rol": "centralita", "visibilidad": "publico",
+                 "accion": "recibir_alerta",
+                 "detalle": "Alerta recibida vía A2A"}
+              ]
             }
           }
         ]

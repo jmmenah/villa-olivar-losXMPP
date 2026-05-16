@@ -278,15 +278,32 @@ Esta separación ha demostrado su valor en cada transición de nivel: el código
 
 ### 7.2. Ontología compartida
 
-La ontología del sistema ha evolucionado en formato pero no en semántica:
+La ontología del sistema ha evolucionado tanto en formato como en
+paquete a lo largo de los tres niveles:
 
-| Nivel | Formato | Fichero |
-|-------|---------|---------|
+| Nivel | Formato | Paquete y ficheros |
+|-------|---------|--------------------|
 | 1 | JSON Schema | `ontologia/esquema_emergencias.json` |
-| 2 | JSON Schema + Pydantic | `esquema_emergencias.json` + `modelos_compartidos.py` |
-| 3 | Pydantic → DataPart A2A | `modelos_compartidos.py` como DataPart en Tasks |
+| 2 | JSON Schema + Pydantic (FIPA-ACL) | `ontologia/esquema_emergencias.json` + `ontologia/modelos_compartidos.py` |
+| 3 | Pydantic A2A en paquete propio (`contrato/`) → DataPart | Paquete `contrato/` de la rama `evaluacion-profesor`, fusionado en `desarrollo-nivel3` y serializado como `DataPart` en los Tasks A2A. |
 
-Los tipos de mensaje (alerta, informe, solicitud, respuesta) se mantienen a través de los tres niveles. Solo cambia el formato de serialización: de campos FIPA-ACL a JSON-RPC a DataPart.
+Los conceptos de dominio (alerta, informe, estado de agente,
+participación) se mantienen a través de los tres niveles. **Lo
+que cambia en el Nivel 3** es:
+
+- Se sustituye el transporte FIPA-ACL/XMPP por HTTP/A2A.
+- Se sustituyen los modelos `DatosEmergencia` / `RespuestaAgente`
+  / `InformeResolucion` del Nivel 2 (en `ontologia/modelos_compartidos.py`)
+  por `AlertaEmergencia` / `InformeActuacion` / `InformeResolucion`
+  del Nivel 3 (en `contrato/`), con campos rediseñados para A2A:
+  la alerta lleva un único `texto` libre (la Centralita
+  clasifica), el informe lleva una `traza_participacion`
+  obligatoria como evidencia para los hitos, y la `Ubicacion`
+  pasa a tener `latitud` / `longitud` como floats opcionales en
+  lugar de un sub-objeto `Coordenadas`.
+- El paquete del Nivel 2 (`ontologia/`) **no se usa** en el
+  contrato externo del Nivel 3; queda como referencia histórica
+  para los proyectos que aún convivan con XMPP.
 
 ### 7.3. Configuración centralizada
 

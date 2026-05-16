@@ -130,8 +130,10 @@ python -c "from a2a.server.apps import A2AStarletteApplication; print('A2A SDK O
 # Verificar ADK
 python -c "from google.adk.agents import LlmAgent; print('ADK OK')"
 
-# Verificar ontología
-python -c "from ontologia.modelos_compartidos import DatosEmergencia; print('Ontología OK')"
+# Verificar el paquete del contrato externo (modelos Pydantic del Nivel 3)
+python -c "from contrato.alerta_emergencia import AlertaEmergencia; print('Contrato OK')"
+# Nota: el paquete contrato/ se integra fusionando la rama
+# evaluacion-profesor. Hasta entonces este import fallará.
 
 # Verificar LiteLLM
 python -c "import litellm; print('LiteLLM OK')"
@@ -226,8 +228,9 @@ Cada grupo recibe un **puerto base** del profesor dentro del rango 8000-8100. Lo
 | `logica/*.py` | **Sin cambios** | Las funciones puras se preservan intactas |
 | `herramientas/*.py` | **Sin cambios** | Las `FunctionTool` se reutilizan directamente |
 | `prompts/*.txt` | **Sin cambios** | Se trasladan como `instruction` del `LlmAgent` |
-| `ontologia/modelos_compartidos.py` | **Sin cambios** | Se usan como `DataPart` en Tasks |
-| `ontologia/esquema_emergencias.json` | **Sin cambios** | Referencia complementaria |
+| `ontologia/modelos_compartidos.py` | **Dejar de usar** | Modelos del Nivel 2 (FIPA-ACL). En el Nivel 3 el contrato externo vive en el paquete `contrato/` de la rama `evaluacion-profesor` y se integra mediante fusión. |
+| `ontologia/esquema_emergencias.json` | **Referencia histórica** | Esquema JSON del Nivel 2. No vinculante en el Nivel 3. |
+| `contrato/` (fusionado desde `evaluacion-profesor`) | **Nuevo** | Paquete Pydantic con los modelos vinculantes del Nivel 3 (`AlertaEmergencia`, `InformeResolucion`, `EventoTraza`, `ConsultaEstado`, `EstadoAgente`, `AgentCard`). Se serializa como `DataPart` en los Tasks A2A. |
 | `config.yaml` | **Extender** | Añadir sección A2A |
 | `requirements.txt` | **Actualizar** | Eliminar SPADE, añadir a2a-sdk |
 | `main.py` | **Reescribir** | Lanzador de servidores HTTP |
@@ -505,7 +508,8 @@ git push origin main --tags
 ### 9.3. Contenido obligatorio
 
 - Todos los ficheros fuente de `logica/`, `agentes/`, `herramientas/`, `prompts/`, `agent_cards/`, `descubrimiento/` y `tests/`.
-- El fichero `ontologia/modelos_compartidos.py` y `ontologia/esquema_emergencias.json`.
+- El paquete `contrato/` fusionado desde la rama `evaluacion-profesor` (modelos Pydantic vinculantes del Nivel 3).
+- El fichero `ontologia/modelos_compartidos.py` y `ontologia/esquema_emergencias.json`, **sin modificar**, como referencia histórica del Nivel 2 (no vinculantes en la evaluación del Nivel 3).
 - Los ficheros `config.yaml`, `docker-compose.yml`, `main.py`, `utils.py` y `requirements.txt`.
 - El fichero `resultado_tests_nivel3.txt`.
 - El documento de verificación (`doc/guia_verificacion_nivel3.md`).

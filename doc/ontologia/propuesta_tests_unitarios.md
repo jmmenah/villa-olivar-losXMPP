@@ -13,6 +13,22 @@ ADK, A2A y MCP).
 **Estado:** Documento guía. La implementación de las pruebas es
 **responsabilidad del grupo** como parte de la entrega del Nivel 3.
 
+> **Aviso de alcance.** Esta propuesta cubre los modelos del
+> **Nivel 2** (`ontologia/modelos_compartidos.py`, transporte
+> FIPA-ACL sobre XMPP). En el **Nivel 3** el contrato externo
+> vinculante vive en el paquete `contrato/` de la rama
+> `evaluacion-profesor` (`AlertaEmergencia`, `InformeResolucion`,
+> `EventoTraza`, `ConsultaEstado`, `EstadoAgente`, `AgentCard`).
+> Las pruebas sobre los modelos del Nivel 3 ya están redactadas
+> por el profesor y viajan en la misma rama, bajo
+> `tests/profesor/modelos/`; el grupo las recibe al fusionar la
+> rama y debe hacerlas pasar como parte de la batería del 25 %
+> descrita en `doc/HITOS_EVALUACION.md`. Las pruebas que se
+> describen a continuación complementan a las anteriores
+> verificando los modelos heredados del Nivel 2; son **opcionales
+> para la entrega del Nivel 3** y se conservan como referencia
+> para los grupos que mantengan agentes SPADE en paralelo.
+
 ---
 
 ## 1. Por qué probar la ontología
