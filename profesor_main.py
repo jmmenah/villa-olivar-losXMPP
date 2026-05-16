@@ -38,7 +38,6 @@ import yaml
 from aiohttp import web
 
 from agente_profesor.agente_consulta import AgenteConsulta
-from agente_profesor.agente_supervisor import SupervisorEmergencias
 from agente_profesor.persistencia import (
     AlmacenSupervisor,
     sembrar_demo_si_vacio,
@@ -48,7 +47,12 @@ from agente_profesor.web.handlers import (
     crear_middleware_auth,
     registrar_rutas,
 )
-from utils import arrancar_agente, cargar_configuracion, crear_agente
+
+# Importaciones de SPADE/XMPP (modo activo del Nivel 2). Se aplazan al
+# momento de usarse para que el modo consulta funcione tras la limpieza
+# del Bloque A del plan de adaptación al Nivel 3, que retira utils.py y
+# la pila XMPP de esta rama. El modo activo se reescribirá sobre HTTP/A2A
+# durante las fases F1-F3.
 
 # ─── Configuración global del logging ────────────────────────────────────────
 logging.basicConfig(
@@ -287,6 +291,9 @@ async def ejecutar_modo_activo(
         config_xmpp.get("puerto"),
     )
 
+    from agente_profesor.agente_supervisor import SupervisorEmergencias
+    from utils import arrancar_agente, crear_agente
+
     agente = crear_agente(
         SupervisorEmergencias, usuario, contrasena, config_xmpp,
     )
@@ -405,6 +412,7 @@ def main() -> None:
                 ),
             )
         else:
+            from utils import cargar_configuracion
             config_general = cargar_configuracion(argumentos.config)
             asyncio.run(
                 ejecutar_modo_activo(

@@ -1,4 +1,4 @@
-# Agente supervisor del profesor — Villa Olivar (Nivel 2)
+# Agente supervisor del profesor — Villa Olivar (Nivel 3)
 
 **Paquete:** `agente_profesor/`
 
@@ -8,102 +8,160 @@
 
 **Curso:** 2025-2026
 
-**Rama de desarrollo:** `agente-profesor-emergencias`
+**Rama de desarrollo:** `agente-profesor-emergencias-nivel3`
+
+> **Aviso.** Este documento describe el supervisor **tal y como
+> quedará al cierre de la migración al Nivel 3**, no el código que
+> ahora mismo vive en la rama. La rama parte del supervisor del
+> Nivel 2 (transporte XMPP/FIPA-ACL) y se está reescribiendo por
+> fases para usar HTTP/A2A. El plan operativo de la migración (qué
+> se cambia, qué se conserva y en qué orden) está en
+> [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
+> Las secciones de este README marcan con `🔄 En migración (Fx)`
+> los componentes que todavía no se han adaptado.
 
 ---
 
 ## 1. Propósito
 
 El agente `profesor_emergencias` es el **banco de pruebas** que el
-profesor utiliza para corregir las entregas del Nivel 2. Inyecta
-incidentes a la Centralita de cada grupo, recoge los informes de
-resolución y expone una interfaz web (panel) que permite revisar
-en tiempo real o a posteriori el comportamiento de cada grupo.
+profesor utiliza para corregir las entregas del Nivel 3. Inyecta
+incidentes a la Centralita pública de cada grupo, recoge los
+informes de resolución y expone una interfaz web (panel) que permite
+revisar en tiempo real o a posteriori el comportamiento de cada
+grupo.
 
-Este documento describe la **implementación actual** del agente, su
-**funcionamiento** y las **pruebas** que se pueden realizar sobre él.
-La parte conceptual (papel en el sistema, principios rectores,
-protocolos FIPA-ACL, autómata) vive en
-[`docs/agente_profesor/diseno_inicial.md`](../docs/agente_profesor/diseno_inicial.md).
-El contrato observable que los grupos usan para escribir sus tests
-está en
-[`docs/agente_profesor/caracteristicas_para_tests_grupo.md`](../docs/agente_profesor/caracteristicas_para_tests_grupo.md).
+A diferencia del Nivel 2, donde todos los agentes eran observables
+por XMPP/FIPA-ACL, en el Nivel 3 cada grupo expone **tres agentes
+públicos** (Centralita + dos especialistas) sobre HTTP/A2A y
+mantiene **dos agentes privados** accesibles únicamente a través de
+su Centralita. El supervisor descubre los grupos consultando un
+**registro central REST** y observa los públicos directamente; los
+privados quedan en esta iteración como información de composición,
+sin sondeo.
 
----
+Además, el supervisor del Nivel 3 deja de ser un inyector de
+incidentes genéricos y pasa a ser un **banco de pruebas
+estructurado sobre los hitos de evaluación**. Mantiene **dos
+catálogos disyuntos** (público de hitos + privado de examen) y
+soporta inyecciones tanto individuales como colaborativas
+multi-grupo (plan §8). Todas las inyecciones tienen siempre como
+destino las **Centralitas públicas** descubiertas en el registro.
 
-## 2. Estado de la implementación
-
-La implementación actual cubre **el agente completo**: arranque,
-panel web sobre SQLite y los cuatro comportamientos (en inglés
-*behaviours*) de SPADE: inyección, recepción, vigilancia de plazos
-(*timeouts*) y sondeo de estados.
-La inyección puede ser **automática** —según el bloque `inyeccion`
-de `config_profesor.yaml`— o **manual** desde el botón "Inyectar
-incidente" del panel.
-
-| Pieza                                            | Estado     |
-|--------------------------------------------------|------------|
-| Configuración centralizada                       | ✅ Implementada |
-| Autómata de seguimiento (memoria)                | ✅ Implementado |
-| Catálogo determinista de escenarios              | ✅ Implementado |
-| Persistencia SQLite multi-ejecución              | ✅ Implementada |
-| Sembrado automático con demo                     | ✅ Implementado |
-| Panel web (HTML + CSS + JS)                      | ✅ Implementado |
-| API JSON estable (`/supervisor/api/*`)           | ✅ Implementada |
-| Eventos enviados por el servidor (*Server-Sent Events*, SSE) en vivo | ✅ Implementados |
-| Selector de ejecuciones históricas               | ✅ Implementado |
-| Exportación CSV                                  | ✅ Implementada |
-| Botón Finalizar con cierre limpio                | ✅ Implementado |
-| Comportamiento (*behaviour*) de inyección de incidentes | ✅ Implementado |
-| Comportamiento (*behaviour*) de recepción de respuestas | ✅ Implementado |
-| Comportamiento (*behaviour*) de vigilancia de plazos    | ✅ Implementado |
-| Sondeo periódico `ConsultaEstado`                | ✅ Implementado |
-| Formulario "Inyectar incidente" con catálogo     | ✅ Implementado |
-| `/supervisor/api/escenarios` (lista del catálogo)| ✅ Implementado |
-| Almacén transitorio para histórico tras cierre   | ✅ Implementado |
-| Conjunto de pruebas automáticas (142 pruebas)    | ✅ Implementado |
+Este documento describe la **implementación objetivo** del agente,
+su **funcionamiento** y las **pruebas** que se pueden realizar
+sobre él. La parte conceptual del modelo de visibilidad
+público/privado, el contrato A2A y los modelos Pydantic del
+contrato externo se documentan en las ramas `desarrollo-nivel3` y
+`evaluacion-profesor`; el plan de migración está en
+[`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
 
 ---
 
-## 3. Estructura de ficheros
+## 2. Estado de la migración
+
+La migración del Nivel 2 al Nivel 3 se aborda en seis fases
+incrementales (véase §11 del plan de adaptación). El estado de
+cada una en esta rama:
+
+| Fase | Alcance                                                                                                             | Estado            |
+|------|---------------------------------------------------------------------------------------------------------------------|-------------------|
+| F0   | Limpieza del Bloque A: eliminar de la rama los artefactos XMPP-only del Nivel 2 que no se reutilizan                | ✅ Completada     |
+| F1   | Descubrimiento de grupos vía registro REST con los tres perfiles `local` / `docker` / `servidor`                     | 🔄 Pendiente      |
+| F2   | Sondeo A2A del estado de los **agentes públicos** descubiertos en el registro                                        | 🔄 Pendiente      |
+| F3   | Inyección A2A de alertas con `AlertaEmergencia` y recepción de `InformeResolucion` en el `DataPart` de la respuesta | 🔄 Pendiente      |
+| F4   | Refactor del frontend: vista general + filtro por grupo en las cuatro pestañas; cabecera con composición pública    | 🔄 Pendiente      |
+| F5   | Modo examen (catálogo privado con clave) y escenarios colaborativos multi-grupo                                      | 🔄 Pendiente      |
+| F6   | Suite de pruebas y manual de uso actualizados                                                                        | 🔄 Pendiente      |
+
+> **Nota de alcance.** En el plan original había una fase
+> intermedia para inferir el estado de los privados consultando
+> al Centralita el extremo `consultar_estado_grupo`. Se ha
+> retirado de esta iteración (plan §6.2 y §7.3): los privados se
+> conservan únicamente como **información de composición** en la
+> cabecera de cada grupo, sin sondeo ni inferencia. La pestaña
+> *Estados de agentes* queda reservada a los públicos.
+
+> **Nota sobre el botón del panel.** El botón *"Inyectar
+> incidente"* del Nivel 2 se rediseña como **"Probar escenario"**
+> en el Nivel 3 (plan §7.5 y §8). El diálogo presenta los **dos
+> catálogos** del supervisor — *Hitos públicos* (siempre visible)
+> y *Modo examen* (oculto hasta validar la clave
+> `SUPERVISOR_CLAVE_EXAMEN`) — y obliga a elegir uno o varios
+> grupos según el escenario sea individual o colaborativo.
+
+Componentes que se **conservan** del Nivel 2 con cambios menores
+(plan §8.3): persistencia SQLite (`persistencia/`), autómata de
+seguimientos (`seguimientos.py`), catálogo determinista
+(`escenarios.py`), plantilla del panel (`web/templates/`) y, en
+gran medida, la API JSON pública.
+
+Componentes que se **eliminan** definitivamente: el receptor de
+respuestas (en Nivel 3 la respuesta llega ya en la propia llamada
+A2A) y los guiones de verificación de la pila XMPP. El receptor
+ya se ha retirado en F0; los guiones también.
+
+---
+
+## 3. Estructura de ficheros (objetivo al cierre de F6)
 
 ```
 agente_profesor/
-├── README.md                           Este documento
+├── README.md                                Este documento
 ├── __init__.py
-├── agente_supervisor.py                Clase SupervisorEmergencias(Agent)
-├── seguimientos.py                     Dataclass Seguimiento + autómata
-├── escenarios.py                       Catálogo determinista (UUID v5)
-├── config_profesor.yaml                Configuración del supervisor
+├── agente_supervisor.py                     Cliente A2A asíncrono (httpx) 🔄 F2/F3
+├── seguimientos.py                          Dataclass Seguimiento + autómata (con hito_evaluado 🔄 F3)
+├── escenarios.py                            Catálogo público de hitos (UUID v5) 🔄 F3
+├── config_profesor.yaml                     Perfiles del registro REST 🔄 F1
+├── dominio/                                 🔄 F1 (paquete nuevo)
+│   ├── __init__.py
+│   ├── grupo_evaluado.py                    GrupoEvaluado, AgentePublico, roles_privados_esperados
+│   └── escenario.py                         Modelo Escenario compartido por ambos catálogos 🔄 F3
+├── catalogos/                               🔄 F5 (paquete nuevo)
+│   ├── __init__.py
+│   └── cargador_examen.py                   Carga perezosa del catálogo privado tras validar clave
+├── comportamientos/                         Tareas periódicas del cliente
+│   ├── __init__.py
+│   ├── descubrimiento_a2a.py                Re-descubrimiento periódico 🔄 F1
+│   ├── inyector.py                          tasks/send con AlertaEmergencia 🔄 F3
+│   ├── sondeo.py                            Sondeo A2A de **públicos** 🔄 F2
+│   └── vigilante.py                         Vigilancia de plazos A2A 🔄 F2
 ├── persistencia/
 │   ├── __init__.py
-│   ├── almacen_supervisor.py           AlmacenSupervisor (SQLite)
-│   └── semilla_demo.py                 Sembrado de ejecución demo
+│   ├── almacen_supervisor.py                AlmacenSupervisor (SQLite)
+│   └── semilla_demo.py                      Sembrado de ejecución demo
 └── web/
     ├── __init__.py
-    ├── handlers.py                     Manejadores HTTP/SSE/CSV (*handlers*)
+    ├── handlers.py                          Manejadores HTTP/SSE/CSV con filtro de grupo 🔄 F4
     ├── templates/
-    │   └── supervisor.html             Plantilla del panel
+    │   └── supervisor.html                  Plantilla del panel
     └── static/
-        ├── supervisor.css              Tema oscuro/claro WCAG AA
-        └── supervisor.js               SSE + pestañas + ventana de detalle + selector
+        ├── supervisor.css                   Tema oscuro/claro WCAG AA 🔄 F4
+        └── supervisor.js                    SSE + pestañas + vista general/por grupo 🔄 F4
 
-profesor_main.py                        Lanzador independiente (raíz)
-data/supervisor.db                      BD SQLite (creada al arrancar)
+profesor_main.py                             Lanzador del cliente A2A (raíz) 🔄 F1
+data/supervisor.db                           BD SQLite (creada al arrancar)
 ```
+
+El módulo `comportamientos/` se mantiene como nombre por
+continuidad pedagógica con el Nivel 2, aunque en el Nivel 3 sus
+clases dejan de ser *behaviours* SPADE y pasan a ser tareas
+periódicas asíncronas del propio cliente A2A
+(`asyncio.create_task` con bucles temporizados).
 
 ---
 
 ## 4. Configuración
 
 Toda la configuración del supervisor vive en
-`agente_profesor/config_profesor.yaml`. Los datos de conexión XMPP se
-reaprovechan del `config.yaml` raíz del proyecto.
+`agente_profesor/config_profesor.yaml`. A diferencia del Nivel 2,
+**ya no se reutiliza** `config.yaml` raíz: el supervisor del Nivel 3
+no necesita perfil XMPP ni perfil LLM (no invoca al LLM por sí
+mismo; solo consulta APIs A2A).
 
 ```yaml
 identidad:
-  usuario: "profesor_emergencias"
-  contrasena: "profesor_emergencias_pass"
+  nombre_visible: "profesor_emergencias"
 
 web:
   puerto: 10100
@@ -116,102 +174,127 @@ persistencia:
   ruta_db: "data/supervisor.db"
   descripcion_sesion: ""
 
-timeouts:
-  agree_segundos: 5       # request → agree
-  informe_segundos: 180   # agree → inform (margen para inferencia LLM)
-  consulta_estado_segundos: 2
+# ─── Perfiles del registro central REST (véase §5 del plan §) ────────────
+perfiles_registro:
+  local:
+    url_base: "http://localhost:8020"
+    proyecto: "villa-olivar-n3"
+    timeout_descubrimiento: 5
+  docker:
+    url_base: "http://localhost:8020"
+    proyecto: "villa-olivar-n3"
+    timeout_descubrimiento: 5
+  servidor:
+    url_base: "http://sinbad2.ujaen.es:8020"
+    proyecto: "villa-olivar-n3"
+    timeout_descubrimiento: 5
 
+perfil_registro_activo: "docker"
+
+# ─── Cadencia de las tareas periódicas (segundos) ────────────────────────
+cadencias:
+  redescubrimiento: 60        # GET /agentes al registro central
+  sondeo_grupo: 15            # Públicos directos + sondeo a la Centralita
+  timeout_consulta_estado: 5  # Por consulta A2A de estado
+  timeout_inyeccion: 180      # tasks/send de AlertaEmergencia
+
+# ─── Inyección automática (opcional, gobernable desde el panel) ──────────
 inyeccion:
   intervalo_segundos: 30
-  automatica: false       # se gobierna desde el panel
-
-grupos: []                # lista vacía → modo consulta usa la demo
+  automatica: false
 
 modo_arranque: "consulta"
 ```
 
-Ningún campo de los anteriores está fijado en el código:
-cambiar el puerto, los plazos (*timeouts*) o la base de datos no
-requiere tocar Python.
+Ningún campo de los anteriores está fijado en el código: cambiar el
+puerto, el perfil del registro, los plazos (*timeouts*) o la base
+de datos no requiere tocar Python. La sección `grupos:` del Nivel 2
+**desaparece**: los grupos se descubren consultando el registro REST
+en cada ronda de descubrimiento (cada `cadencias.redescubrimiento`
+segundos).
 
-### 4.1. Escenarios de uso
+### 4.1. Conmutación entre perfiles del registro REST
 
-El supervisor está pensado para ejecutarse en **dos contextos
+El registro central REST puede vivir en tres ubicaciones distintas
+(§5 del plan de adaptación). La elección se hace cambiando una
+sola línea en `config_profesor.yaml`:
+
+| Perfil     | Cuándo se usa                                                                                                        | URL base por defecto              |
+|------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------|
+| `local`    | Servicio REST arrancado directamente en el ordenador del profesor (proceso suelto, sin contenedor).                  | `http://localhost:8020`           |
+| `docker`   | Servicio REST levantado por la pila Docker de `ssmmaa-infraestructura` (puerto reenviado al anfitrión).              | `http://localhost:8020`           |
+| `servidor` | Servicio REST del laboratorio de la asignatura (Sinbad2), accesible solo desde la red del laboratorio.               | `http://sinbad2.ujaen.es:8020`    |
+
+Los perfiles `local` y `docker` comparten URL porque, en ambos
+casos, el servicio se accede a través de `localhost`. La distinción
+es **operativa**: qué proceso arranca el servicio y dónde se
+diagnostica un fallo de conexión. El perfil activo aparece en la
+cabecera del panel para que la procedencia de los datos sea
+inequívoca.
+
+### 4.2. Escenarios de uso
+
+El supervisor del Nivel 3 se ejecuta en **dos contextos
 distintos**, ambos cubiertos por el mismo binario y la misma
-configuración: lo único que cambia es la lista `grupos:` del
-`config_profesor.yaml`.
+configuración: lo único que cambia es el **perfil del registro**
+activo y, eventualmente, el filtro `proyecto`.
 
 #### Escenario A — Alumno autoevaluándose
 
-Cada grupo de prácticas integra el supervisor dentro de **su propio
-proyecto** mientras desarrolla. El objetivo es verificar que su
-Centralita acepta las inyecciones del supervisor, responde con
-`agree` a tiempo, emite un `InformeResolucion` válido antes del
-plazo (*timeout*) y contesta correctamente a las consultas de estado.
-
-Lo único que el grupo debe hacer es **poner su propio identificador**
-en `grupos:`, sin tocar nada más:
+Cada grupo arranca su propio servicio REST de registro (o usa la
+pila Docker de `ssmmaa-infraestructura`) y registra en él sus tres
+agentes públicos. El supervisor se lanza apuntando al registro
+local del grupo:
 
 ```yaml
-grupos:
-  - id: "miGrupo"
-    nombre: "Equipo de pruebas"
-    jid_centralita: "centralita_miGrupo@localhost"
+perfil_registro_activo: "local"   # o "docker"
 ```
-
-El JID debe coincidir con el que la Centralita del grupo utiliza
-en el servidor XMPP (Prosody local). El supervisor arranca con:
 
 ```bash
 python profesor_main.py --modo activo
 ```
 
-Y el grupo abre `http://localhost:10100/supervisor` para ver en
-tiempo real cómo su sistema gestiona los incidentes inyectados.
-Esta es la forma natural de **probar las validaciones que el grupo
-ya tiene implementadas** sin depender de la sesión de corrección.
+El navegador se abre en `http://localhost:10100/supervisor` y la
+barra lateral lista únicamente los grupos visibles en el registro
+local; típicamente, **solo el del propio alumno**. Este es el modo
+natural para validar durante el desarrollo que la Centralita acepta
+las inyecciones del supervisor, responde con un `InformeResolucion`
+válido y expone el extremo `consultar_estado_grupo` correctamente.
 
 #### Escenario B — Profesor corrigiendo en el laboratorio
 
-El profesor arranca un único supervisor frente a **todos los grupos**
-de la sesión. Declara cada grupo a evaluar, con su `id`, `nombre`
-y el `jid_centralita` con el que ese grupo registró su Centralita
-en el servidor XMPP del laboratorio:
+El profesor arranca un único supervisor frente al registro REST del
+laboratorio:
 
 ```yaml
-grupos:
-  - id: "fenix"
-    nombre: "Equipo Fénix"
-    jid_centralita: "centralita_fenix@localhost"
-  - id: "olivar42"
-    nombre: "Equipo Olivar 42"
-    jid_centralita: "centralita_olivar42@localhost"
-  - id: "quercus"
-    nombre: "Equipo Quercus"
-    jid_centralita: "centralita_quercus@localhost"
+perfil_registro_activo: "servidor"
 ```
 
-A partir de ahí arranca con `--modo activo` y el panel muestra
-una columna por grupo en la barra lateral. Las inyecciones se
-distribuyen entre los grupos declarados, los seguimientos se
+```bash
+python profesor_main.py --modo activo
+```
+
+La barra lateral lista **todos los grupos** dados de alta en el
+registro central del proyecto `villa-olivar-n3`. Las inyecciones se
+distribuyen entre los grupos descubiertos, los seguimientos se
 persisten en SQLite (una ejecución por sesión) y el profesor puede
 revisar **a posteriori** cualquier sesión anterior desde el selector
 de la cabecera.
 
 #### Diferencias clave entre ambos escenarios
 
-| Aspecto                          | Escenario A (alumno)         | Escenario B (profesor)             |
-|----------------------------------|------------------------------|------------------------------------|
-| Nº de grupos en `grupos:`        | Uno (el suyo)                | Varios (todos los de la sesión)    |
-| Servidor XMPP                    | Prosody local del grupo      | Prosody del laboratorio            |
-| Objetivo                         | Validar la propia Centralita | Corregir múltiples entregas        |
-| Modo de arranque típico          | `activo`                     | `activo`                           |
-| `descripcion_sesion` recomendada | `"autoevaluacion"`           | `"correccion-YYYY-MM-DD"`          |
-| Frecuencia de uso                | Durante todo el desarrollo   | Una vez por sesión de corrección   |
+| Aspecto                          | Escenario A (alumno)              | Escenario B (profesor)                |
+|----------------------------------|-----------------------------------|---------------------------------------|
+| `perfil_registro_activo`         | `local` o `docker`                | `servidor`                            |
+| Nº de grupos visibles            | Uno (el suyo)                     | Todos los del proyecto                |
+| Objetivo                         | Validar la propia Centralita      | Corregir múltiples entregas           |
+| Modo de arranque típico          | `activo`                          | `activo`                              |
+| `descripcion_sesion` recomendada | `"autoevaluacion"`                | `"correccion-YYYY-MM-DD"`             |
+| Frecuencia de uso                | Durante todo el desarrollo        | Una vez por sesión de corrección      |
 
 En ambos escenarios el resto del fichero (`identidad`, `web`,
-`persistencia`, `timeouts`, `inyeccion`, `modo_arranque`) se
-mantiene idéntico. Solo cambia `grupos:`.
+`persistencia`, `cadencias`, `inyeccion`, `modo_arranque`) se
+mantiene idéntico. Solo cambia `perfil_registro_activo`.
 
 ---
 
@@ -225,12 +308,14 @@ python profesor_main.py
 python profesor_main.py --modo consulta
 ```
 
-- **No conecta a XMPP.** Arranca un servidor aiohttp ligero contra la
-  BD SQLite del supervisor.
+- **No conecta al registro REST ni a ninguna Centralita.** Arranca
+  un servidor aiohttp ligero contra la BD SQLite del supervisor.
 - Si la BD está vacía, se **siembra automáticamente** una ejecución
-  demo con 6 seguimientos en estados terminales variados
-  (`RESUELTO`, `TIMEOUT`, `FALLIDO`, `ACEPTADO`) repartidos en dos
-  grupos ficticios (`g04-fenix`, `g11-olivar42`).
+  demo con seguimientos en estados terminales variados, repartidos
+  en grupos ficticios. La semilla del Nivel 2 sigue siendo válida
+  como dato de demostración; en F6 se enriquece con la composición
+  pública/privada por grupo para que el panel muestre las marcas de
+  visibilidad incluso en modo consulta.
 - El navegador se abre solo en `http://localhost:10100/supervisor`.
 - El selector de cabecera "Ejecución" lista todas las ejecuciones
   almacenadas; el panel selecciona automáticamente la más reciente.
@@ -241,66 +326,94 @@ python profesor_main.py --modo consulta
 python profesor_main.py --modo activo
 ```
 
-- Conecta al servidor XMPP indicado por `perfil_xmpp_activo` del
-  `config.yaml` raíz (`local`, `servidor`, …).
-- Crea una **nueva ejecución** en la base de datos; cada `request`
-  enviado o `inform` recibido se persiste automáticamente.
-- Enlaza los cuatro comportamientos (*behaviours*): inyector,
-  receptor, vigilante y sondeo. El inyector arranca en modo
+- Lee `perfil_registro_activo` del `config_profesor.yaml` y consulta
+  el registro REST del perfil correspondiente (§4.1).
+- Crea una **nueva ejecución** en la base de datos; cada `tasks/send`
+  enviado o `InformeResolucion` recibido se persiste automáticamente.
+- Arranca cuatro tareas periódicas asíncronas: descubrimiento,
+  inyector, vigilante y sondeo. El inyector arranca en modo
   automático o manual según `inyeccion.automatica` del YAML; el
   resto siempre activos.
 - El panel refleja en tiempo real, mediante eventos del servidor
   (*Server-Sent Events*, SSE), los seguimientos que generan las
-  inyecciones y los `EstadoAgente` que llegan del sondeo periódico.
+  inyecciones y los estados de agente que llegan del sondeo
+  periódico.
 
 ### 5.3. Argumentos de la línea de órdenes
 
-| Argumento                  | Valor por defecto                      | Descripción |
-|----------------------------|----------------------------------------|-------------|
-| `--modo`                   | `consulta`                             | `consulta` o `activo` |
-| `--config`                 | `config.yaml`                          | Configuración XMPP del proyecto |
-| `--config-profesor`        | `agente_profesor/config_profesor.yaml` | Configuración específica |
-| `--puerto`                 | `10100`                                | Puerto del panel |
-| `--no-abrir-navegador`     | `false`                                | No abrir el navegador |
+| Argumento                  | Valor por defecto                      | Descripción                                              |
+|----------------------------|----------------------------------------|----------------------------------------------------------|
+| `--modo`                   | `consulta`                             | `consulta` o `activo`                                    |
+| `--config-profesor`        | `agente_profesor/config_profesor.yaml` | Ruta al fichero de configuración del supervisor          |
+| `--perfil-registro`        | (el del YAML)                          | Sobrescribe `perfil_registro_activo` para esa ejecución  |
+| `--puerto`                 | `10100`                                | Puerto del panel                                         |
+| `--no-abrir-navegador`     | `false`                                | No abrir el navegador                                    |
+
+El argumento `--config` del Nivel 2 (que apuntaba al `config.yaml`
+raíz con la conexión XMPP) deja de tener sentido y se ha retirado.
 
 ---
 
 ## 6. Panel web
 
-El panel se sirve en `http://localhost:10100/supervisor` y se
-inspira en el supervisor del proyecto `TicTacToe`.
+El panel se sirve en `http://localhost:10100/supervisor` y mantiene
+la disposición visual del Nivel 2, ampliada con el **eje de
+filtrado por grupo** y una **cabecera de composición** que indica
+qué especialistas son públicos por grupo (§7 del plan de
+adaptación). Los privados se conservan únicamente como
+información de composición; no se sondea su estado.
 
 ### 6.1. Estructura visual
 
-- **Cabecera fija** con el JID del supervisor, el modo activo
-  (etiqueta superior), un punto verde/gris/rojo (en vivo / histórico
-  / finalizado), reloj `HH:MM:SS`, contadores globales, **selector
-  de ejecución**, **botón Finalizar** y **conmutador de tema
-  diurno/nocturno**.
-- **Barra lateral** con los grupos bajo prueba más una entrada
-  "Vista general". Cada grupo muestra contadores
-  `X segs · X OK · X KO`.
+- **Cabecera fija** con el nombre del supervisor, el modo activo
+  (etiqueta superior), el **perfil del registro REST activo**, un
+  punto verde/gris/rojo (en vivo / histórico / finalizado), reloj
+  `HH:MM:SS`, contadores globales, **selector de ejecución**,
+  **botón Finalizar** y **conmutador de tema diurno/nocturno**.
+- **Barra lateral** poblada de forma acumulativa desde el registro
+  REST (plan §7.2): una entrada *Vista general* (predeterminada,
+  agrega todos los públicos descubiertos en la sesión) más una
+  entrada por cada grupo descubierto **al menos una vez**. Una
+  entrada nunca se elimina dentro de la misma sesión: si el grupo
+  desaparece del registro (heartbeat caducado, reinicio de
+  agentes), la entrada pasa al indicador *Ausente* con la leyenda
+  *"caído desde HH:MM:SS"* y sigue siendo seleccionable para
+  consultar los seguimientos y trazas acumulados. Al volver a
+  aparecer en el registro, el indicador retoma *Activo*. Junto al
+  nombre del grupo se muestra la composición pública observada
+  (p. ej. *"Centralita + Bomberos + Sanitario"*), los roles
+  privados esperados a título informativo y los contadores
+  `X segs · X OK · X KO · N públicos operativos`.
 - **Panel principal** con seis tarjetas de métricas (totales,
   resueltos, en error, en curso, mediana de latencias) y cuatro
-  pestañas: **Seguimientos · Estados de agentes · Resumen · Registro**.
+  pestañas: **Seguimientos · Estados de agentes · Resumen ·
+  Registro**. La selección de un grupo en la barra lateral filtra
+  **las cuatro pestañas** sin perder la pestaña activa.
 - **Ventana de detalle** al pulsar una fila de la tabla de
   seguimientos, con la línea temporal, el `InformeResolucion`
-  recibido (presentado como ficha legible) y el mensaje de error si el
-  estado terminal fue de fallo.
+  recibido (presentado como ficha legible) y el mensaje de error si
+  el estado terminal fue de fallo.
 - **Capa superpuesta** (en inglés *overlay*) de finalización que
   aparece tras pulsar Finalizar para dejar claro que el servidor ha
   cerrado.
+- **Pestaña *Estados de agentes* reservada para los públicos**:
+  filas con color según el estado observado vía A2A (operativo /
+  degradado / no responde) para la Centralita y los dos
+  especialistas públicos de cada grupo. Los roles privados
+  esperados se muestran únicamente en la cabecera del grupo
+  (etiqueta textual), sin fila propia ni estado.
 
 ### 6.2. Eventos en tiempo real (*Server-Sent Events*, SSE)
 
 `/supervisor/api/stream` envía eventos:
 
-| Tipo            | Cuándo se emite                                            |
-|-----------------|-------------------------------------------------------------|
-| `state`         | Conexión inicial — contenido completo del estado.           |
-| `seguimiento`   | Cada vez que un seguimiento cambia de estado o se crea.     |
-| `log`           | Cada nuevo evento del registro cronológico.                 |
-| `cierre`        | Al pulsar Finalizar; el cliente cierra su `EventSource`.    |
+| Tipo            | Cuándo se emite                                                          |
+|-----------------|---------------------------------------------------------------------------|
+| `state`         | Conexión inicial — contenido completo del estado, agrupado por grupo.    |
+| `seguimiento`   | Cada vez que un seguimiento cambia de estado o se crea.                  |
+| `grupo`         | Cuando un grupo aparece o desaparece del registro central.               |
+| `log`           | Cada nuevo evento del registro cronológico.                              |
+| `cierre`        | Al pulsar Finalizar; el cliente cierra su `EventSource`.                 |
 
 El cliente cierra la conexión SSE cuando:
 
@@ -310,22 +423,27 @@ El cliente cierra la conexión SSE cuando:
 
 ### 6.3. Puntos de acceso (*endpoints*) HTTP
 
-| Método | Ruta                                              | Descripción |
-|--------|---------------------------------------------------|-------------|
-| GET    | `/supervisor`                                     | Panel HTML |
-| GET    | `/supervisor/api/state`                           | Estado en vivo |
-| GET    | `/supervisor/api/seguimientos`                    | Lista en vivo |
-| GET    | `/supervisor/api/seguimientos/{id}`               | Detalle en vivo |
-| GET    | `/supervisor/api/resumen`                         | Métricas en vivo |
-| GET    | `/supervisor/api/ejecuciones`                     | Listado histórico |
-| GET    | `/supervisor/api/ejecuciones/{id}`                | Detalle histórico |
-| GET    | `/supervisor/api/escenarios`                      | Catálogo del formulario de inyección |
-| GET    | `/supervisor/api/stream`                          | SSE en tiempo real |
-| GET    | `/supervisor/api/csv/{seguimientos\|resumen\|log}`| CSV en vivo |
-| GET    | `/supervisor/api/ejecuciones/{id}/csv/{tipo}`     | CSV histórico |
-| POST   | `/supervisor/api/inyectar`                        | Inyección manual desde el panel |
-| POST   | `/supervisor/api/finalizar`                       | Cierre ordenado |
-| GET    | `/supervisor/static/...`                          | CSS/JS |
+| Método | Ruta                                              | Descripción                                                                |
+|--------|---------------------------------------------------|----------------------------------------------------------------------------|
+| GET    | `/supervisor`                                     | Panel HTML                                                                 |
+| GET    | `/supervisor/api/state`                           | Estado en vivo (acepta `?grupo=` para filtrar)                             |
+| GET    | `/supervisor/api/grupos`                          | Lista de grupos descubiertos con su composición pública/privada            |
+| GET    | `/supervisor/api/seguimientos`                    | Lista en vivo (acepta `?grupo=` para filtrar)                              |
+| GET    | `/supervisor/api/seguimientos/{id}`               | Detalle en vivo                                                            |
+| GET    | `/supervisor/api/resumen`                         | Métricas en vivo (acepta `?grupo=` para filtrar)                           |
+| GET    | `/supervisor/api/ejecuciones`                     | Listado histórico                                                          |
+| GET    | `/supervisor/api/ejecuciones/{id}`                | Detalle histórico                                                          |
+| GET    | `/supervisor/api/escenarios`                      | Catálogo del formulario de inyección                                       |
+| GET    | `/supervisor/api/stream`                          | SSE en tiempo real                                                         |
+| GET    | `/supervisor/api/csv/{seguimientos\|resumen\|log}`| CSV en vivo (acepta `?grupo=` para filtrar)                                |
+| GET    | `/supervisor/api/ejecuciones/{id}/csv/{tipo}`     | CSV histórico                                                              |
+| POST   | `/supervisor/api/inyectar`                        | Inyección manual desde el panel (acepta `grupo` en el cuerpo)              |
+| POST   | `/supervisor/api/finalizar`                       | Cierre ordenado                                                            |
+| GET    | `/supervisor/static/...`                          | CSS/JS                                                                     |
+
+El parámetro `?grupo=` es opcional en todos los extremos donde
+aparece: si se omite, el extremo devuelve el agregado de todos los
+grupos (vista general).
 
 Las consultas históricas (`/api/ejecuciones[/...]` y los CSV
 asociados) usan el auxiliar `_almacen_lectura`, que abre una
@@ -334,7 +452,8 @@ tras pulsar Finalizar. Esto permite seguir consultando la sesión
 recién finalizada sin reiniciar el supervisor.
 
 El esquema de respuesta es estable y forma parte del contrato
-público del supervisor (ver `caracteristicas_para_tests_grupo.md` §7.6).
+público del supervisor (en la rama `evaluacion-profesor`,
+`contrato/`).
 
 ---
 
@@ -343,24 +462,46 @@ público del supervisor (ver `caracteristicas_para_tests_grupo.md` §7.6).
 ### 7.1. Esquema
 
 ```
-ejecuciones      (id, modo, inicio, fin, descripcion)
-grupos           (ejecucion_id, grupo_id, nombre, jid_centralita, descripcion)
-seguimientos     (ejecucion_id, id_emergencia, grupo, jid_destino,
+ejecuciones      (id, modo, inicio, fin, descripcion, perfil_registro)
+grupos           (ejecucion_id, grupo_id, nombre, url_centralita,
+                  publicos_json, roles_privados_esperados_json,
+                  presencia_en_registro,
+                  instante_primer_descubrimiento,
+                  instante_ultima_presencia,
+                  descripcion)
+seguimientos     (ejecucion_id, task_id, grupo, url_destino,
                   tipo_emergencia, prioridad, descripcion, estado,
-                  instante_creacion, instante_envio, instante_agree,
-                  instante_informe, latencia_agree_ms,
-                  latencia_informe_ms, error, informe_json, eventos_json)
+                  instante_creacion, instante_envio, instante_completed,
+                  latencia_total_ms, error, informe_json, eventos_json)
 log_eventos      (id, ejecucion_id, ts, tipo, origen, detalle)
 ```
 
-Los `informe_json` y `eventos_json` son JSON serializados en línea.
+Cambios respecto al Nivel 2: la tabla `ejecuciones` añade
+`perfil_registro` para que el modo consulta indique contra qué
+registro se grabó la sesión; la tabla `grupos` sustituye
+`jid_centralita` por `url_centralita`, añade `publicos_json` con
+los públicos observados (Centralita + dos especialistas),
+`roles_privados_esperados_json` con los roles deducidos por
+contrato (sin estado, solo composición) y los tres campos de
+**presencia acumulativa** (`presencia_en_registro`,
+`instante_primer_descubrimiento`, `instante_ultima_presencia`)
+que materializan la regla de §7.2 del plan: un grupo descubierto
+al menos una vez se persiste con su histórico aunque haya dejado
+de figurar en el registro REST al cierre de la sesión. La tabla
+`seguimientos` sustituye `id_emergencia` por `task_id`
+(identificador A2A) y compacta las latencias en `latencia_total_ms`
+(ya no hay fase `agree` independiente de `inform`).
+
+Los `informe_json`, `eventos_json`, `publicos_json` y
+`roles_privados_esperados_json` son JSON serializados en línea.
 El esquema se crea de forma idempotente al abrir la BD.
 
 ### 7.2. Ciclo de vida
 
-- **Modo activo:** `setup()` del agente llama a `crear_ejecucion()`,
-  cada `registrar_seguimiento()` y `registrar_evento()` persiste en
-  la BD, y `detener()` llama a `finalizar_ejecucion()` + `cerrar()`.
+- **Modo activo:** el arranque del cliente A2A llama a
+  `crear_ejecucion()`, cada `registrar_seguimiento()` y
+  `registrar_evento()` persiste en la BD, y la rutina de apagado
+  llama a `finalizar_ejecucion()` + `cerrar()`.
 - **Modo consulta:** se abre la BD en lectura, no se crea ninguna
   ejecución nueva, y el almacén se cierra al finalizar.
 - **Sembrado:** `sembrar_demo_si_vacio()` solo escribe si la tabla
@@ -377,6 +518,11 @@ python profesor_main.py            # vuelve a sembrar la demo
 
 ## 8. Pruebas manuales
 
+> 🔄 Los procedimientos de esta sección se completan en F6.
+> Mientras tanto, las pruebas manuales del Nivel 2 que dependen de
+> XMPP no aplican; las pruebas del modo consulta y de la API HTTP
+> siguen siendo válidas con los ajustes que se indican.
+
 ### 8.1. Validar que la interfaz arranca y muestra datos
 
 ```bash
@@ -388,18 +534,19 @@ Salida esperada (resumida):
 
 ```
 Almacén SQLite abierto en data/supervisor.db
-Ejecución #1 sembrada (6 seguimientos, 12 eventos)
-BD vacía → sembrada con ejecución demo (6 seguimientos, 2 grupos)
+BD vacía → sembrada con ejecución demo (composición pública/privada incluida)
 Modo CONSULTA — panel disponible en http://localhost:10100/supervisor
 ```
 
 Abrir manualmente `http://localhost:10100/supervisor`. Comprobar:
 
 - El selector de cabecera muestra "En vivo" + la ejecución de muestra.
-- La barra lateral lista los dos grupos de muestra con sus contadores.
-- La pestaña **Seguimientos** muestra una tabla con 6 filas.
+- La cabecera indica el perfil del registro REST (en modo consulta, *"sin registro"*).
+- La barra lateral lista los grupos de muestra con su composición pública/privada.
+- La pestaña **Seguimientos** muestra la tabla de la vista general.
+- Pulsar un grupo en la barra lateral filtra las cuatro pestañas a ese grupo sin perder la pestaña activa.
 - Pulsar una fila abre la ventana de detalle con la línea de tiempo y la ficha del informe de resolución.
-- Las pestañas **Resumen** y **Registro** se rellenan con datos coherentes.
+- Las pestañas **Resumen** y **Registro** se rellenan con datos coherentes y reflejan el filtro de grupo.
 - Cambiar el conmutador de tema diurno/nocturno persiste tras recarga.
 
 ### 8.2. Validar que el botón Finalizar funciona
@@ -423,8 +570,14 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:10100/supervisor
 ### 8.3. Validar API con curl
 
 ```bash
-# Estado actual
+# Estado actual (vista general)
 curl -s http://localhost:10100/supervisor/api/state | jq .
+
+# Estado del grupo "fenix"
+curl -s "http://localhost:10100/supervisor/api/state?grupo=fenix" | jq .
+
+# Grupos descubiertos con su composición pública/privada
+curl -s http://localhost:10100/supervisor/api/grupos | jq .
 
 # Listado de ejecuciones
 curl -s http://localhost:10100/supervisor/api/ejecuciones | jq .
@@ -432,9 +585,8 @@ curl -s http://localhost:10100/supervisor/api/ejecuciones | jq .
 # Detalle de la ejecución #1
 curl -s http://localhost:10100/supervisor/api/ejecuciones/1 | jq '.resumen'
 
-# Exportar CSV
-curl -s http://localhost:10100/supervisor/api/csv/seguimientos > segs.csv
-curl -s http://localhost:10100/supervisor/api/ejecuciones/1/csv/log > log_e1.csv
+# Exportar CSV de los seguimientos del grupo "fenix"
+curl -s "http://localhost:10100/supervisor/api/csv/seguimientos?grupo=fenix" > segs_fenix.csv
 
 # Finalizar
 curl -s -X POST http://localhost:10100/supervisor/api/finalizar
@@ -446,97 +598,156 @@ curl -s -X POST http://localhost:10100/supervisor/api/finalizar
 curl -N http://localhost:10100/supervisor/api/stream
 ```
 
-Debe imprimirse de inmediato un evento `state` con todo el JSON, y
-a partir de ahí líneas `: keepalive` cada 15 s. Tras un `POST
-/api/finalizar` desde otra terminal aparece un evento `cierre` y la
-conexión se cierra.
+Debe imprimirse de inmediato un evento `state` con el JSON
+agregado por grupos, y a partir de ahí líneas `: keepalive` cada
+15 s. Tras un `POST /api/finalizar` desde otra terminal aparece un
+evento `cierre` y la conexión se cierra.
 
-### 8.5. Validar persistencia y modo activo
+### 8.5. Validar el modo activo contra el registro REST
 
-Con Prosody arrancado en Docker:
+Con la pila `ssmmaa-infraestructura` levantada (perfil `docker`):
 
 ```bash
-docker compose up -d xmpp
+# En el repositorio de infraestructura:
+make up                                          # arranca registro REST en :8020
+
+# En este repositorio:
 python profesor_main.py --modo activo --no-abrir-navegador
 ```
 
 Salida esperada:
 
 ```
-Modo ACTIVO — perfil XMPP 'local' (servidor: localhost:5222)
-Ejecución #N creada (modo=activo, grupos=0)
-Supervisor arrancado (JID: profesor_emergencias@localhost) — panel en http://localhost:10100/supervisor
+Modo ACTIVO — perfil registro 'docker' (http://localhost:8020, proyecto: villa-olivar-n3)
+Ejecución #N creada (modo=activo, grupos descubiertos=0)
+Supervisor arrancado — panel en http://localhost:10100/supervisor
 ```
 
-Detener con Ctrl+C; abrir el panel en modo consulta:
+A medida que los grupos van registrándose en el servicio REST,
+aparecen en la barra lateral sin reiniciar el supervisor. Al
+detener con Ctrl+C, abrir el panel en modo consulta:
 
 ```bash
 python profesor_main.py --modo consulta --no-abrir-navegador
 ```
 
 El selector de ejecuciones debe mostrar tanto la ejecución demo (#1)
-como la nueva (#N) con su modo "activo".
+como la nueva (#N), con el perfil del registro grabado en la
+cabecera de cada una.
+
+### 8.6. Validar la conmutación entre perfiles del registro
+
+Repetir §8.5 cambiando `perfil_registro_activo` en
+`config_profesor.yaml` (`local` → `docker` → `servidor`) o usando
+el sobrescritor de línea de órdenes `--perfil-registro`. La
+cabecera del panel debe reflejar el perfil activo; la barra lateral
+debe listar los grupos del registro nuevo, sin arrastrar los del
+perfil anterior.
 
 ---
 
 ## 9. Pruebas automáticas
 
-El conjunto de pruebas reside en `tests/agente_profesor/` y cubre
-**142 pruebas** sin SPADE, sin servidor XMPP y sin red. Tarda menos
-de medio segundo:
+El conjunto de pruebas reside en `tests/agente_profesor/` y está
+en proceso de migración al Nivel 3 (fase F6). Tras la migración
+cubrirá los nuevos comportamientos asíncronos y los manejadores
+HTTP con filtro de grupo, con la misma filosofía del Nivel 2: sin
+servidor REST real, sin Centralitas reales y sin red.
 
 ```bash
 pytest tests/agente_profesor/ -v
-# 142 passed in 0.36s
 ```
 
-Resumen por fichero:
+Distribución prevista por fichero (la cuenta exacta se cerrará en
+F6, junto con la guía de pruebas en
+[`docs/agente_profesor/testing_profesor.md`](../docs/agente_profesor/testing_profesor.md)):
 
-| Fichero                          |  Nº de pruebas | Componente |
-|----------------------------------|---------------:|------------|
-| `test_seguimientos.py`           | 32             | Autómata `Seguimiento` (transiciones, latencias, serialización) |
-| `test_escenarios.py`             | 17             | Catálogo determinista, modo demostración, UUID v5 reproducibles |
-| `test_almacen_supervisor.py`     | 21             | Persistencia SQLite (ciclo de vida, aislamiento, sembrado) |
-| `test_inyector.py`               | 11             | `InyectorIncidentesBehaviour` (manual + rotación cíclica, *round-robin*) |
-| `test_receptor.py`               | 11             | `ReceptorRespuestasBehaviour` (5 performativas + huérfanos) |
-| `test_vigilante.py`              |  6             | `VigilanteTimeoutsBehaviour` (plazos de `agree` e `informe`) |
-| `test_sondeo.py`                 |  6             | `SondeoEstadoBehaviour` + `procesar_estado_agente_recibido` |
-| `test_handlers.py`               | 32             | Manejadores (*handlers*) HTTP (`/api/state`, CSV, ejecuciones, inyectar, escenarios, autenticación, `_almacen_lectura`) |
-| `test_agente_supervisor.py`      |  9             | `registrar_seguimiento`, `registrar_evento`, `inyectar_manualmente` |
+| Fichero                                  | Componente                                                                                          | Estado            |
+|------------------------------------------|-----------------------------------------------------------------------------------------------------|-------------------|
+| `test_seguimientos.py`                   | Autómata `Seguimiento` (transiciones, latencias, serialización)                                     | Conservado de N2  |
+| `test_escenarios.py`                     | Catálogo determinista, modo demostración, UUID v5 reproducibles                                     | Conservado de N2  |
+| `test_almacen_supervisor.py`             | Persistencia SQLite (ciclo de vida, aislamiento, sembrado)                                          | Migración menor   |
+| `test_descubrimiento_a2a.py`             | Re-descubrimiento periódico, alta/baja de grupos, composición pública/privada                       | 🔄 F1 (nuevo)     |
+| `test_inyector.py`                       | Inyector A2A (`tasks/send` + rotación cíclica)                                                      | 🔄 F3             |
+| `test_sondeo.py`                         | Sondeo A2A de los agentes públicos descubiertos en el registro                                      | 🔄 F2             |
+| `test_vigilante.py`                      | Vigilancia de plazos A2A                                                                            | 🔄 F2             |
+| `test_handlers.py`                       | Manejadores HTTP con filtro `?grupo=`, ejecuciones, inyectar, escenarios, autenticación             | 🔄 F4             |
+| `test_agente_supervisor.py`              | Cliente A2A: `registrar_seguimiento`, `registrar_evento`, `inyectar_manualmente`                    | 🔄 F2/F3          |
+| `test_integracion_estados_agentes.py`    | Integración del sondeo de estados (solo públicos) con el panel                                      | 🔄 F2             |
+| `test_agente_consulta.py`                | Modo consulta (apertura de BD en lectura, sembrado idempotente)                                     | Conservado de N2  |
 
-Patrón común para los comportamientos (*behaviours*): simulador
-`AgenteSupervisorSimulado` en `conftest.py` y `AsyncMock` para los
-métodos `send`/`receive`. Las pruebas HTTP usan el cliente de
-pruebas de `pytest-aiohttp` (incluido en `requirements.txt`).
+Patrón común para las tareas periódicas: simulador del cliente A2A
+en `conftest.py` y `AsyncMock` para los métodos `httpx.AsyncClient`.
+Las pruebas HTTP usan el cliente de pruebas de `pytest-aiohttp`
+(incluido en `requirements.txt`).
 
 Documentación detallada del conjunto de pruebas en
 [`docs/agente_profesor/testing_profesor.md`](../docs/agente_profesor/testing_profesor.md).
-Ficha técnica de cada comportamiento en
+Ficha técnica de cada tarea periódica en
 [`docs/agente_profesor/behaviours_profesor.md`](../docs/agente_profesor/behaviours_profesor.md).
 
 ---
 
-## 10. Trabajo opcional pendiente
+## 10. Plan de trabajo pendiente
 
-La primera etapa (panel + persistencia), la segunda (comportamientos
-SPADE + inyección manual + sondeo) y la tercera (formulario de
-inyección + pruebas automáticas) están **implementadas**.
+El detalle del plan de migración está en
+[`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
+Resumen de fases por orden de ejecución:
+
+1. **F1 — Descubrimiento.** Cargar `perfiles_registro`, implementar
+   la tarea periódica `descubrimiento_a2a`, materializar
+   `dominio/grupo_evaluado.py` (con `roles_privados_esperados`
+   como información de composición) y validar la conmutación entre
+   los tres perfiles.
+2. **F2 — Sondeo A2A de públicos.** Reescribir `sondeo.py` sobre
+   `httpx.AsyncClient` para cubrir únicamente los agentes públicos
+   descubiertos en el registro REST; adaptar `vigilante.py` a los
+   plazos del ciclo A2A.
+3. **F3 — Inyección A2A y catálogo público.** Reescribir
+   `inyector.py` para emitir `tasks/send` con `AlertaEmergencia` y
+   parsear el `InformeResolucion`. Enriquecer
+   `agente_profesor/escenarios.py` con `hito_evaluado`,
+   `criterio_aceptacion` y `coordinacion_requerida` (plan §8.1).
+   El botón del panel queda como **"Probar escenario"** con la
+   pestaña *Hitos públicos*; los seguimientos se marcan con
+   `procedencia_escenario = "publico"` y el `hito_evaluado`
+   asociado.
+4. **F4 — Frontend.** Filtro por grupo transversal a las cuatro
+   pestañas, cabecera de grupo con la composición pública
+   observada y los roles privados esperados (informativos),
+   perfil del registro en la cabecera global.
+5. **F5 — Modo examen y colaborativos.** Cargador perezoso del
+   catálogo privado tras validar `SUPERVISOR_CLAVE_EXAMEN`,
+   pestaña *Modo examen* del diálogo, banner *"Modo examen
+   activo"* en la cabecera. Inyector capaz de **lotes
+   colaborativos** que abren un seguimiento por grupo dentro de
+   la ventana definida en `coordinacion_requerida` (plan §8.2);
+   la pestaña *Resumen* añade la métrica de coherencia
+   colaborativa.
+6. **F6 — Cierre.** Suite de pruebas automáticas migrada, manual
+   de uso actualizado y guion de verificación equivalente al
+   `verificar_conexion.py` del Nivel 2, adaptado al registro REST.
+
+> La fase intermedia *Inferencia de privados* del plan original se
+> ha retirado de esta iteración (véase el aviso de §2 y el plan
+> §6.2 / §7.3). El supervisor no consulta a la Centralita el
+> estado de los privados; estos quedan exclusivamente como
+> información de composición en la cabecera del grupo.
 
 Mejoras opcionales identificadas pero no críticas para la
 corrección:
 
-1. Añadir en la pestaña **Estados de agentes** un indicador de
-   "obsolescencia" (verde/ámbar/rojo) según la antigüedad de la
-   última respuesta de sondeo.
-2. Permitir filtrar la lista de seguimientos por grupo y por estado
-   directamente desde la cabecera de la tabla (hoy se filtra
-   pulsando un grupo en la barra lateral).
-3. Pruebas de integración con SPADE real (una `Centralita`
-   simulada y un supervisor en modo activo): pruebas rápidas de
-   validación (en inglés *smoke tests*) que cubran el protocolo de
-   extremo a extremo. Análogas a las 23 pruebas de integración del
-   supervisor de TicTacToe.
+1. Indicador de "obsolescencia" (verde/ámbar/rojo) en la pestaña
+   *Estados de agentes* según la antigüedad de la última respuesta
+   de sondeo o de la última inferencia vía Centralita.
+2. Filtros de la lista de seguimientos por estado directamente
+   desde la cabecera de la tabla, en complemento al filtro por
+   grupo de la barra lateral.
+3. Pruebas de integración con un registro REST real y una
+   Centralita simulada: pruebas rápidas de validación (en inglés
+   *smoke tests*) que cubran el flujo descubrimiento → sondeo →
+   inyección → informe de extremo a extremo.
 
 ---
 
-*Documento del agente supervisor del profesor — Villa Olivar — Nivel 2*
+*Documento del agente supervisor del profesor — Villa Olivar — Nivel 3*
