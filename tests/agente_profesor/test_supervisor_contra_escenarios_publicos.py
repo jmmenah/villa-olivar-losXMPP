@@ -1,6 +1,6 @@
 """Tests del supervisor contra los escenarios públicos versionados.
 
-Esta batería ejercita el cableado completo del Nivel 3 del supervisor
+Esta batería ejercita la integración completa del Nivel 3 del supervisor
 (cargador real + orquestador real + cliente del inyector con
 ``MockTransport``) y comprueba que, para cada **escenario público
 versionado**, el seguimiento que abre el supervisor adopta el estado
@@ -401,7 +401,7 @@ class TestCoherenciaColaborativaExpuesta:
         assert lotes[0]["aceptables"] == 0
 
 
-# ─── Propiedades transversales del cableado ────────────────────────────────
+# ─── Propiedades transversales de la integración ──────────────────────────
 
 @pytest.mark.hito_3
 class TestPropiedadesTransversales:
@@ -524,7 +524,7 @@ class TestPropiedadesTransversales:
     ) -> None:
         """El cargador del supervisor real carga el catálogo versionado.
 
-        Esta es la garantía operativa: el cableado del cargador no se
+        Esta es la garantía operativa: la integración del cargador no se
         rompe entre commits del catálogo público. Si alguien añade o
         elimina un YAML, el número debe reflejarse aquí.
         """

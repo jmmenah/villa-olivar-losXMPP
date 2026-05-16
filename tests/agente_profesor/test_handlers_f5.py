@@ -18,7 +18,7 @@ Se usa el fixture ``aiohttp_client`` (igual que el resto del bloque
 ``test_handlers.py``) con un agente simulado que expone el catálogo
 N3 (``cargador_escenarios``, ``orquestador_inyeccion``) en lugar de
 :class:`SupervisorEmergencias`, en línea con la decisión de F4
-(frontend N3 + serializador, sin cablear al supervisor).
+(frontend N3 + serializador, sin integrar al supervisor).
 """
 
 from __future__ import annotations

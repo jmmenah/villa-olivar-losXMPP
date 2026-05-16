@@ -3,7 +3,7 @@
 El supervisor del Nivel 3 ya no es un agente SPADE: el transporte
 del aula es HTTP/A2A (no XMPP), así que el supervisor se reduce a
 **cinco piezas** que conviven en el mismo proceso ``asyncio`` y
-que se cablean en el orden en el que se enumeran:
+que se integran en el orden en el que se enumeran:
 
 1. **Almacén SQLite** — persiste cada ejecución para que el modo
    ``consulta`` posterior pueda revisarla.
@@ -217,7 +217,7 @@ class SupervisorEmergencias:
     async def arrancar(self) -> None:
         """Inicializa el panel HTTP y, en modo activo, las cinco piezas.
 
-        Orden de cableado en modo ``"activo"``:
+        Orden de integración en modo ``"activo"``:
 
         1. **Cargador de escenarios** — antes del servidor web: si
            el catálogo público es inválido, abortar aquí evita
@@ -255,7 +255,7 @@ class SupervisorEmergencias:
             self._arrancar_sondeo()
             self.registrar_evento(
                 "info", "supervisor",
-                "Cinco componentes del Nivel 3 cableados al supervisor.",
+                "Cinco componentes del Nivel 3 integrados en el supervisor.",
             )
 
     async def detener(self) -> None:
@@ -536,7 +536,7 @@ class SupervisorEmergencias:
             ventana_colaborativa_segundos=ventana,
         )
         logger.info(
-            "Inyector A2A cableado: timeout individual %.0f s, "
+            "Inyector A2A integrado: timeout individual %.0f s, "
             "colaborativo %.0f s, ventana colaborativa %.0f s.",
             timeout_individual, timeout_colaborativa, ventana,
         )

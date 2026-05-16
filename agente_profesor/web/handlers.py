@@ -344,7 +344,7 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
     diccionario ``{id_grupo: GrupoEvaluado}`` mantenido por la tarea
     de descubrimiento de F1 y enriquecido por la de sondeo de F2).
     Cuando ese atributo aún no existe (supervisor del Nivel 2 sin
-    cablear el descubrimiento), se cae al formato heredado: la lista
+    integrar el descubrimiento), se cae al formato heredado: la lista
     ``agente.grupos`` se reenvía tal cual y ``estados_agentes`` se
     aplana desde ``agente.estados_agentes`` como hasta ahora.
     """
@@ -1085,7 +1085,7 @@ async def handler_catalogo_escenarios(
     El frontend invoca este endpoint para construir el diálogo
     *"Probar escenario"* con las dos pestañas (*Hitos públicos* y
     *Modo examen*). Mientras el supervisor no exponga el cargador
-    (modo consulta o cableado pendiente), la respuesta es la
+    (modo consulta o integración pendiente), la respuesta es la
     forma neutra (catálogo vacío, modo examen inactivo, cero grupos
     inyectables) que el frontend puede renderizar sin caso especial.
     """

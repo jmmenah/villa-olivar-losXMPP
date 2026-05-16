@@ -4,7 +4,7 @@ Verifican la integración mínima del frontend N3 (fase F4): cuando el
 agente expone el catálogo ``registro_grupos_evaluados`` del Nivel 3,
 ``_construir_estado`` invoca al serializador
 :mod:`agente_profesor.web.serializacion_n3` y devuelve la nueva forma
-del JSON; cuando no lo expone (supervisor del Nivel 2 sin cablear el
+del JSON; cuando no lo expone (supervisor del Nivel 2 sin integrar el
 descubrimiento), cae al formato heredado.
 
 Se usa un agente simulado en lugar de :class:`SupervisorEmergencias`

@@ -17,15 +17,13 @@
 > [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
 > El cliente A2A (descubrimiento, sondeo, inyección individual y
 > colaborativa, autómata de seguimientos, catálogos público y de
-> examen) está implementado, probado y documentado; el cableado
-> de las tareas asíncronas al servidor del panel se completa en
-> F6, donde se enchufa la `TareaDescubrimiento` al
-> `SupervisorEmergencias` para que `python profesor_main.py
-> --modo activo` muestre la barra lateral del Nivel 3 alimentada
-> por el registro REST. El resto de tareas (sondeo, inyección,
-> cargador de escenarios) se cablearán en una fase posterior; sus
-> handlers degradan elegantemente al estado neutro mientras tanto
-> (catálogo vacío, modo examen inactivo, 409 al probar escenario).
+> examen) está implementado, probado y documentado. La integración
+> de las cinco piezas del supervisor en `python profesor_main.py
+> --modo activo` se cierra en F6 (commit `5190e0b`): el
+> `SupervisorEmergencias` instancia al arrancar el cargador de
+> escenarios, el servidor web, el orquestador de inyección, la
+> tarea de descubrimiento y la tarea de sondeo, y los cierra en
+> orden inverso en la parada.
 
 ---
 
@@ -73,7 +71,28 @@ modelos en las dos fronteras A2A** (commit `3c512f5`): el inyector
 sondeo (F2) construye `ConsultaEstado` y valida `EstadoAgente`. El
 estado interno (`Seguimiento`, persistencia SQLite, JSON del
 panel) sigue trabajando con `dict` para no obligar a serializar
-modelos en cada salto intermedio. El plan de migración está en
+modelos en cada salto intermedio.
+
+> **Integración completa del supervisor** (commit `5190e0b`). El
+> `SupervisorEmergencias` arranca las **cinco piezas** del Nivel 3
+> en el orden: cargador de escenarios → servidor web aiohttp →
+> orquestador de inyección → tarea de descubrimiento → tarea de
+> sondeo. En modo `activo`, `python profesor_main.py --modo activo`
+> rellena la barra lateral con los grupos del registro REST,
+> actualiza el estado observado de cada público con la cadencia del
+> sondeo, expone los catálogos público y de examen al diálogo
+> *"Probar escenario"* y procesa las inyecciones reales contra las
+> Centralitas. El cierre ordenado (Ctrl+C o botón *Finalizar*)
+> cierra los recursos en orden inverso. En el mismo commit se
+> arreglaron dos defectos descubiertos por los tests con
+> simuladores: `Seguimiento.marcar_fallido` ahora preserva el
+> informe malformado para la auditoría manual; y el atributo
+> `SupervisorEmergencias.seguimientos` (y la PK del esquema
+> SQLite) pasan a clave compuesta `(id_emergencia, grupo)` para
+> que los N seguimientos de un lote colaborativo (§8.2) convivan
+> sin sobrescribirse.
+
+El plan de migración está en
 [`docs/agente_profesor/plan_adaptacion_nivel3.md`](../docs/agente_profesor/plan_adaptacion_nivel3.md).
 
 ---
@@ -749,10 +768,10 @@ real, sin Centralitas reales y sin red:
 
 ```bash
 pytest tests/ -v
-# 371 tests pasan en ~0,5 s
+# 429 tests pasan en ~40 s
 ```
 
-### 9.1. `tests/agente_profesor/` — supervisor del profesor (309 tests)
+### 9.1. `tests/agente_profesor/` — supervisor del profesor (367 tests)
 
 Cubre el supervisor del Nivel 3 con simuladores (`AgenteSupervisorSimulado`,
 `httpx.MockTransport`, fixture `aiohttp_client`):
@@ -776,8 +795,18 @@ Cubre el supervisor del Nivel 3 con simuladores (`AgenteSupervisorSimulado`,
 | `test_handlers_estado_n3.py`             | Puente `_construir_estado` ↔ serializador N3                                                                  | 5  |
 | `test_handlers_f5.py`                    | Endpoints del catálogo y `probar-escenario` (individual + colaborativo)                                       | 18 |
 | `test_integracion_n3.py`                 | Integración F1+F2+F3 con `MockTransport` (descubrimiento → sondeo → inyección, individual y colaborativa)     | 4  |
+| `test_supervisor_contra_escenarios_publicos.py` | Tests del supervisor integrado contra los 37 escenarios públicos versionados (parametrizado por hito × comportamiento) | 31 |
+| `test_supervisor_contra_escenarios_examen.py` | Tests del supervisor integrado contra el catálogo de examen (catálogo sintético en `tmp_path` + bloque opcional sobre el catálogo local del profesor) | 27 |
 | `test_agente_consulta.py`                | Modo consulta (BD en lectura, sembrado desactivado)                                                            | 5  |
-|                                          | **Subtotal**                                                                                                  | **309** |
+|                                          | **Subtotal**                                                                                                  | **367** |
+
+> El módulo privado `_helpers_supervisor.py` (no descubierto por
+> pytest porque empieza por `_`) agrupa las primitivas comunes a
+> los dos archivos `test_supervisor_contra_escenarios_*`:
+> construcción del supervisor en frío sin servidor web ni tareas
+> asíncronas, gestores `MockTransport` configurables por
+> comportamiento (correcta / traza_vacia / rechazada / fallida_500 /
+> informe_invalido) y fábrica de grupo simulado.
 
 ### 9.2. `tests/profesor/modelos/` — contrato externo (62 tests)
 
