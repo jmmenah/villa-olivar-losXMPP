@@ -466,10 +466,13 @@ def aplicar_resultado_a_seguimiento(
         seguimiento.marcar_timeout(instante=instante)
     else:
         # "fallido" o cualquier estado_final no contemplado se
-        # reconducen a FALLIDO con el motivo del resultado.
+        # reconducen a FALLIDO con el motivo del resultado. Se
+        # preserva el informe (cuando lo hay) para que la auditoría
+        # manual del panel pueda inspeccionar el cuerpo problemático.
         seguimiento.marcar_fallido(
             motivo=resultado.motivo or "inyección fallida sin motivo registrado",
             instante=instante,
+            informe=resultado.informe,
         )
 
 

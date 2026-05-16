@@ -274,10 +274,22 @@ class Seguimiento:
 
     def marcar_fallido(
         self, *, motivo: str, instante: datetime,
+        informe: Optional[dict[str, Any]] = None,
     ) -> bool:
-        """Cuerpo no interpretable o error del cliente: FALLIDO."""
+        """Cuerpo no interpretable o error del cliente: FALLIDO.
+
+        Si el cliente HTTP llegó a recibir un cuerpo (informe
+        malformado, validación Pydantic fallida estructuralmente,
+        etc.), se conserva en ``self.informe`` para que la
+        auditoría manual del panel pueda inspeccionar el cuerpo
+        problemático. En los modos en los que no llega cuerpo
+        (timeout, conexión cerrada, HTTP 500 sin body),
+        ``informe`` queda en ``None``.
+        """
         self.instante_informe = instante
         self.error = motivo
+        if informe is not None:
+            self.informe = dict(informe)
         return self.transicionar(
             EstadoSeguimiento.FALLIDO, detalle=motivo,
         )

@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS grupos (
 CREATE TABLE IF NOT EXISTS seguimientos (
     ejecucion_id        INTEGER NOT NULL,
     id_emergencia       TEXT NOT NULL,
-    grupo               TEXT,
+    grupo               TEXT NOT NULL,
     jid_destino         TEXT,
     tipo_emergencia     TEXT,
     prioridad           TEXT,
@@ -77,9 +77,16 @@ CREATE TABLE IF NOT EXISTS seguimientos (
     error               TEXT,
     informe_json        TEXT,
     eventos_json        TEXT,
-    PRIMARY KEY (ejecucion_id, id_emergencia),
+    PRIMARY KEY (ejecucion_id, id_emergencia, grupo),
     FOREIGN KEY (ejecucion_id) REFERENCES ejecuciones(id)
 );
+-- El campo `grupo` forma parte de la PK porque en los escenarios
+-- colaborativos del Nivel 3 (§8.2 del plan) los N seguimientos del
+-- lote comparten `id_emergencia` (es el correlador del lote) y
+-- solo se distinguen por la Centralita destinataria. Con la PK
+-- antigua, `INSERT OR REPLACE` sobrescribía los seguimientos del
+-- mismo lote y la métrica de coherencia colaborativa del panel no
+-- podía calcularse.
 
 CREATE TABLE IF NOT EXISTS log_eventos (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
