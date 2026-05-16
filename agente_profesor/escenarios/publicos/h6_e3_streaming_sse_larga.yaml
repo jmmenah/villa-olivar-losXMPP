@@ -1,0 +1,55 @@
+# =============================================================================
+# Escenario público — Hito 6 (Transmisión continua SSE en Task larga)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 3 del Hito 6 (*transmisión continua SSE en
+# Tasks largas*). El supervisor del profesor envía la alerta como
+# `tasks/send` simple (no `tasks/sendSubscribe`), pero la **duración
+# natural** del incidente (rescate prolongado + atención + limpieza
+# + restablecimiento del servicio) obliga al grupo a generar varios
+# eventos intermedios `working` que demuestren progreso, incluso si
+# el supervisor solo recoge el `completed` final.
+#
+# Lo que prueba:
+#
+#   1. La `traza_participacion` final tiene **muchas entradas con
+#      timestamps espaciados** (no una ráfaga concentrada al final):
+#      indica que la Centralita publica progreso a medida.
+#   2. La `latencia_total_ms` está en línea con la duración
+#      esperable, no con la latencia mínima del Hito 3.
+#   3. El informe agregado incluye **artefactos parciales** si el
+#      grupo los ha modelado, demostrando que el streaming SSE
+#      funciona aunque el cliente concreto no se haya suscrito a él.
+id: "h6-e3-rescate-prolongado-streaming"
+hito_evaluado: "H6-E3"
+descripcion: |
+  Operativo prolongado de rescate y restablecimiento tras un
+  desprendimiento en zona montañosa. Pone a prueba la transmisión
+  continua SSE para Tasks largas y la publicación de progreso
+  intermedio.
+alerta_emergencia:
+  texto: >
+    Desprendimiento de tierras en el camino de la Ermita: un coche
+    con dos ocupantes ha quedado atrapado entre dos derrumbes
+    sucesivos; los ocupantes están conscientes pero el acceso por
+    carretera está cortado y se necesita maquinaria pesada. Se
+    estima una intervención de varias horas.
+  ubicacion:
+    direccion: "Camino de la Ermita, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos:
+    - "centralita"
+    - "bomberos"
+    - "sanitario"
+    - "municipal"
+  acciones_requeridas:
+    - "rescatar_atrapados"
+    - "atender_heridos"
+    - "limpiar_via"
+    - "senalizar_zona"
+coordinacion_requerida: "individual"

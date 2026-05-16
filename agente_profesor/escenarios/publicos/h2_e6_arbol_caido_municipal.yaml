@@ -1,0 +1,44 @@
+# =============================================================================
+# Escenario público — Hito 2 (Único especialista municipal)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Variante del escenario 3 del Hito 2 que cubre el especialista
+# **Servicios Municipales**. La caída de un árbol grande sin víctimas
+# ni vehículos afectados es un caso paradigmático del rol municipal
+# (retirada, limpieza, señalización).
+#
+# Útil para que el grupo verifique que:
+#
+#   1. La clasificación distingue **incidencia urbana** de
+#      **emergencia vital**: la prioridad debe ser `media` o `baja`,
+#      no `alta`.
+#   2. El especialista municipal **es invocado pese a no haber
+#      víctimas** — un filtrado mal pensado podría descartarlo por
+#      "no urgente".
+#   3. Bomberos y Sanitario **no se invocan**: aunque el árbol bloquea
+#      acceso, no hay fuego ni heridos. Si el grupo despacha también
+#      a Bomberos "por cortar ramas", el informe seguirá pasando este
+#      escenario, pero la auditoría manual lo señalará como
+#      sobre-despacho.
+id: "h2-e6-arbol-caido-via-publica"
+hito_evaluado: "H2-E6"
+descripcion: |
+  Árbol grande caído sobre la acera de la Avenida Constitución tras un
+  episodio de viento, sin daños personales. La Centralita debe
+  activar Servicios Municipales y no a otros especialistas.
+alerta_emergencia:
+  texto: >
+    Un olivo centenario del parque municipal ha caído sobre la acera
+    de la Avenida Constitución a la altura del número 47; bloquea el
+    paso de peatones pero no hay vehículos ni personas heridas.
+  ubicacion:
+    direccion: "Avenida Constitución 47, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "municipal"]
+  acciones_requeridas: ["limpiar_via", "senalizar_zona"]
+coordinacion_requerida: "individual"

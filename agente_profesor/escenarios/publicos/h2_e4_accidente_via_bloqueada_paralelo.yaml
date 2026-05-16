@@ -1,0 +1,44 @@
+# =============================================================================
+# Escenario público — Hito 2 (Envío paralelo sin dependencia)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Cubre el escenario 5 del Hito 2 (*envío paralelo cuando no hay
+# dependencia*). Aquí el accidente requiere atender a un herido y
+# controlar el tráfico para que no haya nuevos impactos, dos tareas
+# **independientes entre sí**: Sanitario y Policía pueden actuar a la
+# vez.
+#
+# Lo que prueba este escenario:
+#
+#   1. La Centralita **paraleliza correctamente** las dos subtareas
+#      A2A (latencia total ≈ máx(latencia individual), no la suma).
+#   2. Ambos especialistas aparecen en `traza_participacion` con
+#      timestamps **solapados** (no consecutivos).
+#   3. El informe agrega las dos respuestas y no descarta ninguna.
+#
+# Una mala implementación que serialice los despachos no fallará el
+# criterio (todos los roles llegan), pero las métricas de latencia
+# del Resumen lo evidenciarán cuando este escenario se ejecute varias
+# veces.
+id: "h2-e4-accidente-via-bloqueada-paralelo"
+hito_evaluado: "H2-E4"
+descripcion: |
+  Accidente con un herido leve y vía bloqueada al tráfico de hora
+  punta. Sanitario y Policía deben actuar en paralelo, sin
+  dependencia funcional.
+alerta_emergencia:
+  texto: >
+    Colisión por alcance en la N-432 a la altura del kilómetro 17:
+    un conductor con contusiones leves consciente y la vía cortada
+    en el carril derecho, con cola de vehículos creciendo.
+  ubicacion:
+    direccion: "N-432 km 17, dirección sur, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "sanitario", "policia"]
+  acciones_requeridas: ["atender_heridos", "desviar_trafico"]
+coordinacion_requerida: "individual"

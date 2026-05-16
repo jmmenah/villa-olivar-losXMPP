@@ -1,0 +1,43 @@
+# =============================================================================
+# Escenario público — Hito 2 (Especialista no relevante no es invocado)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 7 del Hito 2: la Centralita debe
+# **filtrar correctamente** y **no contactar** a los especialistas que
+# no aportan a la resolución. Un robo en local cerrado, sin víctimas
+# ni daños estructurales, se canaliza exclusivamente a Policía.
+#
+# Pedagógicamente clave porque:
+#
+#   1. Detecta **filtrados excesivos** (sobre-despacho): si la
+#      Centralita invoca también a Sanitario o Bomberos "por si
+#      acaso", el grupo tiene una lógica de orquestación demasiado
+#      laxa que no se ajusta al tipo de emergencia.
+#   2. Sirve como **inverso** de H2-E3: aquí se exige que ciertos
+#      especialistas **estén ausentes** del informe.
+#   3. La validación del criterio solo enumera roles **mínimos
+#      necesarios**, no roles excluidos. La auditoría manual del
+#      informe (o un test del propio grupo) debe comprobar que
+#      Bomberos y Sanitario no aparecen en `traza_participacion`.
+id: "h2-e5-robo-sin-heridos"
+hito_evaluado: "H2-E5"
+descripcion: |
+  Robo nocturno con fuerza en una zapatería cerrada, sin víctimas ni
+  riesgo estructural. La Centralita debe activar Policía únicamente y
+  no invocar a Bomberos, Sanitario ni Servicios Municipales.
+alerta_emergencia:
+  texto: >
+    En la zapatería La Bota del Olivar (Calle Real 8) se ha forzado
+    la persiana metálica durante la madrugada; el local está vacío y
+    no hay signos de fuego ni de fuga de agua.
+  ubicacion:
+    direccion: "Calle Real 8, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "policia"]
+  acciones_requeridas: ["controlar_acceso"]
+coordinacion_requerida: "individual"

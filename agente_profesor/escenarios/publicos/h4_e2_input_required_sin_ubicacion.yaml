@@ -1,0 +1,49 @@
+# =============================================================================
+# Escenario público — Hito 4 (Estado `input-required` por datos faltantes)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 7 del Hito 4: una alerta con **datos
+# incompletos** (texto válido pero sin ubicación reconocible y sin
+# señales claras del tipo) debe llevar a la Centralita a devolver la
+# Task en estado `input-required` con un mensaje que solicita el dato
+# faltante. El supervisor del profesor, que no responde a las
+# peticiones de `input-required`, observará la Task cerrada como
+# `parcial` o `no_resuelta` con un motivo claro en el informe.
+#
+# Lo que prueba:
+#
+#   1. La Centralita **no inventa la ubicación** ni clasifica con
+#      datos insuficientes para no fallar las pruebas: lo correcto
+#      es pedir más información.
+#   2. El motivo de la Task no completada está en el informe
+#      (`motivo`, `error` o equivalente), no solo en los logs
+#      internos.
+#   3. La Centralita queda **operativa** para la siguiente alerta:
+#      no entra en bucle pidiendo entrada.
+#
+# Como el supervisor no tiene cómo responder al `input-required`,
+# el estado final esperable es `parcial` o `no_resuelta`. Ambos se
+# aceptan porque la sintaxis exacta depende de la implementación
+# del grupo.
+id: "h4-e2-input-required-sin-ubicacion"
+hito_evaluado: "H4-E2"
+descripcion: |
+  Alerta sin ubicación clara y con descripción ambigua que requiere
+  pedir más datos antes de poder despachar especialistas. Verifica el
+  manejo del estado `input-required` del escenario 7 del Hito 4.
+alerta_emergencia:
+  texto: >
+    Creo que está pasando algo raro cerca de mi casa, oigo gritos
+    pero no sé bien dónde y no veo nada desde mi ventana; por favor
+    revisad lo que sea.
+  ubicacion:
+    direccion: "—"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["parcial", "no_resuelta"]
+  roles_requeridos: ["centralita"]
+  acciones_requeridas: ["solicitar_aclaracion"]
+coordinacion_requerida: "individual"

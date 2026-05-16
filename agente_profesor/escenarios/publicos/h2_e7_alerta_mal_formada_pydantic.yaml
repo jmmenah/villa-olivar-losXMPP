@@ -1,0 +1,51 @@
+# =============================================================================
+# Escenario público — Hito 2 (DataPart con modelos Pydantic)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# El escenario 6 del Hito 2 pide que **los DataPart que viajan entre la
+# Centralita y los especialistas se validen contra los modelos Pydantic
+# compartidos** (`AlertaEmergencia`, `InformeActuacion`). Aunque la
+# alerta del supervisor sí cumple el contrato (el supervisor solo
+# genera `AlertaEmergencia` válidas), este escenario provoca un caso
+# en el que la **Centralita debería rechazar la respuesta de un
+# especialista** si llegara mal formada: para conseguir esa rama de
+# código, el texto incluye un campo ambiguo que típicamente fuerza al
+# LLM a generar respuestas con esquema dudoso.
+#
+# Qué prueba:
+#
+#   1. La Centralita acepta esta alerta (texto largo pero válido) y
+#      activa al menos a Bomberos.
+#   2. Si la respuesta del especialista llega mal formada, la
+#      Centralita debe **rechazarla con claridad** (cierre `parcial`
+#      con motivo en el informe) en lugar de propagar la malformación
+#      al `InformeResolucion` final.
+#   3. La trazabilidad debe registrar la rama de fallo: si el grupo
+#      no implementa la validación Pydantic, este escenario seguirá
+#      pasando (acepta `parcial`), pero el informe carecerá de la
+#      acción `validar_respuesta_pydantic` que el grupo debería
+#      registrar en su traza.
+id: "h2-e7-alerta-multiples-incidencias-pydantic"
+hito_evaluado: "H2-E7"
+descripcion: |
+  Incendio con detalles operativos que típicamente fuerzan al LLM del
+  especialista a generar respuestas con esquema dudoso. Verifica la
+  validación Pydantic del `InformeActuacion` que devuelve el
+  especialista a la Centralita.
+alerta_emergencia:
+  texto: >
+    Fuego en la cocina del restaurante El Olivo Centenario; el
+    cocinero ha sufrido quemaduras superficiales en un brazo y los
+    clientes han evacuado. Se necesita confirmar si hay riesgo de
+    propagación a la bombona de butano del trastero adyacente.
+  ubicacion:
+    direccion: "Calle del Olivo Centenario 3, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "bomberos", "sanitario"]
+  acciones_requeridas: ["extinguir_incendio", "atender_heridos"]
+coordinacion_requerida: "individual"

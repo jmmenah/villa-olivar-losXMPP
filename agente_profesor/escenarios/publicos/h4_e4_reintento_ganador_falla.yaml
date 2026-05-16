@@ -1,0 +1,54 @@
+# =============================================================================
+# Escenario público — Hito 4 (Reintento ante fallo del ganador del CFP)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 9 del Hito 4 (*"reintento ante fallo del
+# ganador del CFP"*). La alerta describe una intervención que
+# **admite varias unidades alternativas del mismo rol** (dos
+# ambulancias, dos camiones de bomberos, etc.) para que la
+# Centralita pueda hacer CFP y, si el ganador inicial falla,
+# reintentar con la segunda mejor propuesta.
+#
+# El supervisor no provoca el fallo del ganador directamente: la
+# rama de reintento se demuestra durante las pruebas internas del
+# grupo (mockando un `failed` del especialista ganador). Lo que
+# este escenario sí permite verificar desde fuera es que:
+#
+#   1. Cuando todo funciona, el informe agregado **registra qué
+#      unidad ejecutó cada subtarea** (lo que prepara el camino
+#      del escenario 11 del Hito 4, *trazabilidad de la cadena
+#      CFP*).
+#   2. La Centralita **respeta el criterio de selección** declarado
+#      (menor tiempo, mayor cobertura, etc.) incluso cuando todo va
+#      bien — el reintento es la variante de error de la misma
+#      maquinaria.
+#   3. La acción `seleccionar_propuesta` aparece en la traza, lo
+#      que prueba que el grupo ha implementado el contract net y
+#      no solo un despacho directo.
+id: "h4-e4-reintento-ganador-cfp"
+hito_evaluado: "H4-E4"
+descripcion: |
+  Emergencia médica con múltiples heridos en distintos puntos del
+  recinto que admite asignación entre varias ambulancias. Verifica
+  el contract net entre unidades y prepara el reintento si el
+  ganador inicial falla.
+alerta_emergencia:
+  texto: >
+    Atropello múltiple en la salida del Pabellón Polideportivo:
+    cuatro personas heridas en distintos puntos del aparcamiento,
+    dos de ellas en estado grave. Se requieren al menos dos
+    ambulancias y un perímetro de seguridad.
+  ubicacion:
+    direccion: "Pabellón Polideportivo Municipal, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "sanitario", "policia"]
+  acciones_requeridas:
+    - "seleccionar_propuesta"
+    - "atender_heridos"
+    - "controlar_acceso"
+coordinacion_requerida: "individual"

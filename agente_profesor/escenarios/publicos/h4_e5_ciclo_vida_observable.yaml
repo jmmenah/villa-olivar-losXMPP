@@ -1,0 +1,63 @@
+# =============================================================================
+# Escenario público — Hito 4 (Ciclo de vida observable de Task larga)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 6 del Hito 4 (*"ciclo de vida observable"*).
+# La alerta describe un **rescate complejo** que de manera natural
+# necesita varios segundos para resolverse: extinción + rescate +
+# atención clínica + limpieza, todo en cadena. Una Task larga es el
+# vehículo idóneo para que las sucesivas llamadas a `tasks/get`
+# devuelvan los estados `submitted → working → completed` con sus
+# timestamps.
+#
+# Lo que prueba:
+#
+#   1. La Centralita **publica estados intermedios** durante una
+#      Task larga (escenario 6 del Hito 4). El supervisor no
+#      consulta `tasks/get` directamente, pero la `traza_participacion`
+#      del informe debe contener varios timestamps coherentes con
+#      el orden de los despachos.
+#   2. La latencia total (`latencia_total_ms` del seguimiento) es
+#      mayor que en los escenarios H4-E1..E3, lo que sirve para
+#      validar las métricas de latencia (§2.5 del documento de
+#      hitos).
+#   3. El informe agregado **no descarta etapas intermedias**: las
+#      acciones declaradas en `acciones_requeridas` deben aparecer
+#      todas, no solo la última.
+#
+# Pedagógicamente útil para que el grupo entrene la **observabilidad
+# operativa** del sistema, no solo el caso "todo termina rápido".
+id: "h4-e5-rescate-cinematico-complejo"
+hito_evaluado: "H4-E5"
+descripcion: |
+  Rescate complejo en obra parada por riesgo estructural con cadena
+  de tareas: estabilización del andamio, rescate del operario,
+  atención clínica y limpieza posterior. Pone a prueba el ciclo de
+  vida observable de Tasks largas.
+alerta_emergencia:
+  texto: >
+    Un operario se ha quedado colgando del arnés en el séptimo piso
+    del andamio de las Torres del Olivar tras desprenderse parte de
+    la plataforma. Está consciente pero no puede subir ni bajar; el
+    resto del andamio presenta riesgo de derrumbe parcial y la
+    Calle del Olmo lleva una hora cortada.
+  ubicacion:
+    direccion: "Torres del Olivar, Calle del Olmo, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos:
+    - "centralita"
+    - "bomberos"
+    - "sanitario"
+    - "policia"
+    - "municipal"
+  acciones_requeridas:
+    - "rescatar_atrapados"
+    - "atender_heridos"
+    - "desviar_trafico"
+    - "limpiar_via"
+coordinacion_requerida: "individual"

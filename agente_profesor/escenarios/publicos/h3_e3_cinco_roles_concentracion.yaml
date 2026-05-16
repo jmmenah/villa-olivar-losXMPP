@@ -1,0 +1,60 @@
+# =============================================================================
+# Escenario público — Hito 3 (Cinco roles intervienen)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa la versión integral del escenario 3 del Hito 3: una
+# emergencia que **requiere a los cinco roles** (Centralita +
+# Bomberos + Sanitario + Policía + Municipal). Sirve como prueba de
+# orquestación máxima del Nivel 3 intra-grupo: la Centralita debe
+# despachar a sus cuatro especialistas (dos públicos + dos privados,
+# en cualquier combinación que el grupo haya elegido) y agregar las
+# cuatro respuestas en un único `InformeResolucion`.
+#
+# Lo que demuestra:
+#
+#   1. La orquestación funciona con **el plan completo de
+#      especialistas**: no hay rol "huérfano" que la Centralita olvide
+#      al despachar.
+#   2. El **mecanismo de invocación de los privados** elegido por el
+#      grupo funciona con carga (dos privados invocados a la vez en
+#      lugar de uno).
+#   3. Los timestamps de la traza permiten al profesor estimar la
+#      **latencia interna** del Hito 3 (escenario 10): si el sistema
+#      del grupo es razonable, el `latencia_total_ms` se queda por
+#      debajo del umbral *Aceptable* del §2.5.
+#
+# Este escenario es el más exigente del Hito 3 intra-grupo; suele
+# servir como **prueba final** del hito.
+id: "h3-e3-cinco-roles-concentracion-multitudinaria"
+hito_evaluado: "H3-E3"
+descripcion: |
+  Concentración multitudinaria en la plaza mayor con un brote de
+  intoxicaciones alimentarias, principio de incendio en una caseta y
+  desorden en el aforo. Requiere los cinco roles del catálogo.
+alerta_emergencia:
+  texto: >
+    Durante las fiestas patronales se han registrado en la Plaza Mayor
+    una decena de personas con vómitos y mareos por una posible
+    intoxicación alimentaria de uno de los puestos; al mismo tiempo
+    ha empezado a arder la lona de otra caseta y la afluencia de
+    público está descontrolando el aforo de la zona central.
+  ubicacion:
+    direccion: "Plaza Mayor, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos:
+    - "centralita"
+    - "bomberos"
+    - "sanitario"
+    - "policia"
+    - "municipal"
+  acciones_requeridas:
+    - "extinguir_incendio"
+    - "atender_heridos"
+    - "controlar_acceso"
+    - "limpiar_via"
+coordinacion_requerida: "individual"
