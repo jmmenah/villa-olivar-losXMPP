@@ -85,10 +85,13 @@ cada una en esta rama:
 > **Nota sobre el botón del panel.** El botón *"Inyectar
 > incidente"* del Nivel 2 se rediseña como **"Probar escenario"**
 > en el Nivel 3 (plan §7.5 y §8). El diálogo presenta los **dos
-> catálogos** del supervisor — *Hitos públicos* (siempre visible)
-> y *Modo examen* (oculto hasta validar la clave
-> `SUPERVISOR_CLAVE_EXAMEN`) — y obliga a elegir uno o varios
-> grupos según el escenario sea individual o colaborativo.
+> catálogos** del supervisor — *Hitos públicos* (siempre visible,
+> leído de `agente_profesor/escenarios/publicos/`) y *Modo examen*
+> (visible solo si `agente_profesor/escenarios/examen/` contiene
+> ficheros válidos) — y obliga a elegir uno o varios grupos según
+> el escenario sea individual o colaborativo. **No hay clave**: el
+> profesor habilita el modo examen copiando los YAML al directorio
+> antes de la sesión y lo deshabilita borrándolos al terminar.
 
 Componentes que se **conservan** del Nivel 2 con cambios menores
 (plan §8.3): persistencia SQLite (`persistencia/`), autómata de
@@ -111,15 +114,19 @@ agente_profesor/
 ├── __init__.py
 ├── agente_supervisor.py                     Cliente A2A asíncrono (httpx) 🔄 F2/F3
 ├── seguimientos.py                          Dataclass Seguimiento + autómata (con hito_evaluado 🔄 F3)
-├── escenarios.py                            Catálogo público de hitos (UUID v5) 🔄 F3
 ├── config_profesor.yaml                     Perfiles del registro REST 🔄 F1
 ├── dominio/                                 🔄 F1 (paquete nuevo)
 │   ├── __init__.py
 │   ├── grupo_evaluado.py                    GrupoEvaluado, AgentePublico, roles_privados_esperados
-│   └── escenario.py                         Modelo Escenario compartido por ambos catálogos 🔄 F3
-├── catalogos/                               🔄 F5 (paquete nuevo)
-│   ├── __init__.py
-│   └── cargador_examen.py                   Carga perezosa del catálogo privado tras validar clave
+│   └── escenario.py                         Modelo Escenario (Pydantic) compartido por ambos catálogos 🔄 F3
+├── escenarios/                              🔄 F3/F5 (directorio nuevo; reemplaza a escenarios.py del N2)
+│   ├── cargador.py                          Escanea publicos/ y examen/, valida cada YAML contra Escenario
+│   ├── publicos/                            Catálogo público versionado en git; transparente al alumno
+│   │   ├── h1_e2_incendio_simple.yaml
+│   │   ├── h3_e5_incendio_con_victima.yaml
+│   │   └── ...
+│   └── examen/                              Vacío salvo .gitkeep; el profesor copia los YAML el día del examen
+│       └── .gitkeep                         (los .yaml de esta carpeta están en .gitignore)
 ├── comportamientos/                         Tareas periódicas del cliente
 │   ├── __init__.py
 │   ├── descubrimiento_a2a.py                Re-descubrimiento periódico 🔄 F1
@@ -370,19 +377,38 @@ información de composición; no se sondea su estado.
   punto verde/gris/rojo (en vivo / histórico / finalizado), reloj
   `HH:MM:SS`, contadores globales, **selector de ejecución**,
   **botón Finalizar** y **conmutador de tema diurno/nocturno**.
+  En **modo consulta** la cabecera incorpora una **segunda fila**
+  con un **selector desplegable de fichero de persistencia**
+  (`.db` bajo `data/`) que permite cambiar de fichero sin
+  reiniciar el supervisor (véase plan §7.6). Cada entrada lista
+  `nombre.db · X ejecuciones · DD/MM HH:MM`; al elegir un
+  fichero distinto, el panel se rellena con su contenido (barra
+  lateral, selector de ejecución, pestañas). En modo activo esta
+  fila está oculta.
 - **Barra lateral** poblada de forma acumulativa desde el registro
   REST (plan §7.2): una entrada *Vista general* (predeterminada,
   agrega todos los públicos descubiertos en la sesión) más una
-  entrada por cada grupo descubierto **al menos una vez**. Una
-  entrada nunca se elimina dentro de la misma sesión: si el grupo
-  desaparece del registro (heartbeat caducado, reinicio de
-  agentes), la entrada pasa al indicador *Ausente* con la leyenda
-  *"caído desde HH:MM:SS"* y sigue siendo seleccionable para
-  consultar los seguimientos y trazas acumulados. Al volver a
-  aparecer en el registro, el indicador retoma *Activo*. Junto al
-  nombre del grupo se muestra la composición pública observada
-  (p. ej. *"Centralita + Bomberos + Sanitario"*), los roles
-  privados esperados a título informativo y los contadores
+  entrada por cada grupo descubierto **al menos una vez**. La
+  regla de presencia se centra en la **Centralita** porque es el
+  único destinatario de las inyecciones (algunos escenarios se
+  resuelven solo con la Centralita y los privados del grupo):
+  - **Activo** si la Centralita responde, sea cual sea el número
+    de especialistas públicos registrados. El grupo es
+    inyectable.
+  - **Parcial** si la Centralita responde pero falta alguno de
+    los especialistas públicos esperados. Igualmente inyectable
+    (con marca informativa del rol caído).
+  - **Ausente** si la Centralita deja de responder. El grupo
+    **deja de ser inyectable** y el diálogo *"Probar escenario"*
+    lo muestra deshabilitado con la leyenda *"Centralita caída
+    desde HH:MM:SS"*. Sigue siendo seleccionable para consultar
+    seguimientos y trazas acumulados; cuando la Centralita
+    vuelve, el indicador retoma *Activo* o *Parcial* y vuelve a
+    ser inyectable.
+
+  Junto al nombre del grupo se muestra la composición pública
+  observada (p. ej. *"Centralita + Bomberos + Sanitario"*), los
+  roles privados esperados a título informativo y los contadores
   `X segs · X OK · X KO · N públicos operativos`.
 - **Panel principal** con seis tarjetas de métricas (totales,
   resueltos, en error, en curso, mediana de latencias) y cuatro
@@ -437,6 +463,8 @@ El cliente cierra la conexión SSE cuando:
 | GET    | `/supervisor/api/stream`                          | SSE en tiempo real                                                         |
 | GET    | `/supervisor/api/csv/{seguimientos\|resumen\|log}`| CSV en vivo (acepta `?grupo=` para filtrar)                                |
 | GET    | `/supervisor/api/ejecuciones/{id}/csv/{tipo}`     | CSV histórico                                                              |
+| GET    | `/supervisor/api/consulta/bases-datos`            | Solo en modo consulta: lista los `.db` bajo `data/` con `nombre`, `tamano_bytes`, `mtime`, `num_ejecuciones` y `activa`. En modo activo devuelve 404. |
+| POST   | `/supervisor/api/consulta/cargar`                 | Solo en modo consulta: cierra el almacén actual y abre el `.db` indicado en `{"ruta": "data/…/<fichero>.db"}`. Rechaza con 400 cualquier ruta fuera de `data/`. En modo activo devuelve 404. |
 | POST   | `/supervisor/api/inyectar`                        | Inyección manual desde el panel (acepta `grupo` en el cuerpo)              |
 | POST   | `/supervisor/api/finalizar`                       | Cierre ordenado                                                            |
 | GET    | `/supervisor/static/...`                          | CSS/JS                                                                     |
@@ -644,6 +672,47 @@ cabecera del panel debe reflejar el perfil activo; la barra lateral
 debe listar los grupos del registro nuevo, sin arrastrar los del
 perfil anterior.
 
+### 8.7. Validar el selector de fichero de persistencia (modo consulta)
+
+Disponer de al menos dos ficheros `.db` bajo `data/`
+(p. ej. `data/supervisor.db` y
+`data/correccion_20260606.db`) y arrancar en modo consulta:
+
+```bash
+python profesor_main.py --modo consulta --no-abrir-navegador
+```
+
+Comprobaciones:
+
+- La cabecera del panel muestra una **segunda fila** con un
+  selector desplegable; el listado coincide con los ficheros
+  `.db` encontrados bajo `data/`, ordenados por *mtime*
+  descendente. El fichero activo aparece destacado.
+- El extremo `GET /supervisor/api/consulta/bases-datos` devuelve
+  el mismo listado en formato JSON, con `nombre`, `tamano_bytes`,
+  `mtime`, `num_ejecuciones` y `activa`.
+- Seleccionar un fichero distinto en el desplegable lanza
+  `POST /supervisor/api/consulta/cargar` con la nueva ruta. El
+  panel se recarga: la barra lateral, el selector de ejecución y
+  las pestañas reflejan el contenido del nuevo `.db`. **No** hace
+  falta reiniciar el supervisor.
+- Una llamada directa a `POST /supervisor/api/consulta/cargar`
+  con una ruta fuera de `data/` (p. ej. `../etc/passwd`) devuelve
+  **HTTP 400** y no cambia el almacén activo:
+
+  ```bash
+  curl -s -o /dev/null -w "%{http_code}\n" \
+       -X POST -H 'Content-Type: application/json' \
+       -d '{"ruta": "../etc/passwd"}' \
+       http://localhost:10100/supervisor/api/consulta/cargar
+  # debería devolver 400
+  ```
+
+- Repetir el arranque en modo activo: el extremo
+  `GET /supervisor/api/consulta/bases-datos` debe devolver
+  **HTTP 404** ("Endpoint no disponible fuera del modo consulta")
+  y la segunda fila de la cabecera no aparece.
+
 ---
 
 ## 9. Pruebas automáticas
@@ -705,9 +774,14 @@ Resumen de fases por orden de ejecución:
    plazos del ciclo A2A.
 3. **F3 — Inyección A2A y catálogo público.** Reescribir
    `inyector.py` para emitir `tasks/send` con `AlertaEmergencia` e
-   interpretar el `InformeResolucion`. Enriquecer
-   `agente_profesor/escenarios.py` con `hito_evaluado`,
-   `criterio_aceptacion` y `coordinacion_requerida` (plan §8.1).
+   interpretar el `InformeResolucion`. Materializar el directorio
+   `agente_profesor/escenarios/` con `publicos/`, `examen/`,
+   `cargador.py` y `validacion.py` (plan §8.1 y §8.4). Cada
+   escenario es un YAML autocontenido. Añadir el test de
+   coherencia `tests/agente_profesor/test_escenarios_coherencia.py`
+   que aplica las reglas de §8.5 a los `.yaml` de ambos
+   subdirectorios; el supervisor rechaza el arranque del modo
+   activo si el catálogo público contiene algún escenario inválido.
    El botón del panel queda como **"Probar escenario"** con la
    pestaña *Hitos públicos*; los seguimientos se marcan con
    `procedencia_escenario = "publico"` y el `hito_evaluado`
@@ -716,14 +790,17 @@ Resumen de fases por orden de ejecución:
    pestañas, cabecera de grupo con la composición pública
    observada y los roles privados esperados (informativos),
    perfil del registro en la cabecera global.
-5. **F5 — Modo examen y colaborativos.** Cargador perezoso del
-   catálogo privado tras validar `SUPERVISOR_CLAVE_EXAMEN`,
-   pestaña *Modo examen* del diálogo, banner *"Modo examen
-   activo"* en la cabecera. Inyector capaz de **lotes
-   colaborativos** que abren un seguimiento por grupo dentro de
-   la ventana definida en `coordinacion_requerida` (plan §8.2);
-   la pestaña *Resumen* añade la métrica de coherencia
-   colaborativa.
+5. **F5 — Modo examen y colaborativos.** El cargador
+   (`escenarios/cargador.py`) atiende también `escenarios/examen/`;
+   la pestaña *Modo examen* del diálogo aparece **solo si la
+   carpeta contiene ficheros válidos** (plan §8.3, sin clave) y se
+   acompaña del banner *"Modo examen activo — N escenarios
+   cargados"* en la cabecera. Nuevo extremo
+   `POST /supervisor/api/recargar-catalogos` para reescanear sin
+   reiniciar. Inyector capaz de **lotes colaborativos** que abren
+   un seguimiento por grupo dentro de la ventana definida en
+   `coordinacion_requerida` (plan §8.2); la pestaña *Resumen*
+   añade la métrica de coherencia colaborativa.
 6. **F6 — Cierre.** Suite de pruebas automáticas migrada, manual
    de uso actualizado y guion de verificación equivalente al
    `verificar_conexion.py` del Nivel 2, adaptado al registro REST.

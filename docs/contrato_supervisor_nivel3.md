@@ -295,8 +295,18 @@ del campo obligatorio `traza_participacion`, se detallan en §4.
 
 Ante un `tasks/send` con `AlertaEmergencia` válida, una Centralita
 correcta **nunca** debe terminar la `Task` en `failed` ni dejarla
-sin respuesta. El supervisor reconoce y penaliza los siguientes
-casos:
+sin respuesta. Aunque sus propios agentes —públicos o privados—
+no basten para resolver el incidente de forma óptima, la
+Centralita **debe entregar la mejor solución posible con los
+recursos a su disposición**, marcando el `estado_final` como
+`parcial` o `no_resuelta` cuando proceda y dejando constancia de
+lo intentado en la `traza_participacion`. Si la Centralita
+considera que necesita ayuda para resolver el incidente, **puede
+decidir colaborar autónomamente con la Centralita de otro grupo**
+(véase §6.4) en lugar de devolver un fallo: esta cooperación
+voluntaria es una respuesta válida y se valora positivamente.
+
+El supervisor reconoce y penaliza los siguientes casos:
 
 | Variante                              | Estado en el seguimiento |
 |---------------------------------------|---------------------------|
@@ -623,6 +633,42 @@ en todas las inyecciones del lote colaborativo.
   entre sí (al menos en el `estado_final`, las acciones de
   coordinación referenciadas y los recursos comprometidos).
 
+### 6.4. Colaboración autónoma en escenarios individuales
+
+Que la `AlertaEmergencia` llegue como **escenario individual**
+(`coordinacion` con un único `id_grupo`) **no impide** que la
+Centralita destinataria decida pedir ayuda a la Centralita de
+otro grupo si entiende que sus propios especialistas —públicos o
+privados— no son suficientes para atender el incidente. La
+cooperación voluntaria es una **respuesta válida** del Nivel 3 y
+se valora positivamente frente a una entrega `parcial` o
+`no_resuelta` que renuncie a colaborar.
+
+Reglas mínimas para que esta cooperación quede correctamente
+documentada:
+
+- La Centralita iniciadora **descubre por sí misma** a otras
+  Centralitas consultando el mismo registro REST que utiliza el
+  supervisor (el del perfil activo, §2). No usa ningún canal
+  oculto entre grupos.
+- La interacción con el grupo externo se invoca enviando una
+  `AlertaEmergencia` o un mensaje A2A equivalente a su Centralita
+  pública; los grupos no se invocan directamente entre
+  especialistas.
+- La Centralita iniciadora refleja **cada interacción inter-grupo
+  en su `traza_participacion`** con el campo `grupo_externo` (§4):
+  el supervisor reconoce y suma esta cooperación al evaluar el
+  hito asociado.
+- El grupo **receptor de la petición** ajena no figura como
+  destinatario del seguimiento que el supervisor abrió para el
+  escenario individual: su contribución se ve únicamente a través
+  de la traza del informe que devuelve la Centralita iniciadora.
+
+Esta separación es **deliberada**: el supervisor clasifica el
+escenario y decide a cuántas Centralitas inyecta (§6.1); la
+Centralita decide cómo resolverlo y con quién cooperar. Las dos
+decisiones son independientes y compatibles.
+
 ---
 
 ## 7. Registro de incidencias y criterio de evaluación
@@ -776,10 +822,14 @@ real**: deben pasar con `pytest tests/ -v` antes de la entrega.
 ## 10. Cómo probarse antes del examen
 
 El profesor proporciona el supervisor (`profesor_main.py`) y los
-escenarios del **catálogo público** de hitos. Esto permite a cada
+escenarios del **catálogo público** de hitos, que viven en
+`agente_profesor/escenarios/publicos/` y son **inspeccionables**
+por el grupo (un fichero YAML por escenario). Esto permite a cada
 grupo autoevaluarse contra exactamente la misma infraestructura
-que se usará el día del examen, salvo por los escenarios privados
-de evaluación (que solo se desbloquean con la clave del profesor).
+que se usará el día del examen, salvo por los escenarios del
+catálogo de examen, que el profesor copia a
+`agente_profesor/escenarios/examen/` únicamente el día de la
+sesión y borra al terminar.
 
 Pasos típicos:
 

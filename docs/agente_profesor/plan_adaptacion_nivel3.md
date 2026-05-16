@@ -98,12 +98,28 @@ documentación destinada al alumno y se actualiza este plan.
 
 ## 4. Modelo de datos del agente del profesor
 
-La estructura interna que el supervisor mantiene por grupo en el
-estado en memoria:
+El supervisor combina **dos capas** de modelos:
+
+- Los **modelos vinculantes del contrato externo**, que viajan
+  en los `DataPart` de las llamadas A2A entre el supervisor y los
+  agentes públicos del grupo: `AlertaEmergencia`,
+  `InformeResolucion`, `InformeActuacion`, `EventoTraza`,
+  `ConsultaEstado`, `EstadoAgente` y `AgentCard`. Viven en el
+  paquete `contrato/` de la rama `evaluacion-profesor` y son
+  responsabilidad del profesor (los grupos los reciben mediante
+  fusión). El detalle observable por el alumno está en
+  `docs/contrato_supervisor_nivel3.md`. Esta sección **no
+  redefine esos modelos**: los referencia.
+- La **estructura interna** que el supervisor mantiene por grupo
+  en memoria a partir del registro REST y de las respuestas A2A
+  acumuladas; es estado privado del supervisor y no se publica al
+  alumno.
+
+Estructura interna por grupo:
 
 ```text
 GrupoEvaluado
-├── id_grupo            (cadena, p. ej. "g1")
+├── id_grupo            (cadena; coincide literalmente con el campo `grupo` del registro REST)
 ├── nombre              (cadena legible)
 ├── url_centralita      (siempre presente; es pública por contrato)
 ├── presencia_en_registro          (activo | parcial | ausente; véase §7.2)
@@ -111,32 +127,45 @@ GrupoEvaluado
 ├── instante_ultima_presencia      (timestamp de la última ronda en que se vio)
 ├── publicos: list[AgentePublico]
 │   └── AgentePublico
-│       ├── rol         ("bomberos" | "sanitario" | "policia" | "servicios_municipales")
+│       ├── rol         ("bomberos" | "sanitario" | "policia" | "municipal")
 │       ├── url
 │       ├── estado_observado    (operativo | degradado | no_responde)
 │       └── ultima_observacion  (timestamp)
 ├── roles_privados_esperados: list[str]    (solo informativo: roles deducidos)
-├── seguimientos: list[Seguimiento]   (estructura ya existente)
+├── seguimientos: list[Seguimiento]   (estructura ya existente; cada uno encapsula la AlertaEmergencia enviada, el InformeResolucion recibido y los EventoTraza extraídos)
 └── log: list[EventoLog]
 ```
 
 Reglas de derivación:
 
 - Los **dos públicos** del grupo se obtienen filtrando el registro
-  central por `id_grupo` y excluyendo el rol `centralita`.
+  central por el campo `grupo` y excluyendo el rol `centralita`.
 - Los **dos roles privados esperados** son los **dos roles que
   faltan** del conjunto
-  `{bomberos, sanitario, policia, servicios_municipales}` tras
-  quitar los dos públicos. Se conservan únicamente como
-  **información de composición** para la cabecera de cada grupo en
-  el panel (saber qué especialistas son privados por contrato),
-  **sin consultar su estado** a la Centralita: en esta iteración
-  el supervisor no observa ni infiere el estado de los privados.
+  `{bomberos, sanitario, policia, municipal}` tras quitar los
+  dos públicos. Se conservan únicamente como **información de
+  composición** para la cabecera de cada grupo en el panel (saber
+  qué especialistas son privados por contrato), **sin consultar
+  su estado** a la Centralita: en esta iteración el supervisor no
+  observa ni infiere el estado de los privados; lo único que el
+  supervisor llega a saber de un privado es lo que aparece en la
+  `traza_participacion` del `InformeResolucion` que devuelva la
+  Centralita.
 - Si en un grupo aparecen más o menos de dos públicos en el
   registro central (caso patológico), se anota en el log de la
-  sesión y se conserva el conjunto observado tal cual; la lista de
-  roles privados esperados queda vacía o se acota a lo que sea
+  sesión y se conserva el conjunto observado tal cual; la lista
+  de roles privados esperados queda vacía o se acota a lo que sea
   consistente con la combinatoria.
+
+> **Nota sobre la AlertaEmergencia.** El supervisor envía
+> `AlertaEmergencia` con un único campo de contenido obligatorio
+> (`texto`) y deja a la Centralita la responsabilidad de
+> clasificar (`tipo_emergencia`, `prioridad`). Por tanto, la
+> clasificación no entra como dato de entrada del supervisor, sino
+> que aparece como dato observado en el `InformeResolucion`
+> resultante. El catálogo de escenarios (§8) sí construye y
+> serializa instancias de `AlertaEmergencia`, pero su rol es el
+> de **generador de inyecciones**, no el de pre-clasificador.
 
 ---
 
@@ -174,15 +203,15 @@ correcto.
 perfiles_registro:
   local:
     url_base: "http://localhost:8020"
-    proyecto: "villa-olivar-n3"
+    proyecto: "villa-olivar"
     timeout_descubrimiento: 5      # segundos
   docker:
     url_base: "http://localhost:8020"
-    proyecto: "villa-olivar-n3"
+    proyecto: "villa-olivar"
     timeout_descubrimiento: 5
   servidor:
     url_base: "http://sinbad2.ujaen.es:8020"
-    proyecto: "villa-olivar-n3"
+    proyecto: "villa-olivar"
     timeout_descubrimiento: 5
 
 perfil_registro_activo: "docker"
@@ -192,11 +221,14 @@ perfil_registro_activo: "docker"
   extremos a partir de ella (`{url_base}/agentes`,
   `{url_base}/agentes/{id}`, …) sin volver a fijar literalmente ninguna URL
   en los módulos Python.
-- **`proyecto`**: identificador del proyecto en el registro central.
-  Se usa para filtrar los agentes que pertenecen al despliegue
-  actual y, además, resuelve la decisión D2 (coexistencia de Nivel
-  2 y Nivel 3 en el mismo registro) optando por un sub-proyecto
-  diferenciado (`villa-olivar-n3`).
+- **`proyecto`**: identificador del proyecto (en inglés
+  *namespace*) en el catálogo del registro central. Para esta
+  asignatura el catálogo declarado en `sinbad2.ujaen.es:8020` es
+  `villa-olivar` (valor único; no hay sufijo `-n3`). La
+  coexistencia con sesiones del Nivel 2 no se modela en este
+  registro porque el N2 utiliza XMPP y no se inscribe aquí; por
+  tanto, el filtrado por `proyecto` basta para acotar los agentes
+  del despliegue.
 - **`timeout_descubrimiento`**: tiempo máximo de espera de cada
   `GET /agentes`. Por encima de ese plazo, el supervisor asume que
   el registro no responde y conserva la última vista válida hasta
@@ -229,8 +261,23 @@ perfil_registro_activo: "docker"
 
 Reutiliza la operación A2A estándar `tasks/send` con un cuerpo
 JSON-RPC 2.0 cuyo `DataPart` contiene una `AlertaEmergencia`
-serializada (modelo definido en
-`evaluacion-profesor:contrato/alerta_emergencia.py`).
+serializada. El modelo Pydantic vinculante es
+`AlertaEmergencia` del paquete `contrato/` (rama
+`evaluacion-profesor`, fichero `contrato/alerta_emergencia.py`)
+y se publica al alumno en
+`docs/contrato_supervisor_nivel3.md` §3.
+
+**Centralita clasifica.** El único campo de contenido
+obligatorio de `AlertaEmergencia` es `texto` (descripción libre
+del incidente). El supervisor **no preasigna**
+`tipo_emergencia` ni `prioridad`: es la Centralita la que
+clasifica a partir del texto, y la clasificación aparece como
+dato observado en el `InformeResolucion` resultante. Esta
+decisión es consistente con la filosofía A2A (la Centralita es
+el agente experto en clasificar) y con el catálogo de
+escenarios del supervisor (§8), que genera instancias de
+`AlertaEmergencia` con `texto` y, opcionalmente,
+`hito_evaluado` y `coordinacion`.
 
 **Destino único.** Todas las inyecciones del supervisor van a
 las **Centralitas públicas** descubiertas en el registro REST.
@@ -242,7 +289,39 @@ catálogo privado de examen (§8).
 
 El supervisor espera una respuesta con `Task` en estado
 `completed` o `failed` y, en el primer caso, un `InformeResolucion`
-en el `DataPart` de la respuesta.
+en el `DataPart` de la respuesta. El `InformeResolucion`
+(modelo `contrato/informe_resolucion.py`) lleva, además de la
+clasificación y los `informes_especialistas`, una
+`traza_participacion` obligatoria que es la evidencia que el
+supervisor cruza con `doc/HITOS_EVALUACION.md` para validar
+cada hito (véase contrato §4 y §7).
+
+**Reglas de comportamiento esperado de la Centralita ante una
+inyección.** El supervisor no juzga *a priori* la disposición de
+los agentes del grupo; juzga *a posteriori* lo que la Centralita
+entrega:
+
+- **No se admite el rechazo directo del escenario.** Ante una
+  `AlertaEmergencia` válida, la Centralita **nunca debe terminar
+  la `Task` en `failed` ni dejarla sin respuesta**. Si carece de
+  los recursos óptimos para atenderla, debe ofrecer la **mejor
+  solución posible con lo que tenga a su disposición**, aunque
+  ese resultado sea parcial o sub-óptimo. Esta entrega
+  best-effort se persiste con su `estado_final` correspondiente
+  (`parcial` o, en último caso, `no_resuelta`) y se evalúa contra
+  los criterios del hito asociado.
+- **Colaboración autónoma con otros grupos.** Aunque el escenario
+  inyectado sea individual (`coordinacion_requerida = "individual"`,
+  §8.2), la Centralita **puede decidir colaborar autónomamente
+  con la Centralita de otro grupo** si sus propios especialistas
+  —públicos o privados— no están disponibles o no son los
+  adecuados para la emergencia. El supervisor no impone esta
+  cooperación, pero la admite y la valora positivamente cuando se
+  refleja en la `traza_participacion` con el campo `grupo_externo`
+  (§4 del contrato). El destino sigue siendo siempre la
+  Centralita pública del otro grupo, descubierta por la
+  Centralita iniciadora en el mismo registro REST que usa el
+  supervisor.
 
 ### 6.2. Sondeo del estado de los públicos del grupo
 
@@ -321,19 +400,46 @@ si su Centralita estaba caída al cerrar el supervisor.
 
 Cada entrada de la barra lateral lleva un **indicador de
 presencia en el registro REST** que refleja el estado de la última
-ronda de descubrimiento:
+ronda de descubrimiento. La regla es **centrada en la Centralita**:
+el supervisor utiliza la visibilidad principalmente para **enviar
+escenarios**, y la Centralita es el único punto de entrada de las
+inyecciones (§6.1); además, **algunos escenarios pueden resolverse
+solo con la Centralita y los agentes privados del grupo**, sin
+necesidad de que los especialistas públicos estén registrados. Por
+tanto:
 
-- **Activo.** El grupo figura en el registro REST con sus tres
-  públicos. Color normal y contadores actualizados.
-- **Parcial.** El grupo figura, pero alguno de sus tres públicos
-  no aparece (TTL caducado de un solo agente). Color de aviso y
-  marca textual del rol caído.
-- **Ausente.** El grupo ya no figura en el registro (todos sus
-  públicos han desaparecido). Color atenuado y leyenda *"caído
-  desde HH:MM:SS"*. La entrada **sigue siendo seleccionable** para
-  consultar los seguimientos y trazas acumulados; cuando vuelva a
-  aparecer en el registro (típicamente tras un reinicio del grupo),
-  el indicador retoma *Activo* automáticamente.
+- **Activo.** La **Centralita del grupo figura en el registro REST
+  y responde al sondeo A2A**, sea cual sea el número de
+  especialistas públicos presentes (cero, uno o los dos
+  esperados). El grupo es **inyectable**: el diálogo *"Probar
+  escenario"* lo ofrece como destino para todos los escenarios
+  del catálogo; los que solo necesiten Centralita + privados se
+  resuelven íntegramente, y los que requieran un especialista
+  público concreto reflejarán su ausencia en la traza si ese rol
+  no estaba registrado. Color normal y contadores actualizados.
+- **Parcial.** La Centralita está activa pero **falta alguno de
+  los especialistas públicos esperados** (TTL caducado de un solo
+  agente; el grupo declaró dos especialistas públicos en su
+  Agent Card pero solo uno responde). Color de aviso y marca
+  textual del rol caído. El grupo **sigue siendo inyectable** y
+  el comportamiento es idéntico al estado *Activo* desde el punto
+  de vista del envío; la marca es informativa para el profesor.
+- **Ausente.** La **Centralita ya no figura en el registro** (o no
+  responde al sondeo). El grupo **deja de ser inyectable**: el
+  diálogo *"Probar escenario"* lo muestra deshabilitado con la
+  leyenda *"Centralita caída desde HH:MM:SS"*. La entrada
+  **sigue siendo seleccionable** para consultar los seguimientos
+  y trazas acumulados; cuando la Centralita vuelva a aparecer en
+  el registro (típicamente tras un reinicio del grupo), el
+  indicador retoma *Activo* o *Parcial* automáticamente.
+
+La consecuencia operativa de esta regla es que un grupo con dos o
+incluso los tres especialistas públicos caídos **sigue siendo
+evaluable** mientras su Centralita responda. Esto se alinea con el
+modelo de visibilidad del Nivel 3 (la Centralita es el único punto
+de entrada externo) y con la decisión D2 (§11): cualquier
+inconsistencia en la inscripción se registra en el log y se
+valida al ejecutar los escenarios, no por exclusión preventiva.
 
 Junto al nombre del grupo se muestra un **resumen de
 composición**: la combinación pública observada (por ejemplo,
@@ -387,14 +493,65 @@ detallan únicamente los elementos de la interfaz:
   hito → selector de escenario → previsualización de la
   `AlertaEmergencia` → selector de grupo o grupos destino según
   `coordinacion_requerida`.
-- **Pestaña *Modo examen*** (oculta por defecto). Se desbloquea
-  introduciendo la **clave de examen** del profesor. Mientras
-  esté desbloqueada, un banner *"Modo examen activo"* es visible
-  en la cabecera del panel.
+- **Pestaña *Modo examen*** (oculta por defecto). Se **muestra
+  únicamente si el directorio `agente_profesor/escenarios/examen/`
+  contiene ficheros `.yaml` válidos** en el momento del último
+  escaneo (§8.3). No hay clave: el profesor habilita la pestaña
+  copiando los YAML a la carpeta antes de la sesión y la
+  deshabilita borrándolos al terminar. Mientras la pestaña esté
+  visible, un banner *"Modo examen activo — N escenarios
+  cargados"* aparece en la cabecera del panel.
 - En vista por grupo, el selector de grupo aparece pre-rellenado
   con el grupo activo cuando el escenario es individual; cuando
   es colaborativo, el grupo activo entra como una de las
   selecciones obligatorias y el diálogo pide los demás.
+
+### 7.6. Selector de fichero de persistencia (modo consulta)
+
+En **modo consulta** la cabecera del panel incorpora una **segunda
+fila** con un selector desplegable que lista todos los ficheros
+SQLite presentes bajo `data/`. La mejora replica la implementada
+en el supervisor del proyecto TicTacToe
+(`web/supervisor_handlers.py` de la práctica
+`TicTacToe`) y persigue el mismo objetivo pedagógico: que el
+profesor pueda **cambiar de fichero `.db` sin reiniciar el
+proceso** del supervisor.
+
+Comportamiento:
+
+- **Visibilidad.** El selector aparece **únicamente** cuando
+  `app["modo"] == "consulta"`. En modo activo (cliente A2A
+  conectado al registro REST y emitiendo `tasks/send`) está
+  oculto: el fichero `.db` lo crea y mantiene el propio agente al
+  arrancar.
+- **Listado.** El extremo `GET /supervisor/api/consulta/bases-datos`
+  recorre `data/` y devuelve los ficheros `.db` ordenados por
+  *mtime* (más reciente primero). Para cada uno se devuelven
+  `ruta`, `nombre`, `tamano_bytes`, `mtime` y `num_ejecuciones`
+  (calculado abriendo el almacén; un `-1` indica que el fichero no
+  es interpretable como almacén del supervisor y se mostrará
+  deshabilitado en el selector).
+- **Carga.** Pulsar una entrada del selector lanza
+  `POST /supervisor/api/consulta/cargar` con `{"ruta": "data/…/<fichero>.db"}`.
+  El extremo **valida** que la ruta resuelve dentro del directorio
+  `data/` del proyecto (rechazo de *path traversal* con 400),
+  cierra el almacén actual y abre el nuevo. El panel recarga el
+  estado y el selector de ejecución se rellena con las del nuevo
+  fichero.
+- **Marca del fichero activo.** El listado incluye un campo
+  `activa` que el frontend usa para destacar visualmente la
+  entrada del fichero cargado en este momento.
+- **Sin estado en vivo.** Como solo opera en consulta, la
+  conmutación no afecta a ningún flujo SSE: el supervisor
+  histórico no emite eventos. El selector de ejecución de la
+  cabecera primaria sigue funcionando dentro del fichero activo;
+  el selector de fichero conmuta entre ficheros distintos.
+
+Esta separación —**selector de fichero** (segunda fila, modo
+consulta) sobre **selector de ejecución** (primera fila, ambos
+modos)— evita confundir las dos dimensiones: el fichero define
+qué BD se consulta, la ejecución selecciona una sesión dentro de
+esa BD.
 
 ---
 
@@ -414,49 +571,95 @@ Centralitas públicas** descubiertas en el registro REST (§6.1).
 Los especialistas públicos no reciben inyecciones directas; los
 privados, por definición, no son alcanzables.
 
-### 8.1. Dos catálogos disyuntos
+### 8.1. Dos catálogos disyuntos, mismo formato y misma ubicación
 
-El supervisor mantiene dos catálogos independientes que el alumno
-puede o no conocer según corresponda:
+El supervisor mantiene **dos catálogos** que el alumno puede o no
+conocer según corresponda, pero **comparten formato y ubicación
+dentro del proyecto**. La diferencia operativa es únicamente en
+qué subdirectorio vive cada uno y cuándo aparece allí:
 
-| Catálogo | Origen | Visibilidad para el alumno | Cuándo se ejecuta |
+```text
+agente_profesor/escenarios/
+├── publicos/          versionado en git; transparente al alumno
+│   ├── h1_e2_incendio_simple.yaml
+│   ├── h3_e5_incendio_con_victima.yaml
+│   └── ...
+└── examen/            vacío salvo el día del examen
+    └── .gitkeep        (el .gitignore excluye los .yaml de esta carpeta)
+```
+
+| Catálogo | Subdirectorio | Visibilidad para el alumno | Cuándo se carga |
 |---|---|---|---|
-| **Público** | Hitos publicados en `doc/HITOS_EVALUACION.md` que el alumno conoce desde el inicio del Nivel 3 | Listado completo, visible en el panel | Durante el desarrollo (autoevaluación) y como calibración previa al examen |
-| **Privado de examen** | Hitos reservados para la sesión de evaluación; no se publican al alumno | Oculto en el panel hasta que el profesor activa el modo examen con una clave | Únicamente el día del examen |
+| **Público** | `agente_profesor/escenarios/publicos/` | Visible en el panel y en el repositorio; el alumno puede leer cada fichero. | En cuanto los `.yaml` están en el directorio (siempre, por defecto). |
+| **De examen** | `agente_profesor/escenarios/examen/` | No visible: la carpeta está vacía hasta el día del examen. | Solo si el profesor copia los `.yaml` a la carpeta antes de la sesión. |
 
-Cada escenario, sea cual sea su catálogo, declara los mismos
-campos esenciales:
+**Cada escenario es un fichero YAML autocontenido** que se carga
+directamente en la interfaz del supervisor sin compilación ni
+generación previa. El esquema (que el modelo
+`contrato.escenario.Escenario` valida) recoge los mismos campos
+para ambos catálogos:
 
-- `id` — identificador estable del escenario (UUID v5, igual que
-  el catálogo del Nivel 2).
-- `hito_evaluado` — cadena con el código del hito al que
-  pertenece (p. ej. `"H-CONC-03"`).
-- `descripcion` — texto legible para el panel.
-- `alerta_emergencia` — cuerpo de la `AlertaEmergencia` que se
-  enviará a la Centralita (modelo del contrato externo).
-- `criterio_aceptacion` — predicado sobre el `InformeResolucion`
-  recibido que determina si el seguimiento se considera superado
-  (operativo / no superado / parcial), independiente de que la
-  Centralita haya respondido `completed`.
-- `coordinacion_requerida` — declara la modalidad de inyección
-  (véase §8.2).
+```yaml
+# agente_profesor/escenarios/publicos/h3_e5_incendio_con_victima.yaml
+id: "h3-e5-incendio-con-victima"
+hito_evaluado: "H3-E5"
+descripcion: |
+  Incendio en planta segunda con un vecino inconsciente atrapado.
+  Exige coordinación entre Bomberos (extinción y rescate) y
+  Sanitario (atención del herido).
+
+alerta_emergencia:                              # → contrato.AlertaEmergencia
+  texto: "Incendio en planta segunda con un vecino inconsciente atrapado en la calle Mayor 14"
+  ubicacion:
+    direccion: "Calle Mayor 14, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+
+criterio_aceptacion:                            # se evalúa sobre el InformeResolucion
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["bomberos", "sanitario"]
+  acciones_requeridas: ["evaluar_situacion", "atender_evacuados"]
+
+coordinacion_requerida: "individual"            # o el bloque colaborativo de §8.2
+```
+
+Cuando el supervisor arranca, **recorre los dos subdirectorios**,
+valida cada `.yaml` contra `contrato.escenario.Escenario` y lo
+carga en memoria. Los ficheros mal formados se omiten con una
+entrada en el log de la sesión. La validación incluye que `id`
+sea único en toda la sesión: si dos ficheros declaran el mismo
+`id`, el segundo se rechaza y el primero gana, con aviso en el log.
+
+El supervisor genera el `id_emergencia` (UUID v4) en el momento de
+la inyección y lo combina con los campos del YAML para construir
+una instancia válida de `AlertaEmergencia`. Así el mismo escenario
+puede inyectarse varias veces sin colisionar.
 
 ### 8.2. Escenarios individuales y escenarios colaborativos
+
+El campo `coordinacion_requerida` clasifica el escenario desde
+**la perspectiva del supervisor** (cuántas Centralitas debe
+inyectar y bajo qué patrón temporal). **No restringe** la
+estrategia que la Centralita receptora decida adoptar para
+resolverlo (véase la nota *"Colaboración autónoma"* al final).
 
 Dentro de cualquiera de los dos catálogos pueden coexistir dos
 modalidades de inyección:
 
-- **Individual.** El escenario se inyecta a la Centralita pública
-  de **un único grupo**. El grupo resuelve por sí solo (su
-  Centralita coordina a sus especialistas públicos y privados).
-  El supervisor abre **un seguimiento** por inyección.
-- **Colaborativa.** El mismo escenario se inyecta "a la vez" a las
-  Centralitas públicas de **dos o más grupos**, dentro de una
-  ventana temporal acotada (configurable; por defecto 2 s). El
-  éxito requiere que los grupos cooperen (reparto de recursos,
-  intercambio de información de cobertura, etc.). El supervisor
-  abre **un seguimiento por (escenario, grupo destino)** y, en la
-  pestaña *Resumen*, presenta una vista agregada del escenario
+- **Individual.** El supervisor inyecta el escenario a la
+  Centralita pública de **un único grupo**. El supervisor abre
+  **un seguimiento** por inyección. Lo que la Centralita haga
+  para resolverlo —recurrir solo a sus propios agentes o pedir
+  ayuda a otro grupo— es **decisión autónoma del grupo**.
+- **Colaborativa.** El supervisor inyecta el mismo escenario "a
+  la vez" a las Centralitas públicas de **dos o más grupos**,
+  dentro de una ventana temporal acotada (configurable; valor
+  conservador por defecto 10 s, véase §11 D7). El éxito requiere
+  que los grupos cooperen (reparto de recursos, intercambio de
+  información de cobertura, etc.). El supervisor abre **un
+  seguimiento por (escenario, grupo destino)** y, en la pestaña
+  *Resumen*, presenta una vista agregada del escenario
   colaborativo que indica si las respuestas son **coherentes**
   entre sí según un criterio adicional declarado por el escenario
   (`criterio_coherencia_colaborativa`).
@@ -479,49 +682,169 @@ Si en el momento de la inyección el registro REST no contiene N
 Centralitas públicas, el escenario se ofrece deshabilitado con la
 leyenda *"Requiere N grupos públicos descubiertos"*.
 
-### 8.3. Modo examen — flujo
+> **Colaboración autónoma de la Centralita en escenarios
+> individuales.** Que el supervisor inyecte un escenario como
+> *individual* (única Centralita destinataria) **no impide** que
+> esa Centralita decida cooperar con otra Centralita del aula si
+> entiende que sus propios especialistas —públicos o privados— no
+> bastan para atender la emergencia. La cooperación voluntaria es
+> una respuesta válida y se valora positivamente cuando se
+> documenta en la `traza_participacion` con el campo
+> `grupo_externo` (§4 del contrato del supervisor). Es decir:
+>
+> - El **supervisor** clasifica el escenario y elige a quién lo
+>   envía: una sola Centralita en *individual*, varias en
+>   *colaborativa*.
+> - La **Centralita** elige cómo resolverlo: intra-grupo,
+>   inter-grupo, o mixto. La decisión es del grupo y aparece como
+>   evidencia en la traza.
+>
+> Esta separación es coherente con la decisión D2 (§11): el
+> supervisor no juzga preventivamente la disposición de los
+> agentes, sino el resultado que la Centralita entrega.
 
-1. El profesor pulsa **"Probar escenario"** y va a la pestaña
-   *Modo examen*.
-2. Introduce la **clave de examen**, que el supervisor lee al
-   arrancar desde una variable de entorno
-   (`SUPERVISOR_CLAVE_EXAMEN`) o desde un campo del
-   `config_profesor.yaml` (no recomendado en repositorios
-   públicos).
-3. Si la clave coincide, el catálogo privado pasa a estar
-   disponible: el banner *"Modo examen activo"* es visible en la
-   cabecera y un contador muestra cuántos escenarios privados se
-   han inyectado en la sesión.
-4. Para los escenarios colaborativos, el panel obliga a seleccionar
-   los N grupos requeridos por `coordinacion_requerida` y muestra
-   un plan previo a la inyección: una llamada `tasks/send` por
-   grupo dentro de la ventana definida.
-5. Al pulsar **Finalizar** o al cerrar la sesión, el modo examen
-   se invalida y la pestaña vuelve a ocultarse. El catálogo
-   privado no se persiste fuera de memoria; los seguimientos
-   inyectados sí (marcados con `procedencia_escenario = "examen"`
-   en la BD).
+### 8.3. Modo examen — flujo basado en presencia de ficheros
 
-### 8.4. Almacenamiento de los catálogos
+El **modo examen** del supervisor **no usa clave**: la disponibilidad
+del catálogo de examen depende exclusivamente de **qué ficheros
+contiene** `agente_profesor/escenarios/examen/`. Esto simplifica la
+operativa y elimina secretos almacenados en variables de entorno o
+en configuración.
 
-- El **catálogo público** vive en
-  `agente_profesor/escenarios.py` (continuidad con el Nivel 2; el
-  módulo ya existe) y cada entrada se enriquece con los campos
-  `hito_evaluado`, `criterio_aceptacion` y
-  `coordinacion_requerida`.
-- El **catálogo privado** vive en un fichero **fuera del
-  repositorio por defecto** (p. ej.
-  `~/.config/villa_olivar/escenarios_examen.yaml`, con ruta
-  configurable en `config_profesor.yaml`). El supervisor solo lo
-  carga si la clave de examen se valida; mientras tanto, el
-  fichero no se lee. La protección operativa del catálogo privado
-  recae en el profesor (no debe versionarse junto con el código de
-  la asignatura).
-- En la BD SQLite, cada seguimiento añade los campos
+Flujo operativo:
+
+1. **Antes del día del examen.** La carpeta `escenarios/examen/`
+   está vacía (solo el marcador `.gitkeep`). En cuanto el
+   profesor o cualquier alumno arranca el supervisor, el catálogo
+   de examen carga **cero escenarios** y la pestaña *Modo examen*
+   del diálogo *"Probar escenario"* (§7.5) está **oculta**.
+2. **El día del examen.** El profesor **copia o
+   descomprime los ficheros `.yaml`** del catálogo de examen en
+   `agente_profesor/escenarios/examen/` (típicamente desde un
+   archivo cifrado o desde una memoria USB del profesor). Al
+   arrancar el supervisor (o al pulsar *"Recargar catálogos"* en
+   el panel), el escaneo recoge los nuevos ficheros, los valida
+   y los carga.
+3. **Durante el examen.** La pestaña *Modo examen* del diálogo
+   pasa a estar **visible** y lista los escenarios cargados. Un
+   banner *"Modo examen activo — N escenarios cargados"* aparece
+   en la cabecera del panel para que el profesor identifique de
+   un vistazo que el catálogo de examen está presente.
+4. **Después del examen.** El profesor **borra los ficheros `.yaml`**
+   de `escenarios/examen/` (o ejecuta `git clean -f -X
+   agente_profesor/escenarios/examen/`, que respeta el
+   `.gitignore`). Tras la siguiente recarga, la pestaña *Modo
+   examen* vuelve a ocultarse y el catálogo queda inaccesible.
+5. **Persistencia.** Los seguimientos inyectados desde el modo
+   examen se persisten en la BD igual que los del catálogo
+   público, marcados con `procedencia_escenario = "examen"` para
+   poder agregarlos y separarlos a posteriori en el modo consulta.
+   El contenido del YAML del escenario **no se persiste** en la BD
+   más allá del `hito_evaluado` y la `AlertaEmergencia` enviada,
+   de modo que borrar el fichero del directorio el día siguiente
+   no compromete la confidencialidad del enunciado.
+
+> **Seguridad operativa.** La confidencialidad del catálogo de
+> examen recae en la **ausencia física del fichero** del directorio
+> hasta el momento del examen. No hay clave ni autenticación que
+> proteja el catálogo: si los `.yaml` están presentes, cualquier
+> usuario con acceso al panel puede inyectarlos. Por tanto:
+>
+> - El profesor mantiene los `.yaml` del examen **fuera del
+>   repositorio** hasta el día.
+> - El `.gitignore` excluye `agente_profesor/escenarios/examen/*.yaml`
+>   para evitar commits accidentales si un fichero se queda en la
+>   carpeta tras la sesión.
+> - El supervisor no expone los YAML por HTTP; solo enumera sus
+>   metadatos (`id`, `hito_evaluado`, `descripcion`) en el diálogo
+>   de inyección.
+
+### 8.4. Almacenamiento y formato
+
+- **Ubicación única.** Ambos catálogos viven en
+  `agente_profesor/escenarios/{publicos,examen}/`. No hay
+  catálogos externos al repositorio. El profesor maneja una
+  carpeta del repositorio que vacía/rellena según convenga.
+- **Un YAML por escenario** validado contra
+  `contrato.escenario.Escenario`. El nombre del fichero es libre
+  pero, por convención, se usa la plantilla
+  `{hito_minusculas}_{secuencia}_{slug}.yaml`
+  (p. ej. `h3_e5_incendio_con_victima.yaml`) para que el listado
+  ordenado por nombre agrupe los escenarios por hito.
+- **Sin generación de código.** El alumno (en el catálogo público)
+  o el profesor (en el catálogo de examen) editan los YAML
+  directamente. La carga en la interfaz es una operación de
+  lectura: no hay paso de compilación ni de migración.
+- **Carga inicial al arrancar.** El supervisor recorre los dos
+  subdirectorios al iniciar el modo activo; el resultado queda en
+  memoria. La interfaz expone un botón *"Recargar catálogos"* que
+  vuelve a escanear ambos subdirectorios sin reiniciar el proceso.
+- **En la BD SQLite**, cada seguimiento añade los campos
   `hito_evaluado` (cadena, posible nulo en sesiones anteriores) y
   `procedencia_escenario` (`"publico"` | `"examen"`) para permitir
   agregados por hito y separar las inyecciones del día del examen
-  de las de calibración.
+  de las de calibración. El `id` del escenario también se persiste
+  para correlacionar varios seguimientos de la misma plantilla.
+
+### 8.5. Coherencia de los catálogos — validación previa al arranque
+
+Antes de aceptar una inyección, el supervisor debe estar seguro de
+que **todos los escenarios cargados son coherentes**: un YAML mal
+formado o con incoherencias semánticas no debe inyectarse y, sobre
+todo, no debe descubrirse a mitad de un examen. El proyecto incluye
+por tanto **dos niveles de verificación**:
+
+1. **Validación al arrancar del supervisor.** El cargador
+   (`escenarios/cargador.py`) recorre los dos subdirectorios y
+   aplica todas las reglas listadas más abajo. Si alguna falla:
+   - en `escenarios/publicos/`, el supervisor **rechaza el
+     arranque** del modo activo con un mensaje de error que indica
+     el fichero y la regla incumplida;
+   - en `escenarios/examen/`, el cargador descarta el fichero
+     defectuoso, registra una entrada de error en el log de la
+     sesión y continúa con los válidos, para no bloquear la
+     sesión del examen entera por culpa de un solo YAML.
+2. **Test de coherencia (`tests/agente_profesor/test_escenarios_coherencia.py`).**
+   Un test específico parametrizado por fichero recorre los
+   `.yaml` de los dos subdirectorios y aplica las mismas reglas
+   fuera del proceso del supervisor. Se ejecuta como parte de la
+   batería habitual y, por contrato del proyecto, debe pasar
+   antes de cualquier sesión real. El test sirve además como
+   ejemplo ejecutable de qué se considera un escenario válido.
+
+Reglas de coherencia que ambas verificaciones aplican:
+
+- **Sintaxis YAML válida.** El fichero abre con `yaml.safe_load`
+  sin excepciones.
+- **Esquema Pydantic.** El cuerpo valida frente a
+  `contrato.escenario.Escenario` (`model_validate`).
+- **`id` único.** Dentro del conjunto cargado (público + examen),
+  no se repite ningún `id`.
+- **`hito_evaluado` reconocible.** El código del hito sigue el
+  patrón `^H\d+-E\d+$` (p. ej. `"H3-E5"`) y existe en la lista
+  declarada en `doc/HITOS_EVALUACION.md` (cargada como tabla de
+  referencia en tiempo de validación).
+- **`alerta_emergencia.texto`** no vacío y de longitud ≥ 3
+  caracteres (mismo límite que el modelo `AlertaEmergencia`).
+- **`coordinacion_requerida` coherente.** Si es `"individual"`,
+  no aparecen los campos del bloque colaborativo. Si es el bloque
+  colaborativo, `grupos_minimos` es ≥ 2 y `ventana_segundos` está
+  entre 1 y 30.
+- **`criterio_aceptacion` aplicable.** Los `estados_finales_aceptables`
+  son un subconjunto no vacío de `{resuelta, parcial, no_resuelta}`;
+  los `roles_requeridos` son un subconjunto no vacío de
+  `{centralita, bomberos, sanitario, policia, municipal}`; las
+  `acciones_requeridas`, si las hay, respetan el patrón
+  `snake_case` del campo `accion` de `EventoTraza`.
+- **Coincidencia con el nombre del fichero.** Por convención, el
+  nombre del fichero comienza con el `hito_evaluado` en minúsculas
+  con guion bajo (p. ej. `h3_e5_*.yaml` para `H3-E5`). El test
+  emite un aviso (no error) si la convención no se cumple.
+
+Las dos verificaciones comparten implementación en un módulo
+`agente_profesor/escenarios/validacion.py` para evitar
+duplicación: el cargador y el test importan las mismas funciones
+de validación.
 
 ---
 
@@ -537,24 +860,26 @@ leyenda *"Requiere N grupos públicos descubiertos"*.
 |---|---|
 | `agente_profesor/agente_supervisor.py` | Sustituir el agente SPADE por un cliente A2A asíncrono basado en `httpx`. |
 | `agente_profesor/comportamientos/sondeo.py` | Reescribir el sondeo de estado sobre A2A para que cubra **únicamente los agentes públicos** descubiertos en el registro REST (Centralita + dos especialistas por grupo). No hay sondeo de privados ni llamada a `consultar_estado_grupo`. |
-| `agente_profesor/comportamientos/inyector.py` | Cambiar `request` FIPA por `tasks/send` A2A; serializar la `AlertaEmergencia`. Aceptar **lotes colaborativos** (varios `tasks/send` dentro de la ventana de §8.2) y registrar el `hito_evaluado` + `procedencia_escenario` de cada inyección. |
+| `agente_profesor/comportamientos/inyector.py` | Cambiar `request` FIPA por `tasks/send` A2A; serializar la `AlertaEmergencia` (modelo de `contrato/alerta_emergencia.py`). Aceptar **lotes colaborativos** (varios `tasks/send` dentro de la ventana de §8.2) y registrar el `hito_evaluado` + `procedencia_escenario` de cada inyección. |
 | `agente_profesor/comportamientos/receptor.py` | Eliminar (la respuesta llega ya en la propia llamada A2A). |
 | `agente_profesor/comportamientos/vigilante.py` | Adaptar tiempos de espera y semántica al ciclo A2A. |
-| `agente_profesor/escenarios.py` | Enriquecer cada entrada con `hito_evaluado`, `criterio_aceptacion` y `coordinacion_requerida` (§8.1). |
-| `agente_profesor/web/handlers.py` | Añadir parámetro de filtrado por grupo en cada extremo (`/api/state`, `/api/seguimientos`, `/api/resumen`, …); estructurar el JSON de salida con la composición de cada grupo. Nuevos extremos para listar el catálogo público por hito, validar la clave de examen y desbloquear el catálogo privado (§8.3). |
+| `agente_profesor/escenarios.py` | **Sustituido por el directorio** `agente_profesor/escenarios/` con dos subcarpetas `publicos/` y `examen/`, cada una con un YAML por escenario (§8.4). El módulo Python se reemplaza por un cargador que recorre los `.yaml` y los valida contra `contrato.escenario.Escenario`. |
+| `agente_profesor/web/handlers.py` | Añadir parámetro de filtrado por grupo en cada extremo (`/api/state`, `/api/seguimientos`, `/api/resumen`, …); estructurar el JSON de salida con la composición de cada grupo. Nuevos extremos para listar el catálogo público por hito y listar el catálogo de examen **solo si la carpeta `escenarios/examen/` contiene ficheros** (§8.3). Nuevo extremo `POST /supervisor/api/recargar-catalogos` que vuelve a escanear ambas subcarpetas sin reiniciar el supervisor. Nuevos extremos del selector de fichero de persistencia (§7.6): `GET /supervisor/api/consulta/bases-datos` (lista los `.db` bajo `data/` con `nombre`, `tamano_bytes`, `mtime`, `num_ejecuciones` y marca el activo) y `POST /supervisor/api/consulta/cargar` (cierra el almacén actual y abre otro fichero, con validación de pertenencia a `data/` para rechazar *path traversal* con 400). Ambos solo disponibles en `app["modo"] == "consulta"`; en modo activo devuelven 404. |
 | `agente_profesor/web/templates/supervisor.html` | Sin cambios estructurales; ampliar la cabecera de cada grupo con la composición pública/privada. |
-| `agente_profesor/web/static/supervisor.js` | Conmutación de vista general/por grupo con el `grupoActivo` ya existente; renderizado por pestaña con el filtro aplicado. Diálogo del botón **"Probar escenario"** con sus dos pestañas (*Hitos públicos* y *Modo examen*) y desbloqueo del catálogo privado con la clave (§7.5, §8.3). |
+| `agente_profesor/web/static/supervisor.js` | Conmutación de vista general/por grupo con el `grupoActivo` ya existente; renderizado por pestaña con el filtro aplicado. Diálogo del botón **"Probar escenario"** con sus dos pestañas (*Hitos públicos* y *Modo examen*); la pestaña *Modo examen* aparece o desaparece según la presencia de ficheros en `escenarios/examen/` (§7.5, §8.3), sin clave. Botón *"Recargar catálogos"* que invoca `POST /supervisor/api/recargar-catalogos`. |
 | `agente_profesor/web/static/supervisor.css` | Estilos para la cabecera de composición pública/privada por grupo y para el banner *"Modo examen activo"*. |
-| `agente_profesor/config_profesor.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (local/docker/servidor) y el campo `perfil_registro_activo` definidos en §5. Añadir el campo `ruta_catalogo_examen` para la ubicación del catálogo privado (§8.4); la clave de examen se lee de la variable de entorno `SUPERVISOR_CLAVE_EXAMEN`, no del YAML. |
+| `agente_profesor/config_profesor.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (local/docker/servidor) y el campo `perfil_registro_activo` definidos en §5. **No** se añade ninguna ruta de catálogo ni clave de examen: ambos catálogos viven en `agente_profesor/escenarios/{publicos,examen}/` por convención fija (§8.4). |
 
 ### 9.2. Archivos nuevos
 
 | Archivo | Propósito |
 |---|---|
-| `agente_profesor/comportamientos/descubrimiento_a2a.py` | Consulta periódica al registro central y agrupación por `id_grupo`. |
+| `agente_profesor/comportamientos/descubrimiento_a2a.py` | Consulta periódica al registro central (`GET /proyectos/villa-olivar/agentes`) y agrupación por el campo `grupo` que devuelve cada entrada. |
 | `agente_profesor/dominio/grupo_evaluado.py` | Modelo de datos `GrupoEvaluado`, `AgentePublico` y `roles_privados_esperados` (puede vivir en un módulo `dominio/` nuevo dentro de `agente_profesor/`). |
-| `agente_profesor/dominio/escenario.py` | Modelo de datos `Escenario` con `id`, `hito_evaluado`, `descripcion`, `alerta_emergencia`, `criterio_aceptacion`, `coordinacion_requerida` y `criterio_coherencia_colaborativa` (§8.1). Compartido por el catálogo público y por el privado de examen. |
-| `agente_profesor/catalogos/cargador_examen.py` | Carga perezosa del catálogo privado desde la ruta de `config_profesor.yaml` solo si la clave `SUPERVISOR_CLAVE_EXAMEN` se valida (§8.4). |
+| `agente_profesor/dominio/escenario.py` | Modelo de datos `Escenario` (Pydantic) con `id`, `hito_evaluado`, `descripcion`, `alerta_emergencia`, `criterio_aceptacion`, `coordinacion_requerida` y `criterio_coherencia_colaborativa` (§8.1). Compartido por el catálogo público y el de examen; validador de unicidad del campo `id` dentro del catálogo. |
+| `agente_profesor/escenarios/` | **Directorio nuevo** con dos subcarpetas `publicos/` (versionada) y `examen/` (vacía salvo `.gitkeep`; los `.yaml` excluidos por `.gitignore`). Cada fichero `.yaml` describe un escenario independiente (§8.1, §8.4). |
+| `agente_profesor/escenarios/cargador.py` | Recorre los dos subdirectorios al arrancar, valida cada YAML contra `Escenario` aplicando las reglas de coherencia de §8.5 y mantiene en memoria los dos catálogos. Expone también `recargar()` para que el botón *"Recargar catálogos"* del panel pueda forzar un nuevo escaneo sin reiniciar. Rechaza el arranque del modo activo si el catálogo público presenta errores. |
+| `agente_profesor/escenarios/validacion.py` | Conjunto de funciones puras que aplican las reglas de coherencia de §8.5 a un escenario individual o a una colección. Compartido por el cargador y por el test de coherencia para evitar duplicación. |
 
 ### 9.3. Archivos a eliminar o conservar
 
@@ -587,15 +912,17 @@ observable** y el comportamiento esperado del supervisor.
    levanta sus servicios después del arranque. El supervisor lo
    detecta en la siguiente ronda de descubrimiento y aparece en la
    barra lateral sin reiniciar el panel.
-4. **Caída de un grupo en mitad de la sesión.** Los registros del
-   grupo expiran del registro central. El supervisor **no** quita
-   al grupo de la barra lateral: la entrada permanece visible con
-   el indicador *Ausente* y la leyenda *"caído desde HH:MM:SS"*
-   (§7.2). Los seguimientos, eventos y trazas acumulados siguen
-   siendo consultables. Si el grupo reaparece en el registro
-   (típicamente tras un reinicio de sus agentes), la entrada
-   vuelve automáticamente a *Activo* sin perder el histórico
-   acumulado.
+4. **Caída de un grupo en mitad de la sesión.** La **Centralita
+   del grupo desaparece del registro central** (heartbeat
+   caducado tras 90 s). El supervisor **no** quita al grupo de la
+   barra lateral: la entrada permanece visible con el indicador
+   *Ausente* y la leyenda *"Centralita caída desde HH:MM:SS"*
+   (§7.2), y el diálogo *"Probar escenario"* la muestra
+   deshabilitada. Los seguimientos, eventos y trazas acumulados
+   siguen siendo consultables. Si la Centralita reaparece en el
+   registro (típicamente tras un reinicio del grupo), la entrada
+   retoma *Activo* o *Parcial* automáticamente y vuelve a ser
+   inyectable, sin perder el histórico acumulado.
 5. **Cambio de perfil del registro central entre sesiones.**
    El profesor edita `perfil_registro_activo` (por ejemplo, de
    `docker` a `servidor`) y reinicia el supervisor. La barra
@@ -640,9 +967,14 @@ observable** y el comportamiento esperado del supervisor.
     (TTL caducado). Aparece como *no operativo*. La Centralita y
     el otro público del grupo siguen reportando estado normal.
 13. **Centralita caída.** La Centralita no responde al sondeo A2A
-    ni a la inyección. La barra lateral marca el grupo en rojo. El
-    estado de los demás públicos del grupo se sigue reportando con
-    normalidad mientras sus URL respondan.
+    ni a la inyección. La barra lateral marca el grupo en estado
+    *Ausente* (rojo) y el diálogo *"Probar escenario"* lo muestra
+    **deshabilitado** con la leyenda *"Centralita caída desde
+    HH:MM:SS"* (§7.2): mientras la Centralita no responda, el
+    grupo deja de ser inyectable. El estado de los demás públicos
+    del grupo se sigue reportando con normalidad mientras sus URL
+    respondan, pero el grupo no acepta nuevos escenarios hasta
+    que la Centralita reaparezca.
 14. **Cambio de visibilidad entre sesiones.** Entre dos sesiones,
     el grupo cambia qué especialistas registra como públicos. El
     supervisor detecta la nueva combinación al rearrancar y
@@ -684,28 +1016,58 @@ observable** y el comportamiento esperado del supervisor.
     se siguen pudiendo consultar; el panel oculta la cabecera de
     composición pública/privada para esas ejecuciones, ya que el
     eje de visibilidad no existía en el Nivel 2.
+21. **Conmutación entre ficheros de persistencia sin
+    reiniciar.** Con varios `.db` bajo `data/` (p. ej.
+    `correccion_20260530.db` y `correccion_20260606.db`), el
+    profesor selecciona uno distinto en el desplegable de la
+    segunda fila de la cabecera (§7.6). El supervisor cierra el
+    almacén activo, abre el nuevo, y el panel completo se rellena
+    con su contenido (barra lateral, selector de ejecuciones,
+    pestañas) sin reiniciar el proceso. El selector marca el
+    fichero activo de forma visualmente distinta.
+22. **Rechazo de ruta fuera de `data/`.** Una petición
+    `POST /supervisor/api/consulta/cargar` con una ruta que
+    apunta fuera del directorio `data/` del proyecto
+    (p. ej. `../etc/passwd` o una ruta absoluta arbitraria)
+    devuelve **HTTP 400** y el almacén activo no cambia. El
+    selector solo ofrece ficheros listados por
+    `GET /supervisor/api/consulta/bases-datos`, todos validados
+    contra `data/`, así que el rechazo aplica únicamente cuando se
+    invoca el extremo directamente desde fuera del panel.
+23. **Endpoint solo disponible en modo consulta.** Una
+    petición a `GET /supervisor/api/consulta/bases-datos` o a
+    `POST /supervisor/api/consulta/cargar` durante el modo activo
+    devuelve **HTTP 404** con un mensaje descriptivo. El selector
+    de ficheros no aparece en la cabecera mientras el supervisor
+    esté conectado al registro REST.
 
 ### 10.6. Escenarios de catálogo público y modo examen
 
-21. **Inyección desde el catálogo público.** El profesor abre el
+24. **Inyección desde el catálogo público.** El profesor abre el
     diálogo *"Probar escenario"* en la pestaña *Hitos públicos*,
     selecciona un hito y un escenario, y lo inyecta a un grupo.
     El seguimiento queda marcado con
     `procedencia_escenario = "publico"` y `hito_evaluado = "..."`,
     de modo que la pestaña *Resumen* puede agregar los resultados
     por hito.
-22. **Modo examen — clave incorrecta.** En la pestaña *Modo
-    examen*, el profesor introduce una clave que no coincide con
-    `SUPERVISOR_CLAVE_EXAMEN`. El catálogo privado permanece
-    oculto, no se carga el fichero del catálogo privado y un
-    evento del log registra el intento sin exponer el catálogo.
-23. **Modo examen — clave correcta.** Tras validar la clave, el
-    banner *"Modo examen activo"* aparece en la cabecera, el
-    catálogo privado se carga desde la ruta indicada en
-    `config_profesor.yaml` (§8.4) y los escenarios privados son
-    seleccionables en el diálogo. Pulsar Finalizar invalida el
-    modo examen.
-24. **Inyección colaborativa con grupos suficientes.** El
+25. **Modo examen — carpeta vacía.** La carpeta
+    `agente_profesor/escenarios/examen/` solo contiene `.gitkeep`.
+    Al arrancar el supervisor (o tras *"Recargar catálogos"*) el
+    cargador encuentra cero escenarios de examen y la pestaña
+    *Modo examen* del diálogo *"Probar escenario"* permanece
+    **oculta**. El banner *"Modo examen activo"* tampoco aparece
+    en la cabecera. El log registra una entrada informativa
+    "catálogo de examen: 0 escenarios".
+26. **Modo examen — ficheros añadidos en caliente.** El profesor
+    copia varios `.yaml` válidos a
+    `agente_profesor/escenarios/examen/` mientras el supervisor
+    está corriendo y pulsa *"Recargar catálogos"*. El cargador
+    detecta los ficheros nuevos, los valida y los carga; la
+    pestaña *Modo examen* aparece con los escenarios listados, y
+    el banner *"Modo examen activo — N escenarios cargados"* se
+    activa en la cabecera. Borrar los ficheros y volver a
+    recargar deja la pestaña oculta otra vez.
+27. **Inyección colaborativa con grupos suficientes.** El
     profesor selecciona un escenario colaborativo que requiere
     dos grupos. El registro REST tiene tres grupos descubiertos;
     el diálogo obliga a elegir dos. El supervisor abre dos
@@ -713,81 +1075,160 @@ observable** y el comportamiento esperado del supervisor.
     `escenario_id`, los inyecta dentro de la ventana declarada y
     presenta en *Resumen* el indicador de coherencia colaborativa
     según `criterio_coherencia_colaborativa`.
-25. **Inyección colaborativa con grupos insuficientes.** El
+28. **Inyección colaborativa con grupos insuficientes.** El
     profesor selecciona un escenario que requiere tres grupos,
     pero el registro REST solo expone dos. El escenario aparece
     deshabilitado en el diálogo con la leyenda *"Requiere 3
     grupos públicos descubiertos"*; no es inyectable hasta que el
     descubrimiento liste al menos tres grupos.
 
+### 10.7. Escenarios de coherencia de los catálogos
+
+29. **Escenario público inválido bloquea el arranque del modo
+    activo.** Uno de los ficheros de
+    `agente_profesor/escenarios/publicos/` viola alguna regla de
+    coherencia (§8.5): YAML mal formado, `id` duplicado,
+    `hito_evaluado` con patrón incorrecto, `texto` vacío, etc. Al
+    arrancar `profesor_main.py --modo activo`, el supervisor
+    **rechaza el arranque** con un mensaje que identifica el
+    fichero y la regla incumplida, y no inicia el cliente A2A. El
+    test `test_escenarios_coherencia.py` ya hubiera detectado el
+    mismo error antes de la sesión.
+30. **Escenario de examen inválido se descarta sin bloquear.**
+    Uno de los ficheros de `escenarios/examen/` viola una regla
+    de coherencia. El cargador descarta ese fichero, registra una
+    entrada de error en el log de la sesión con el motivo y carga
+    el resto. La pestaña *Modo examen* aparece con los escenarios
+    válidos y el profesor puede usarlos. Esta tolerancia evita que
+    un error en un único YAML invalide la sesión del examen
+    entera.
+31. **Test de coherencia obligatorio antes del examen.** El
+    profesor ejecuta `pytest tests/agente_profesor/test_escenarios_coherencia.py -v`
+    antes de comenzar la sesión del examen. El test recorre los
+    `.yaml` de los dos subdirectorios, aplica las mismas reglas
+    de §8.5 que el cargador y falla con detalle si alguno no
+    cumple. Es un paso del guion de verificación del día del
+    examen.
+32. **Recarga en caliente conserva la validación.** Al pulsar
+    *"Recargar catálogos"* en el panel, el cargador vuelve a
+    aplicar las reglas de coherencia a los ficheros recién
+    añadidos o modificados; los inválidos se rechazan sin tocar
+    el conjunto ya cargado, de modo que la sesión no se rompe
+    parcialmente.
+
 ---
 
-## 11. Decisiones pendientes para validar con el profesor
+## 11. Decisiones de diseño cerradas
 
-Antes de comenzar la implementación conviene cerrar las siguientes
-cuestiones:
+A lo largo de las iteraciones del plan se han ido cerrando todas
+las decisiones inicialmente abiertas. Se conservan aquí como
+trazabilidad del diseño y para que cualquier reapertura futura
+pueda contrastarse con el razonamiento original.
 
-- **D1**. Si en el registro central pueden coexistir entradas del
-  Nivel 2 y del Nivel 3 (mismo proyecto `villa-olivar` pero
-  semántica distinta), cómo distinguirlas. **Propuesta del §5**:
-  sub-proyecto diferenciado `villa-olivar-n3` declarado en el
-  campo `proyecto` de `perfiles_registro`. Queda pendiente
-  validar que el registro central acepta el filtrado por
-  `proyecto` en el extremo `GET /agentes`; en caso contrario, se
-  recurriría a un filtrado por puerto en el cliente.
-- **D2**. Política ante grupos que registran tres públicos pero
-  con dos centralitas (caso patológico): aviso en el log y
-  exclusión, o tolerancia con desambiguación por la primera vista.
-- **D3**. Reutilizar o no el cliente del coordinador del profesor
-  publicado en `evaluacion-profesor:coordinador/cliente.py`. La
-  reutilización ahorra duplicación pero exige que el supervisor
-  importe del paquete `coordinador/`.
-- **D4**. Estrategia ante el cambio de visibilidad en mitad de
-  una sesión activa (un grupo cambia su composición sin
-  reiniciar). Decisión por defecto: ignorar hasta el siguiente
-  re-descubrimiento.
-- **D5**. Origen exacto del catálogo público de §8: ¿se mantiene
-  en `agente_profesor/escenarios.py` como diccionario Python (más
-  cómodo para pruebas) o se externaliza a un YAML al lado del
-  catálogo de examen para uniformar el formato? Decisión por
-  defecto: mantener `escenarios.py` y permitir que el alumno lo
-  inspeccione directamente como parte de la documentación de los
-  hitos.
-- **D6**. Ubicación recomendada y formato del catálogo privado de
-  examen (§8.4). Propuesta por defecto:
-  `~/.config/villa_olivar/escenarios_examen.yaml`, con cada
-  escenario en formato YAML legible. Conviene fijar el esquema
-  formal del fichero (idealmente compartido con `escenarios.py`
-  mediante un modelo Pydantic en `dominio/escenario.py`) y la
-  política de respaldo (no versionar, copia de seguridad cifrada).
-- **D7**. Política de tiempo de la **ventana colaborativa**
-  (§8.2): valor por defecto y forma de configurarlo. Propuesta:
-  2 s por defecto, sobrescribible por el campo
-  `coordinacion_requerida.ventana_segundos` de cada escenario.
+- **D1**. ~~Coexistencia de entradas N2 y N3 en el registro
+  central.~~ **Resuelta.** El registro REST de la asignatura
+  expone un único catálogo `villa-olivar` y el Nivel 2 utiliza
+  XMPP, no este registro, así que no hay coexistencia real de
+  entradas. El campo `proyecto = "villa-olivar"` (§5) basta como
+  filtro de los agentes que pertenecen al despliegue actual del
+  Nivel 3.
+- **D2**. ~~Política ante grupos con composición pública
+  inconsistente (p. ej. tres públicos pero dos centralitas).~~
+  **Resuelta.** Cualquier inconsistencia detectada en los agentes
+  públicos de un grupo (más o menos de tres registros, dos
+  centralitas, roles repetidos, URL no alcanzable, etc.) se
+  **registra como evento en el log de la sesión** del supervisor
+  y el grupo se mantiene en la barra lateral con el indicador de
+  presencia (*activo* / *parcial* / *ausente*) que corresponda.
+  **No se excluye al grupo de la lista descubierta**. La
+  validación efectiva del comportamiento del grupo se produce
+  cuando el profesor ejecuta un escenario contra él: el resultado
+  de la tarea inyectada (`InformeResolucion` recibido, su
+  `traza_participacion`, los plazos cumplidos o no) es la
+  evidencia que se cruza con los hitos para evaluar al grupo
+  (§7.2 y §6.2). De este modo el supervisor no juzga
+  preventivamente la inscripción, sino la respuesta observada.
+- **D3**. ~~Reutilizar o no el cliente del coordinador
+  publicado en `evaluacion-profesor:coordinador/cliente.py`.~~
+  **Resuelta.** La reutilización **se llevará a cabo en una
+  iteración posterior**, una vez verificado el supervisor en esta
+  rama (`agente-profesor-emergencias-nivel3`). El flujo previsto:
+  1) cerrar la implementación y validación del supervisor aquí;
+  2) actualizar la rama `evaluacion-profesor` para incorporar
+  todo lo necesario para la sesión del examen, incluyendo —si
+  procede— la unificación del cliente A2A en `coordinador/` para
+  evitar duplicación entre el supervisor y la batería de pruebas
+  del 25 %. Hasta esa segunda iteración, el supervisor del Nivel
+  3 puede mantener su propio cliente HTTP basado en `httpx` sin
+  importar de `coordinador/`.
+- **D4**. ~~Estrategia ante el cambio de visibilidad en mitad
+  de una sesión activa.~~ **Resuelta.** Mantiene la propuesta
+  por defecto: el supervisor **ignora cualquier cambio de
+  composición pública dentro de una sesión activa** y lo aplica
+  únicamente en la siguiente ronda de re-descubrimiento (§5.3,
+  cada 60 s). El cambio queda registrado en el log para
+  trazabilidad, pero no afecta a los seguimientos en curso. El
+  alumno que reinicia sus agentes durante la sesión recupera la
+  visibilidad anterior si la nueva inscripción es coherente con
+  la previa; los seguimientos abiertos no se invalidan.
+- **D5**. ~~Origen del catálogo público.~~ **Resuelta.** Ambos
+  catálogos (público y de examen) viven en
+  `agente_profesor/escenarios/{publicos,examen}/` como ficheros
+  YAML autocontenidos validados contra `contrato.escenario.Escenario`
+  (§8.4). El catálogo público está versionado; el de examen lo
+  rellena el profesor el día de la prueba.
+- **D6**. ~~Ubicación y formato del catálogo privado de examen.~~
+  **Resuelta.** Vive dentro del repositorio en
+  `agente_profesor/escenarios/examen/`, con `.gitignore` que
+  excluye los `.yaml` para evitar commits accidentales. Sin clave
+  ni fichero cifrado: la confidencialidad recae en la **ausencia
+  del fichero** hasta el día del examen (§8.3). Mismo formato y
+  esquema que el catálogo público.
+- **D7**. ~~Política de tiempo de la **ventana colaborativa**
+  (§8.2): valor por defecto y forma de configurarlo.~~
+  **Resuelta — política conservadora.** Se prioriza la
+  **probabilidad de éxito funcional** del escenario colaborativo
+  sobre la simulación realista de simultaneidad. Valores fijados:
+  - **`ventana_segundos` por defecto: 10 s** (en lugar de los 2 s
+    que se proponían inicialmente). Con un margen amplio, todas
+    las Centralitas tienen tiempo suficiente para recibir la
+    `AlertaEmergencia` aunque alguna esté momentáneamente lenta
+    (LLM cargado, GC, latencia de red del aula).
+  - **Sobrescribible por escenario** mediante
+    `coordinacion_requerida.ventana_segundos`, con valores
+    permitidos entre 1 y 60 s.
+  - **`timeout_informe` colaborativo**: 240 s (un 33 % más que el
+    valor individual de §6.3 — 180 s), porque la cooperación
+    inter-grupo añade carga conversacional adicional al LLM.
+  Estos valores podrán afinarse al alza si las primeras sesiones
+  reales muestran tasas de fallo por tiempo; nunca a la baja sin
+  validación empírica previa.
 
 > **Decisión cerrada en esta iteración.** La pregunta sobre el
-> extremo *consultar_estado_grupo* (antes D1) **se descarta**:
-> esta iteración no observa ni infiere el estado de los privados,
-> de modo que la Centralita no tiene que exponer ningún extremo
-> adicional sobre ellos (§6.2). Una iteración futura podrá
-> reabrirla si se decide ampliar el alcance.
+> extremo *consultar_estado_grupo* (presente en versiones
+> anteriores del plan) **se descarta**: esta iteración no observa
+> ni infiere el estado de los privados, de modo que la Centralita
+> no tiene que exponer ningún extremo adicional sobre ellos
+> (§6.2). Una iteración futura podrá reabrirla si se decide
+> ampliar el alcance.
 
 ---
 
 ## 12. Plan de migración por fases
 
-Una vez validados los escenarios y las decisiones D1-D7, la
-implementación se aborda en seis fases incrementales. Cada fase
-deja el supervisor en un estado funcional, lo que permite probar
-con grupos reales sin esperar al final de la migración.
+Validados los escenarios de §10 y cerradas las decisiones D1-D7
+de §11, la implementación se aborda en seis fases incrementales.
+Cada fase deja el supervisor en un estado funcional, lo que
+permite probar con grupos reales sin esperar al final de la
+migración.
 
 | Fase | Alcance | Comprobación |
 |---|---|---|
 | **F1** | Descubrimiento de grupos vía registro central, con los tres perfiles del §5 (`local`, `docker`, `servidor`) | Lista de grupos en la barra lateral coincide con `GET /agentes` del perfil activo; cambiar `perfil_registro_activo` y reiniciar produce la lista del perfil nuevo sin tocar código. |
 | **F2** | Sondeo A2A del estado de los públicos | Pestaña *Estados* muestra los públicos descubiertos con estado real. |
-| **F3** | Inyección A2A de alertas (catálogo público) con `AlertaEmergencia` y trazabilidad al hito evaluado | El diálogo *"Probar escenario"* presenta los hitos del catálogo público; al inyectar a una Centralita pública, el seguimiento queda marcado con `hito_evaluado` y `procedencia_escenario = "publico"`. |
+| **F3** | Inyección A2A de alertas (catálogo público) con `AlertaEmergencia` y trazabilidad al hito evaluado. Incluye la materialización de `agente_profesor/escenarios/publicos/*.yaml` y el cargador `escenarios/cargador.py` (§8.1, §8.4). | El diálogo *"Probar escenario"* presenta los hitos del catálogo público leídos del directorio; al inyectar a una Centralita pública, el seguimiento queda marcado con `hito_evaluado` y `procedencia_escenario = "publico"`. |
 | **F4** | Refactor del frontend para vista general + vista por grupo en las cuatro pestañas | Al cambiar de grupo en la barra lateral, las cuatro pestañas filtran correctamente; cabecera del grupo muestra la composición pública observada y los roles privados esperados (solo informativo). |
-| **F5** | Modo examen y escenarios colaborativos (§8.3, §8.2) | El catálogo privado solo se desbloquea con la clave correcta; un escenario colaborativo de N grupos genera N seguimientos correlacionados y la métrica de coherencia colaborativa aparece en *Resumen*. |
+| **F5** | Modo examen y escenarios colaborativos (§8.3, §8.2) | La pestaña *Modo examen* aparece solo si `agente_profesor/escenarios/examen/` contiene ficheros válidos; un escenario colaborativo de N grupos genera N seguimientos correlacionados y la métrica de coherencia colaborativa aparece en *Resumen*. Botón *"Recargar catálogos"* funcional sin reiniciar el supervisor. |
 | **F6** | Pruebas integradas y manual de uso | Suite de pruebas automatizadas y `README.md` actualizado. |
 
 > En el alcance original había una fase intermedia **F4 — Inferencia
