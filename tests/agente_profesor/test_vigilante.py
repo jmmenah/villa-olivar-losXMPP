@@ -1,145 +1,157 @@
-"""Tests del ``VigilanteTimeoutsBehaviour``.
+"""Tests unitarios del vigilante de plazos del Nivel 3 (fase F2).
 
-El vigilante caduca seguimientos cuyos plazos han expirado. Los tests
-manipulan los instantes (``instante_envio`` / ``instante_agree``) hacia
-atrás en el tiempo para forzar la transición sin tener que esperar
-realmente al timeout.
+Verifican la pieza pura :func:`debe_caducar_seguimiento` y el
+esqueleto :class:`TareaVigilanciaSeguimientos`. La materialización
+completa del vigilante depende del módulo de seguimientos, que se
+reescribe en la fase **F3** del plan §12 (inyección A2A); aquí
+basta con verificar que las reglas de caducidad están bien
+implementadas y que el bucle invoca el callback con los
+seguimientos correctos.
+
+Las pruebas usan dobles muy ligeros (un dataclass mínimo que
+implementa :class:`SeguimientoEnCurso`) en lugar de instancias
+reales del seguimiento del N2.
 """
-from __future__ import annotations
 
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from agente_profesor.comportamientos.vigilante import (
-    VigilanteTimeoutsBehaviour,
+    TareaVigilanciaSeguimientos,
+    TIMEOUT_INYECCION_COLABORATIVA_SEGUNDOS_DEFECTO,
+    TIMEOUT_INYECCION_SEGUNDOS_DEFECTO,
+    debe_caducar_seguimiento,
 )
-from agente_profesor.seguimientos import (
-    EstadoSeguimiento,
-    Seguimiento,
-)
 
 
-# ─── Helpers ───────────────────────────────────────────────────────────────
-
-def _construir_vigilante(agente):
-    behaviour = VigilanteTimeoutsBehaviour(period=1.0)
-    behaviour.agent = agente
-    return behaviour
+INSTANTE_T0 = datetime(2026, 5, 30, 17, 32, 11, tzinfo=timezone.utc)
 
 
-def _seguimiento_en_envio(
-    instante_envio: datetime, id_emergencia: str = "id-1",
-) -> Seguimiento:
-    """Construye un seguimiento en ENVIADO con ``instante_envio`` dado."""
-    seguimiento = Seguimiento(
-        id_emergencia=id_emergencia,
-        grupo="fenix",
-        jid_destino="centralita_fenix@localhost",
-        tipo_emergencia="incendio",
-        prioridad="alta",
-        descripcion="prueba",
-    )
-    seguimiento.registrar_envio()
-    seguimiento.instante_envio = instante_envio
-    return seguimiento
+@dataclass
+class _SeguimientoSimulado:
+    """Doble mínimo de un seguimiento abierto, con los campos que el
+    vigilante consulta. Equivale a :class:`SeguimientoEnCurso`."""
+
+    id_emergencia: str
+    instante_envio: datetime
+    es_colaborativo: bool = False
+    es_terminal: bool = False
 
 
-def _seguimiento_en_aceptado(
-    instante_agree: datetime, id_emergencia: str = "id-2",
-) -> Seguimiento:
-    seguimiento = _seguimiento_en_envio(
-        datetime.now() - timedelta(seconds=10),
-        id_emergencia=id_emergencia,
-    )
-    seguimiento.registrar_agree()
-    seguimiento.instante_agree = instante_agree
-    return seguimiento
+@pytest.mark.hito_2
+class TestDebeCaducarSeguimiento:
+    """Verifica la regla pura de caducidad por plazo."""
+
+    def test_un_seguimiento_terminal_nunca_caduca(self) -> None:
+        """Si el seguimiento ya está cerrado, el vigilante lo ignora."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="e1",
+            instante_envio=INSTANTE_T0,
+            es_terminal=True,
+        )
+        # Aunque haya pasado mucho tiempo:
+        instante = INSTANTE_T0 + timedelta(hours=1)
+        assert not debe_caducar_seguimiento(seguimiento, instante)
+
+    def test_individual_dentro_del_plazo_no_caduca(self) -> None:
+        """El supervisor espera hasta el plazo, no antes."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="e1", instante_envio=INSTANTE_T0,
+        )
+        instante = INSTANTE_T0 + timedelta(
+            seconds=TIMEOUT_INYECCION_SEGUNDOS_DEFECTO - 1,
+        )
+        assert not debe_caducar_seguimiento(seguimiento, instante)
+
+    def test_individual_justo_en_el_plazo_caduca(self) -> None:
+        """En el instante exacto del plazo, el seguimiento ya caduca."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="e1", instante_envio=INSTANTE_T0,
+        )
+        instante = INSTANTE_T0 + timedelta(
+            seconds=TIMEOUT_INYECCION_SEGUNDOS_DEFECTO,
+        )
+        assert debe_caducar_seguimiento(seguimiento, instante)
+
+    def test_colaborativo_usa_el_plazo_ampliado(self) -> None:
+        """Un colaborativo dura más que un individual antes de caducar."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="e1", instante_envio=INSTANTE_T0,
+            es_colaborativo=True,
+        )
+        # Justo al borde del plazo individual: NO debe caducar
+        # porque el plazo colaborativo es mayor.
+        instante = INSTANTE_T0 + timedelta(
+            seconds=TIMEOUT_INYECCION_SEGUNDOS_DEFECTO,
+        )
+        assert not debe_caducar_seguimiento(seguimiento, instante)
+        # Pero al llegar al plazo colaborativo sí caduca.
+        instante = INSTANTE_T0 + timedelta(
+            seconds=TIMEOUT_INYECCION_COLABORATIVA_SEGUNDOS_DEFECTO,
+        )
+        assert debe_caducar_seguimiento(seguimiento, instante)
+
+    def test_se_pueden_sobrescribir_los_plazos_desde_el_caller(self) -> None:
+        """Los plazos por defecto son sobrescribibles para tests y configs."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="e1", instante_envio=INSTANTE_T0,
+        )
+        # Plazo individual reducido a 30 s; con 31 s ya caduca.
+        instante = INSTANTE_T0 + timedelta(seconds=31)
+        assert debe_caducar_seguimiento(
+            seguimiento, instante,
+            timeout_individual_segundos=30.0,
+        )
 
 
-# ─── Timeout de agree ──────────────────────────────────────────────────────
+@pytest.mark.hito_2
+@pytest.mark.asyncio
+class TestTareaVigilanciaSeguimientos:
+    """Verifica el esqueleto del bucle de vigilancia."""
 
-class TestTimeoutAgree:
-    """Si ``agree_segundos`` se supera, el seguimiento va a TIMEOUT."""
+    async def test_ronda_caduca_los_seguimientos_vencidos(self) -> None:
+        """Una ronda invoca el callback con cada seguimiento caducado."""
+        seguimiento_vivo = _SeguimientoSimulado(
+            id_emergencia="vivo", instante_envio=INSTANTE_T0,
+        )
+        seguimiento_caducado = _SeguimientoSimulado(
+            id_emergencia="caducado",
+            instante_envio=INSTANTE_T0 - timedelta(seconds=200),
+        )
+        caducados: list[_SeguimientoSimulado] = []
+        tarea = TareaVigilanciaSeguimientos(
+            fuente_de_seguimientos=lambda: [seguimiento_vivo, seguimiento_caducado],
+            al_caducar=caducados.append,
+        )
+        invocaciones = tarea.ronda_revision(INSTANTE_T0)
+        assert invocaciones == 1
+        assert [s.id_emergencia for s in caducados] == ["caducado"]
 
-    @pytest.mark.asyncio
-    async def test_envio_caducado_va_a_timeout(self, agente_simulado):
-        # Plazo: 5 s. Forzamos un envío hace 10 s.
-        antiguo = datetime.now() - timedelta(seconds=10)
-        seguimiento = _seguimiento_en_envio(antiguo)
-        agente_simulado.seguimientos[seguimiento.id_emergencia] = seguimiento
+    async def test_ronda_no_invoca_callback_para_seguimientos_terminales(self) -> None:
+        """Los terminales se ignoran por la regla `debe_caducar_seguimiento`."""
+        seguimiento = _SeguimientoSimulado(
+            id_emergencia="ya-cerrado",
+            instante_envio=INSTANTE_T0 - timedelta(hours=1),
+            es_terminal=True,
+        )
+        caducados: list[_SeguimientoSimulado] = []
+        tarea = TareaVigilanciaSeguimientos(
+            fuente_de_seguimientos=lambda: [seguimiento],
+            al_caducar=caducados.append,
+        )
+        assert tarea.ronda_revision(INSTANTE_T0) == 0
+        assert caducados == []
 
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-
-        assert seguimiento.estado == EstadoSeguimiento.TIMEOUT
-        assert "agree" in (seguimiento.error or "").lower()
-
-    @pytest.mark.asyncio
-    async def test_envio_dentro_de_plazo_no_caduca(self, agente_simulado):
-        reciente = datetime.now() - timedelta(seconds=1)
-        seguimiento = _seguimiento_en_envio(reciente)
-        agente_simulado.seguimientos[seguimiento.id_emergencia] = seguimiento
-
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-
-        assert seguimiento.estado == EstadoSeguimiento.ENVIADO
-
-
-# ─── Timeout de informe ────────────────────────────────────────────────────
-
-class TestTimeoutInforme:
-    """Si ``informe_segundos`` se supera, ACEPTADO va a TIMEOUT."""
-
-    @pytest.mark.asyncio
-    async def test_aceptado_caducado_va_a_timeout(self, agente_simulado):
-        # Plazo informe: 180 s. Forzamos un agree hace 200 s.
-        antiguo_agree = datetime.now() - timedelta(seconds=200)
-        seguimiento = _seguimiento_en_aceptado(antiguo_agree)
-        agente_simulado.seguimientos[seguimiento.id_emergencia] = seguimiento
-
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-
-        assert seguimiento.estado == EstadoSeguimiento.TIMEOUT
-        assert "informe" in (seguimiento.error or "").lower() or \
-               "informeresolucion" in (seguimiento.error or "").lower()
-
-    @pytest.mark.asyncio
-    async def test_aceptado_dentro_de_plazo_no_caduca(
-        self, agente_simulado,
-    ):
-        reciente_agree = datetime.now() - timedelta(seconds=10)
-        seguimiento = _seguimiento_en_aceptado(reciente_agree)
-        agente_simulado.seguimientos[seguimiento.id_emergencia] = seguimiento
-
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-
-        assert seguimiento.estado == EstadoSeguimiento.ACEPTADO
-
-
-# ─── Estado terminal ───────────────────────────────────────────────────────
-
-class TestEstadoTerminal:
-    """El vigilante ignora seguimientos en estado terminal."""
-
-    @pytest.mark.asyncio
-    async def test_no_modifica_resueltos(self, agente_simulado):
-        seguimiento = _seguimiento_en_aceptado(datetime.now())
-        seguimiento.registrar_informe({"tipo_mensaje": "informe_resolucion"})
-        # Ahora está en RESUELTO.
-        assert seguimiento.estado == EstadoSeguimiento.RESUELTO
-        agente_simulado.seguimientos[seguimiento.id_emergencia] = seguimiento
-
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-
-        assert seguimiento.estado == EstadoSeguimiento.RESUELTO
-
-    @pytest.mark.asyncio
-    async def test_diccionario_vacio_no_falla(self, agente_simulado):
-        vigilante = _construir_vigilante(agente_simulado)
-        await vigilante.run()
-        assert agente_simulado.llamadas_eventos == []
+    async def test_arrancar_y_detener_no_lanzan_errores(self) -> None:
+        """El bucle se arranca y se detiene limpiamente sin seguimientos."""
+        tarea = TareaVigilanciaSeguimientos(
+            fuente_de_seguimientos=lambda: [],
+            al_caducar=lambda _seg: None,
+            cadencia_segundos=3600,
+        )
+        await tarea.arrancar()
+        assert tarea.esta_corriendo()
+        await tarea.detener()
+        assert not tarea.esta_corriendo()

@@ -1,226 +1,481 @@
-"""Behaviour de sondeo periódico de estados de los agentes.
+"""Sondeo A2A periódico del estado de los agentes públicos descubiertos.
 
-Cada cierto tiempo, el supervisor envía un ``query-ref`` con un
-``ConsultaEstado`` a cada agente del grupo (Centralita, Bomberos,
-Sanitario, Policía, Municipal) y registra el ``EstadoAgente``
-recibido como respuesta. La pestaña "Estados de agentes" del panel
-consume esa información.
+Materializa la **fase F2** del plan de adaptación al Nivel 3
+(`docs/agente_profesor/plan_adaptacion_nivel3.md` §12, §6.2 y §6.3).
+Cada ``cadencia`` segundos, el supervisor envía un mensaje
+JSON-RPC ``tasks/send`` con un cuerpo ``ConsultaEstado`` a cada
+agente público del catálogo (Centralita + los dos especialistas
+públicos descubiertos por F1). La respuesta ``Task`` contiene un
+``EstadoAgente`` en el ``DataPart``; el supervisor actualiza con él
+los campos ``estado_observado``, ``ultima_observacion``,
+``detalle_estado`` y ``emergencia_actual`` del
+:class:`AgentePublico` correspondiente.
 
-El sondeo es **auxiliar**: no transiciona seguimientos ni participa
-en el protocolo de inyección. Sirve de telemetría para el profesor
-durante la corrección.
+El módulo respeta la decisión de diseño del plan §6.2: **solo se
+sondean los públicos**, no se solicita información sobre los
+privados. Por tanto, los grupos descubiertos en F1 sólo se
+recorren a través de su lista ``publicos``; los
+``roles_privados_esperados`` no participan en el sondeo.
 
-Configuración (``config_profesor.yaml``):
+Las tres piezas del módulo, igual que en F1, se separan para que
+los tests las verifiquen por separado:
 
-```yaml
-sondeo:
-  intervalo_segundos: 15      # Cada cuánto se sondea
-  roles:                      # Roles a sondear (sufijo del JID)
-    - centralita
-    - bomberos
-    - sanitario
-    - policia
-    - municipal
-```
+- :class:`ClienteSondeoPublicos` — adaptador HTTP que envía una
+  ``ConsultaEstado`` a una URL A2A y devuelve el estado observado
+  + los campos derivados. **No** lee ni modifica el catálogo:
+  solo habla con un agente.
+
+- :func:`aplicar_estado_observado` — función pura que aplica el
+  resultado de un sondeo a un :class:`AgentePublico` concreto del
+  catálogo. Recibe el instante explícitamente para que los tests
+  puedan inyectar tiempos deterministas.
+
+- :class:`TareaSondeoPeriodico` — bucle ``asyncio`` que combina
+  ambas piezas: cada ``cadencia`` segundos recorre todos los
+  públicos de todos los grupos y aplica el resultado al catálogo.
+  En una iteración futura notificará al panel para refrescar la
+  pestaña *Estados de agentes*.
 """
+
+from __future__ import annotations
+
+import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Optional
 
-from pydantic import ValidationError
-from spade.behaviour import PeriodicBehaviour
-from spade.message import Message
+import httpx
 
-from agente_profesor.web.handlers import notificar_sse
-from ontologia.modelos_compartidos import EstadoAgente
+from agente_profesor.dominio import (
+    AgentePublico,
+    EstadoObservado,
+    GrupoEvaluado,
+)
+
 
 logger = logging.getLogger(__name__)
 
 
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
 
-ONTOLOGIA_EMERGENCIAS = "emergencias-villaolivar"
-LENGUAJE_PYDANTIC = "json-pydantic"
-PROTOCOLO_CONSULTA = "fipa-query"
-TIPO_MENSAJE_CONSULTA = "consulta_estado"
+# Cadencia por defecto del sondeo (segundos). Coincide con la
+# propuesta del plan §6.3 y se sobrescribe desde
+# ``config_profesor.yaml`` mediante ``cadencias.sondeo_grupo``.
+CADENCIA_SONDEO_SEGUNDOS_DEFECTO: float = 15.0
 
-ROLES_POR_DEFECTO = (
-    "centralita", "bomberos", "sanitario", "policia", "municipal",
-)
+# Tiempo máximo de espera por sondeo individual (segundos).
+# Coincide con ``cadencias.timeout_consulta_estado`` del config.
+TIMEOUT_SONDEO_SEGUNDOS_DEFECTO: float = 5.0
 
-# Las consultas sin respuesta caducan tras este múltiplo del periodo
-# del sondeo. Por defecto: si el sondeo es cada 15 s, las consultas
-# huérfanas se purgan al cumplir 30 s. Sin esta poda, un agente que
-# nunca respondiera dejaría crecer ``consultas_en_curso`` sin techo.
-FACTOR_CADUCIDAD_CONSULTA = 2.0
+# Ruta del endpoint A2A relativa a la ``url_a2a`` del agente
+# publicada en el registro REST. El contrato §3.1 documenta
+# ``POST {url_a2a}/a2a``; si la convención cambiase, basta con
+# editar esta constante.
+SUFIJO_RUTA_A2A: str = "/a2a"
+
+# Identificador interno de la operación que viaja en el cuerpo de
+# la consulta de estado. Coincide con ``OPERACION_CONSULTAR_ESTADO``
+# del módulo ``contrato.consulta_estado`` de la rama
+# ``evaluacion-profesor`` (Pydantic). Aquí se mantiene como cadena
+# para no acoplar el supervisor a la fusión del paquete contrato/.
+OPERACION_CONSULTAR_ESTADO: str = "consultar_estado"
+
+# Método JSON-RPC del protocolo A2A.
+METODO_JSONRPC_TASKS_SEND: str = "tasks/send"
 
 
-class SondeoEstadoBehaviour(PeriodicBehaviour):
-    """Envía ``query-ref`` periódicos y guarda los ``EstadoAgente``.
+# ─── Resultado de un sondeo ────────────────────────────────────────────────
 
-    Las respuestas no se procesan aquí (las gestiona el receptor
-    general distinguiendo por ``conversation_id``); este behaviour
-    solo emite. Para que el receptor sepa diferenciarlas, este
-    behaviour mantiene el conjunto ``self.agent.consultas_en_curso``
-    con los ``conversation_id`` que ha emitido.
+@dataclass(frozen=True)
+class ResultadoSondeo:
+    """Resultado de aplicar un sondeo A2A a un único agente público.
+
+    Es el valor devuelto por
+    :meth:`ClienteSondeoPublicos.sondear_publico`. Encapsula tanto
+    la conclusión binaria (``estado_observado``) como los detalles
+    que el grupo haya devuelto en su ``EstadoAgente`` (cadena
+    interna del estado, ``id_emergencia`` que esté atendiendo, si
+    procede). Inmutable para que los tests lo comparen por valor
+    sin sorpresas.
     """
 
-    async def on_start(self) -> None:
-        """Inicializa la estructura de consultas en curso."""
-        if not hasattr(self.agent, "consultas_en_curso"):
-            self.agent.consultas_en_curso = {}
-        if not hasattr(self.agent, "estados_agentes"):
-            self.agent.estados_agentes = {}
-        config = getattr(self.agent, "config_supervisor", {})
-        self._roles = tuple(
-            config.get("sondeo", {}).get("roles", ROLES_POR_DEFECTO),
-        )
+    estado_observado: EstadoObservado
+    detalle_estado: str = ""
+    emergencia_actual: Optional[str] = None
 
-    async def run(self) -> None:
-        """Lanza una consulta de estado a cada agente de cada grupo."""
-        # Antes de emitir nuevas consultas, purgamos las que hayan
-        # caducado: si un agente nunca respondió, su entrada
-        # permanecería en ``consultas_en_curso`` consumiendo memoria.
-        self._purgar_consultas_caducadas()
-        for grupo in self.agent.grupos:
-            jid_centralita = grupo.get("jid_centralita", "")
-            if "@" not in jid_centralita:
-                continue
-            dominio = jid_centralita.split("@", 1)[1]
-            id_grupo = grupo.get("id", "")
-            for rol in self._roles:
-                jid_destino = self._construir_jid(
-                    rol, id_grupo, dominio,
-                )
-                await self._consultar(jid_destino, rol, id_grupo)
 
-    def _purgar_consultas_caducadas(self) -> None:
-        """Elimina entradas de ``consultas_en_curso`` sin respuesta.
+# ─── Cliente HTTP del sondeo ────────────────────────────────────────────────
 
-        Una consulta se considera caducada si su ``instante_envio``
-        es anterior a ``ahora - period * FACTOR_CADUCIDAD_CONSULTA``.
-        Las purgas también se registran como ``warn`` en el log para
-        que el profesor pueda detectar agentes que nunca responden.
-        """
-        consultas = getattr(self.agent, "consultas_en_curso", None)
-        if not consultas:
-            return
-        # `self.period` lo guarda SPADE como timedelta tras pasar por
-        # `PeriodicBehaviour.__init__`; en tests unitarios suele ser
-        # float. Normalizamos a segundos para no asumir un tipo concreto.
-        periodo_s = (
-            self.period.total_seconds()
-            if isinstance(self.period, timedelta)
-            else float(self.period)
-        )
-        ttl_s = periodo_s * FACTOR_CADUCIDAD_CONSULTA
-        umbral = datetime.now() - timedelta(seconds=ttl_s)
-        caducados = [
-            cid for cid, meta in consultas.items()
-            if meta.get("instante_envio", datetime.now()) < umbral
-        ]
-        for cid in caducados:
-            metadatos = consultas.pop(cid, None)
-            if metadatos is not None:
-                self.agent.registrar_evento(
-                    "warn", "sondeo",
-                    f"Consulta caducada: {metadatos['rol']}_"
-                    f"{metadatos['grupo']} no respondió en "
-                    f"{ttl_s:.0f} s.",
-                )
+class ClienteSondeoPublicos:
+    """Cliente A2A que envía ``tasks/send`` con ``ConsultaEstado`` a un agente.
 
-    async def _consultar(
-        self, jid_destino: str, rol: str, id_grupo: str,
+    El cliente es **independiente del catálogo**: solo sabe enviar
+    una consulta a una URL y traducir la respuesta a un
+    :class:`ResultadoSondeo`. La tarea periódica lo invoca una vez
+    por público en cada ronda.
+
+    Se le puede inyectar un ``httpx.AsyncClient`` para los tests
+    (usando ``httpx.MockTransport``). Si no se inyecta, crea uno
+    propio al primer uso y lo cierra en :meth:`aclose`.
+    """
+
+    def __init__(
+        self,
+        *,
+        timeout_segundos: float = TIMEOUT_SONDEO_SEGUNDOS_DEFECTO,
+        cliente_http: Optional[httpx.AsyncClient] = None,
     ) -> None:
-        """Envía un único ``query-ref`` con ``ConsultaEstado``."""
-        conversation_id = f"sondeo-{uuid.uuid4()}"
-        cuerpo = {
-            "tipo_mensaje": TIPO_MENSAJE_CONSULTA,
-            "agente_destino": jid_destino,
-        }
-        mensaje = Message(to=jid_destino)
-        mensaje.set_metadata("performative", "query-ref")
-        mensaje.set_metadata("protocol", PROTOCOLO_CONSULTA)
-        mensaje.set_metadata("ontology", ONTOLOGIA_EMERGENCIAS)
-        mensaje.set_metadata("language", LENGUAJE_PYDANTIC)
-        mensaje.set_metadata("conversation_id", conversation_id)
-        mensaje.body = json.dumps(cuerpo, ensure_ascii=False)
+        """Construye el cliente.
 
-        # Registramos la consulta para que el receptor la reconozca
-        # cuando llegue el inform de respuesta.
-        self.agent.consultas_en_curso[conversation_id] = {
-            "rol": rol,
-            "grupo": id_grupo,
-            "jid_destino": jid_destino,
-            "instante_envio": datetime.now(),
-        }
-        await self.send(mensaje)
+        Args:
+            timeout_segundos: Cota de espera por consulta. Coincide
+                con ``cadencias.timeout_consulta_estado`` del
+                ``config_profesor.yaml``.
+            cliente_http: Cliente HTTP inyectable. Si es ``None``,
+                la clase crea uno propio.
+        """
+        self._timeout_segundos: float = timeout_segundos
+        self._cliente_http_inyectado: Optional[httpx.AsyncClient] = cliente_http
+        self._cliente_http_propio: Optional[httpx.AsyncClient] = None
+
+    async def sondear_publico(
+        self, url_a2a: str, rol: str,
+    ) -> ResultadoSondeo:
+        """Sondea un agente público y devuelve el estado observado.
+
+        Args:
+            url_a2a: URL base A2A del agente (la que el registro
+                devuelve en el campo ``url_a2a``). El cliente
+                completa la ruta con :data:`SUFIJO_RUTA_A2A`.
+            rol: Rol del agente al que se dirige la consulta. Solo
+                se usa como comprobación de coherencia para el
+                propio agente; el destino real lo determina la
+                ``url_a2a``.
+
+        Returns:
+            :class:`ResultadoSondeo` con el estado observado y los
+            detalles. Nunca lanza excepciones: cualquier fallo de
+            red, timeout o parsing se traduce a un
+            :class:`ResultadoSondeo` con
+            ``EstadoObservado.NO_RESPONDE`` o
+            ``EstadoObservado.DEGRADADO`` según corresponda.
+        """
+        cuerpo_jsonrpc = self._construir_payload_consulta(rol)
+        url_endpoint = url_a2a.rstrip("/") + SUFIJO_RUTA_A2A
+
+        try:
+            cliente_http = await self._obtener_cliente_http()
+            respuesta = await cliente_http.post(
+                url_endpoint,
+                json=cuerpo_jsonrpc,
+                timeout=self._timeout_segundos,
+            )
+        except (httpx.TimeoutException, httpx.ConnectError) as error:
+            logger.debug(
+                "Sondeo a %s (%s) no respondió: %s",
+                url_endpoint, rol, error,
+            )
+            return ResultadoSondeo(
+                estado_observado=EstadoObservado.NO_RESPONDE,
+            )
+        except httpx.HTTPError as error:
+            logger.debug(
+                "Sondeo a %s (%s) falló al nivel HTTP: %s",
+                url_endpoint, rol, error,
+            )
+            return ResultadoSondeo(
+                estado_observado=EstadoObservado.NO_RESPONDE,
+            )
+
+        if respuesta.status_code != 200:
+            logger.debug(
+                "Sondeo a %s (%s) devolvió HTTP %d",
+                url_endpoint, rol, respuesta.status_code,
+            )
+            return ResultadoSondeo(
+                estado_observado=EstadoObservado.NO_RESPONDE,
+            )
+
+        try:
+            cuerpo_respuesta = respuesta.json()
+        except (json.JSONDecodeError, ValueError) as error:
+            logger.debug(
+                "Sondeo a %s (%s): respuesta no es JSON: %s",
+                url_endpoint, rol, error,
+            )
+            return ResultadoSondeo(
+                estado_observado=EstadoObservado.DEGRADADO,
+            )
+
+        return _interpretar_respuesta_jsonrpc(cuerpo_respuesta, rol=rol)
 
     @staticmethod
-    def _construir_jid(rol: str, id_grupo: str, dominio: str) -> str:
-        """Convención: ``<rol>_<id_grupo>@<dominio>``."""
-        resultado = f"{rol}_{id_grupo}@{dominio}"
+    def _construir_payload_consulta(rol: str) -> dict[str, Any]:
+        """Construye el cuerpo JSON-RPC ``tasks/send`` con la ConsultaEstado."""
+        identificador_tarea = str(uuid.uuid4())
+        identificador_peticion = str(uuid.uuid4())
+        cuerpo_consulta = {
+            "operacion": OPERACION_CONSULTAR_ESTADO,
+            "rol_destino": rol,
+            "momento": datetime.now(timezone.utc).isoformat(),
+        }
+        payload = {
+            "jsonrpc": "2.0",
+            "method": METODO_JSONRPC_TASKS_SEND,
+            "params": {
+                "id": identificador_tarea,
+                "message": {
+                    "role": "user",
+                    "parts": [
+                        {"type": "data", "data": cuerpo_consulta},
+                    ],
+                },
+            },
+            "id": identificador_peticion,
+        }
+        return payload
+
+    async def _obtener_cliente_http(self) -> httpx.AsyncClient:
+        """Devuelve el cliente HTTP, creando uno propio si no se inyectó."""
+        if self._cliente_http_inyectado is not None:
+            resultado = self._cliente_http_inyectado
+        else:
+            if self._cliente_http_propio is None:
+                self._cliente_http_propio = httpx.AsyncClient()
+            resultado = self._cliente_http_propio
         return resultado
 
+    async def aclose(self) -> None:
+        """Cierra el cliente HTTP propio si la clase lo creó."""
+        if self._cliente_http_propio is not None:
+            await self._cliente_http_propio.aclose()
+            self._cliente_http_propio = None
 
-# ─── Procesador de respuestas (lo invoca el receptor general) ───────────────
 
-def procesar_estado_agente_recibido(
-    agente, conversation_id: str, cuerpo: str,
-) -> bool:
-    """Procesa un inform que es respuesta a un sondeo.
+# ─── Interpretación de la respuesta JSON-RPC ────────────────────────────────
 
-    Devuelve ``True`` si el ``conversation_id`` corresponde a una
-    consulta abierta y se ha podido interpretar el cuerpo, ``False``
-    en caso contrario (para que el receptor general sepa que no
-    debe tratar el mensaje como un InformeResolucion del protocolo
-    principal).
+def _interpretar_respuesta_jsonrpc(
+    cuerpo: dict[str, Any], *, rol: str,
+) -> ResultadoSondeo:
+    """Traduce una respuesta JSON-RPC del agente a un :class:`ResultadoSondeo`.
+
+    Reglas (alineadas con el plan §6.2 y el contrato §5.2):
+
+    - Si el JSON-RPC trae ``error`` o no trae ``result``, el agente
+      respondió pero el cuerpo no encaja con el contrato: degradado.
+    - Si la ``Task`` no terminó en ``completed`` (`failed`,
+      `working`, `submitted`, …), el agente está vivo pero su
+      sondeo no es fiable: degradado.
+    - Si la ``Task`` está ``completed`` pero el `DataPart` no se
+      puede interpretar como ``EstadoAgente`` (campos
+      obligatorios ausentes, tipo erróneo, JSON anidado roto),
+      es degradado.
+    - Si todo encaja, el resultado es operativo con los detalles
+      que el agente haya devuelto.
     """
-    consultas = getattr(agente, "consultas_en_curso", {})
-    metadatos = consultas.pop(conversation_id, None)
-    if metadatos is None:
-        return False
+    if "error" in cuerpo or "result" not in cuerpo:
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
 
-    try:
-        datos = json.loads(cuerpo) if cuerpo else {}
-        estado = EstadoAgente.model_validate(datos)
-    except (json.JSONDecodeError, ValidationError) as err:
-        agente.registrar_evento(
-            "warn", "sondeo",
-            f"EstadoAgente inválido de {metadatos['rol']}_"
-            f"{metadatos['grupo']}: {err}",
+    resultado_task = cuerpo.get("result") or {}
+    estado_task = (
+        resultado_task.get("status") or {}
+    ).get("state", "")
+    if estado_task != "completed":
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
+
+    mensaje = (resultado_task.get("status") or {}).get("message") or {}
+    partes = mensaje.get("parts") or []
+    if not partes:
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
+
+    primera_parte = partes[0]
+    if primera_parte.get("type") != "data":
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
+
+    datos = primera_parte.get("data") or {}
+    estado_devuelto = datos.get("estado", "")
+    rol_devuelto = datos.get("rol", "")
+    if not estado_devuelto:
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
+    if rol_devuelto and rol_devuelto != rol:
+        # El agente declaró otro rol del esperado: incoherencia
+        # menor que se reporta como degradación para que el panel
+        # destaque el caso.
+        logger.warning(
+            "Sondeo a rol '%s' devolvió un EstadoAgente con rol='%s'",
+            rol, rol_devuelto,
         )
-        return True
+        return ResultadoSondeo(estado_observado=EstadoObservado.DEGRADADO)
 
-    # Latencia del sondeo en ms
-    latencia_ms = int(
-        (datetime.now() - metadatos["instante_envio"])
-        .total_seconds() * 1000,
+    emergencia_actual_raw = datos.get("emergencia_actual")
+    emergencia_actual = (
+        str(emergencia_actual_raw) if emergencia_actual_raw else None
     )
 
-    estados = getattr(agente, "estados_agentes", {})
-    clave = (metadatos["grupo"], metadatos["rol"])
-    entrada = {
-        "grupo": metadatos["grupo"],
-        "rol": metadatos["rol"],
-        "jid": metadatos["jid_destino"],
-        "estado": estado.estado,
-        "emergencia_actual": estado.emergencia_actual,
-        "detalle": estado.detalle,
-        "marca_temporal": datetime.now().astimezone().isoformat(),
-        "latencia_ms": latencia_ms,
-    }
-    estados[clave] = entrada
-    agente.estados_agentes = estados
-    agente.registrar_evento(
-        "estado", "sondeo",
-        f"{metadatos['rol']}_{metadatos['grupo']}: "
-        f"{estado.estado} ({latencia_ms} ms)",
+    return ResultadoSondeo(
+        estado_observado=EstadoObservado.OPERATIVO,
+        detalle_estado=str(estado_devuelto),
+        emergencia_actual=emergencia_actual,
     )
-    # Empuja un evento SSE específico para la pestaña "Estados de
-    # agentes". Sin esto, el frontend solo se enteraría del cambio al
-    # recargar la página: registrar_evento sólo emite "log", que no
-    # dispara el re-render de la tabla de estados.
-    notificar_sse("estado_agente", entrada)
-    return True
+
+
+# ─── Aplicación al catálogo ─────────────────────────────────────────────────
+
+def aplicar_estado_observado(
+    agente: AgentePublico,
+    resultado: ResultadoSondeo,
+    *,
+    instante: datetime,
+) -> None:
+    """Vuelca el resultado de un sondeo al :class:`AgentePublico`.
+
+    Función que modifica ``agente`` in situ; el reloj se inyecta
+    como argumento para que los tests no dependan del wall-clock.
+
+    Reglas:
+        - ``estado_observado`` se actualiza siempre con el valor
+          devuelto por el cliente.
+        - ``ultima_observacion`` se actualiza con ``instante`` solo
+          cuando el resultado es :data:`EstadoObservado.OPERATIVO`
+          o :data:`EstadoObservado.DEGRADADO` (es decir, hubo
+          respuesta, aunque sea pobre). En
+          :data:`EstadoObservado.NO_RESPONDE` conserva el valor
+          anterior, que documenta cuándo fue la última vez que el
+          agente sí respondió.
+        - ``detalle_estado`` se sustituye por el del resultado
+          cuando es OPERATIVO. En los demás casos se vacía para no
+          presentar al profesor un detalle obsoleto.
+        - ``emergencia_actual`` se sustituye por el del resultado
+          en OPERATIVO; en los demás casos se pone a ``None``.
+    """
+    agente.estado_observado = resultado.estado_observado
+    if resultado.estado_observado in (
+        EstadoObservado.OPERATIVO, EstadoObservado.DEGRADADO,
+    ):
+        agente.ultima_observacion = instante
+
+    if resultado.estado_observado == EstadoObservado.OPERATIVO:
+        agente.detalle_estado = resultado.detalle_estado
+        agente.emergencia_actual = resultado.emergencia_actual
+    else:
+        agente.detalle_estado = ""
+        agente.emergencia_actual = None
+
+
+# ─── Bucle asíncrono del sondeo periódico ───────────────────────────────────
+
+class TareaSondeoPeriodico:
+    """Bucle ``asyncio`` que sondea periódicamente todos los públicos.
+
+    En cada ronda recorre el catálogo compartido de grupos y, para
+    cada público de cada grupo, lanza una llamada al
+    :class:`ClienteSondeoPublicos`. El resultado se aplica al
+    :class:`AgentePublico` con :func:`aplicar_estado_observado`.
+
+    La tarea **no notifica** al panel directamente: ese acoplamiento
+    llega en F4 (refactor del frontend). En F2 basta con mantener
+    el catálogo en memoria; los tests verifican que se actualiza
+    correctamente.
+    """
+
+    def __init__(
+        self,
+        cliente: ClienteSondeoPublicos,
+        catalogo_de_grupos: dict[str, GrupoEvaluado],
+        *,
+        cadencia_segundos: float = CADENCIA_SONDEO_SEGUNDOS_DEFECTO,
+    ) -> None:
+        """Construye la tarea.
+
+        Args:
+            cliente: Cliente A2A del sondeo (inyectable para tests).
+            catalogo_de_grupos: Diccionario compartido que la tarea
+                de F1 mantiene; este sondeo lee y actualiza el
+                estado observado de los públicos.
+            cadencia_segundos: Intervalo entre rondas. Por defecto
+                15 s (plan §6.3); los tests inyectan valores
+                pequeños para no esperar.
+        """
+        self._cliente: ClienteSondeoPublicos = cliente
+        self._catalogo: dict[str, GrupoEvaluado] = catalogo_de_grupos
+        self._cadencia_segundos: float = cadencia_segundos
+        self._tarea: Optional[asyncio.Task] = None
+        self._evento_parada: asyncio.Event = asyncio.Event()
+
+    def esta_corriendo(self) -> bool:
+        """Indica si el bucle está activo."""
+        return self._tarea is not None and not self._tarea.done()
+
+    async def arrancar(self) -> None:
+        """Arranca el bucle, con una primera ronda inmediata.
+
+        La ronda inmediata permite que el panel disponga de estados
+        observados desde el primer instante, sin esperar la
+        cadencia completa.
+        """
+        if self.esta_corriendo():
+            return
+        await self.ronda_sondeo()
+        self._evento_parada.clear()
+        self._tarea = asyncio.create_task(self._bucle_periodico())
+
+    async def detener(self) -> None:
+        """Detiene el bucle ordenadamente."""
+        if not self.esta_corriendo():
+            return
+        self._evento_parada.set()
+        if self._tarea is not None:
+            try:
+                await self._tarea
+            except asyncio.CancelledError:
+                pass
+        self._tarea = None
+
+    async def ronda_sondeo(self) -> None:
+        """Ejecuta una sola ronda: sondea cada público y aplica el resultado.
+
+        Pública (no privada) para que los tests puedan invocarla
+        directamente. Cualquier excepción inesperada en un sondeo
+        individual se recoge para que no aborte el resto de la
+        ronda; los fallos esperados (timeout, conexión rechazada)
+        ya se traducen a :data:`EstadoObservado.NO_RESPONDE` en
+        el cliente.
+        """
+        instante = datetime.now(timezone.utc)
+        for grupo in self._catalogo.values():
+            for agente in grupo.publicos:
+                try:
+                    resultado = await self._cliente.sondear_publico(
+                        agente.url_a2a, agente.rol,
+                    )
+                except Exception as error:  # noqa: BLE001
+                    logger.warning(
+                        "Sondeo a %s (%s/%s) abortó con excepción "
+                        "inesperada: %s; se marca como NO_RESPONDE.",
+                        agente.url_a2a, grupo.id_grupo, agente.rol,
+                        error,
+                    )
+                    resultado = ResultadoSondeo(
+                        estado_observado=EstadoObservado.NO_RESPONDE,
+                    )
+                aplicar_estado_observado(
+                    agente, resultado, instante=instante,
+                )
+
+    async def _bucle_periodico(self) -> None:
+        """Bucle interno: espera la cadencia y vuelve a sondear."""
+        bucle_activo = True
+        while bucle_activo:
+            try:
+                await asyncio.wait_for(
+                    self._evento_parada.wait(),
+                    timeout=self._cadencia_segundos,
+                )
+                # Si llegamos aquí, alguien pidió detener.
+                bucle_activo = False
+            except asyncio.TimeoutError:
+                # Cadencia agotada: nueva ronda.
+                await self.ronda_sondeo()

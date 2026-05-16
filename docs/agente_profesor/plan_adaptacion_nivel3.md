@@ -49,7 +49,7 @@ documentación destinada al alumno y se actualiza este plan.
   (3 públicos + 2 privados por grupo).
 - **Descubrimiento**: deja de basarse en JID conocidos y pasa a
   consultar el **registro central REST** del proyecto. La ubicación
-  del servicio es configurable por perfil (local, Docker o servidor
+  del servicio es configurable por perfil (Docker o servidor
   de la asignatura); el plan operativo de cada perfil queda recogido
   en §5.
 - **Sondeo del estado**: deja de ser un `query-ref` FIPA contra
@@ -174,7 +174,7 @@ Reglas de derivación:
 El supervisor descubre los grupos consultando el **registro central
 REST** documentado en `doc/registro_rest_para_clientes.md`. Igual
 que ocurre con la conexión XMPP y con el servidor LLM del `config.yaml`
-raíz del proyecto (perfiles `local`, `docker`, `servidor`, `gemini`),
+raíz del proyecto (perfiles análogos a los del bloque XMPP/LLM del Nivel 2),
 el registro central puede vivir en **tres ubicaciones distintas**
 según el entorno en el que el profesor ejecute el supervisor. La
 elección se hace cambiando un único campo en
@@ -182,33 +182,29 @@ elección se hace cambiando un único campo en
 
 ### 5.1. Perfiles de conexión
 
+Para no multiplicar configuraciones operativas, el supervisor
+mantiene **dos perfiles** del registro REST: el habitual en
+desarrollo y autoevaluación, y el del laboratorio docente para el
+día del examen.
+
 | Perfil | Cuándo se usa | URL base por defecto |
 |---|---|---|
-| `local`    | Servicio REST arrancado directamente en el ordenador del profesor (proceso Python suelto, sin contenedor). | `http://localhost:8020` |
-| `docker`   | Servicio REST levantado por la pila Docker de `ssmmaa-infraestructura` (puerto reenviado al anfitrión). | `http://localhost:8020` |
-| `servidor` | Servicio REST del laboratorio de la asignatura (Sinbad2), accesible solo desde la red del laboratorio. | `http://sinbad2.ujaen.es:8020` |
+| `docker`   | Servicio REST levantado por la pila Docker de `ssmmaa-infraestructura` en el ordenador del profesor (puerto reenviado al anfitrión). Es el perfil de autoevaluación y desarrollo. | `http://localhost:8020` |
+| `servidor` | Servicio REST del laboratorio docente (Sinbad2), accesible solo desde la red del laboratorio. **Único perfil utilizado el día del examen.** | `http://sinbad2.ujaen.es:8020` |
 
-Los perfiles `local` y `docker` comparten URL porque, en ambos
-casos, el servicio se accede a través de `localhost`. La distinción
-es **operativa**, no de configuración de red: qué proceso lo
-arranca, dónde se diagnostica un fallo de conexión y qué guion de
-verificación aplica. Mantener perfiles separados evita que un
-cambio en el puerto del contenedor Docker arrastre al modo local y
-permite que la documentación de diagnóstico apunte al lugar
-correcto.
+El supervisor **no** ofrece un perfil para un servicio REST
+arrancado a mano fuera de Docker. La pila `ssmmaa-infraestructura`
+cubre tanto el laboratorio del profesor como cualquier portátil
+con Docker disponible, sin pasos manuales adicionales.
 
 ### 5.2. Estructura propuesta en `config_profesor.yaml`
 
 ```yaml
 perfiles_registro:
-  local:
-    url_base: "http://localhost:8020"
-    proyecto: "villa-olivar"
-    timeout_descubrimiento: 5      # segundos
   docker:
     url_base: "http://localhost:8020"
     proyecto: "villa-olivar"
-    timeout_descubrimiento: 5
+    timeout_descubrimiento: 5      # segundos
   servidor:
     url_base: "http://sinbad2.ujaen.es:8020"
     proyecto: "villa-olivar"
@@ -868,7 +864,7 @@ de validación.
 | `agente_profesor/web/templates/supervisor.html` | Sin cambios estructurales; ampliar la cabecera de cada grupo con la composición pública/privada. |
 | `agente_profesor/web/static/supervisor.js` | Conmutación de vista general/por grupo con el `grupoActivo` ya existente; renderizado por pestaña con el filtro aplicado. Diálogo del botón **"Probar escenario"** con sus dos pestañas (*Hitos públicos* y *Modo examen*); la pestaña *Modo examen* aparece o desaparece según la presencia de ficheros en `escenarios/examen/` (§7.5, §8.3), sin clave. Botón *"Recargar catálogos"* que invoca `POST /supervisor/api/recargar-catalogos`. |
 | `agente_profesor/web/static/supervisor.css` | Estilos para la cabecera de composición pública/privada por grupo y para el banner *"Modo examen activo"*. |
-| `agente_profesor/config_profesor.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (local/docker/servidor) y el campo `perfil_registro_activo` definidos en §5. **No** se añade ninguna ruta de catálogo ni clave de examen: ambos catálogos viven en `agente_profesor/escenarios/{publicos,examen}/` por convención fija (§8.4). |
+| `agente_profesor/config_profesor.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (docker/servidor) y el campo `perfil_registro_activo` definidos en §5. **No** se añade ninguna ruta de catálogo ni clave de examen: ambos catálogos viven en `agente_profesor/escenarios/{publicos,examen}/` por convención fija (§8.4). |
 
 ### 9.2. Archivos nuevos
 
@@ -1224,8 +1220,8 @@ migración.
 
 | Fase | Alcance | Comprobación |
 |---|---|---|
-| **F1** | Descubrimiento de grupos vía registro central, con los tres perfiles del §5 (`local`, `docker`, `servidor`) | Lista de grupos en la barra lateral coincide con `GET /agentes` del perfil activo; cambiar `perfil_registro_activo` y reiniciar produce la lista del perfil nuevo sin tocar código. |
-| **F2** | Sondeo A2A del estado de los públicos | Pestaña *Estados* muestra los públicos descubiertos con estado real. |
+| **F1** ✅ | Descubrimiento de grupos vía registro central, con los dos perfiles del §5 (`docker` y `servidor`) | Lista de grupos en la barra lateral coincide con `GET /agentes` del perfil activo; cambiar `perfil_registro_activo` y reiniciar produce la lista del perfil nuevo sin tocar código. **Completada**: `agente_profesor/config_profesor.yaml`, `agente_profesor/dominio/grupo_evaluado.py` y `agente_profesor/comportamientos/descubrimiento_a2a.py` materializados; 45 tests unitarios pasan (regla acumulativa, cliente HTTP con `MockTransport`, tarea periódica). |
+| **F2** ✅ | Sondeo A2A del estado de los públicos | Pestaña *Estados* muestra los públicos descubiertos con estado real. **Completada**: `agente_profesor/comportamientos/sondeo.py` (cliente JSON-RPC `tasks/send` con `ConsultaEstado`, función pura `aplicar_estado_observado`, bucle `TareaSondeoPeriodico`) y `agente_profesor/comportamientos/vigilante.py` (regla pura `debe_caducar_seguimiento` + esqueleto `TareaVigilanciaSeguimientos` listo para F3); `AgentePublico` ampliado con `EstadoObservado` (`operativo`/`degradado`/`no_responde`/`sin_sondear`); 32 tests unitarios nuevos con simuladores `httpx.MockTransport` (77 totales F1+F2). |
 | **F3** | Inyección A2A de alertas (catálogo público) con `AlertaEmergencia` y trazabilidad al hito evaluado. Incluye la materialización de `agente_profesor/escenarios/publicos/*.yaml` y el cargador `escenarios/cargador.py` (§8.1, §8.4). | El diálogo *"Probar escenario"* presenta los hitos del catálogo público leídos del directorio; al inyectar a una Centralita pública, el seguimiento queda marcado con `hito_evaluado` y `procedencia_escenario = "publico"`. |
 | **F4** | Refactor del frontend para vista general + vista por grupo en las cuatro pestañas | Al cambiar de grupo en la barra lateral, las cuatro pestañas filtran correctamente; cabecera del grupo muestra la composición pública observada y los roles privados esperados (solo informativo). |
 | **F5** | Modo examen y escenarios colaborativos (§8.3, §8.2) | La pestaña *Modo examen* aparece solo si `agente_profesor/escenarios/examen/` contiene ficheros válidos; un escenario colaborativo de N grupos genera N seguimientos correlacionados y la métrica de coherencia colaborativa aparece en *Resumen*. Botón *"Recargar catálogos"* funcional sin reiniciar el supervisor. |

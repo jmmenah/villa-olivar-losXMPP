@@ -362,9 +362,9 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
         pasos = [
             "El test necesita el registro REST de agentes y el del "
             "perfil activo no respondió, así que se ha omitido.",
-            "Perfil 'local' o 'docker': levantar la pila Docker del "
-            "repositorio ssmmaa-infraestructura (registro REST en "
-            "el puerto declarado por config.yaml).",
+            "Perfil 'docker': levantar la pila Docker del repositorio "
+            "ssmmaa-infraestructura (registro REST en el puerto "
+            "declarado por config.yaml).",
             "Perfil 'servidor': comprobar conectividad con la red "
             "del laboratorio o VPN.",
             "Si no se necesita ejecutar integración, esta omisión "
@@ -456,7 +456,7 @@ def _pasos_recuperacion_omitido(motivo: str) -> list:
             "agente_profesor/config_profesor.yaml.",
             "El perfil activo debe coincidir exactamente con uno de "
             "los nombres definidos en 'registro.perfiles' "
-            "(típicamente 'local', 'docker' o 'servidor'); cualquier "
+            "(típicamente 'docker' o 'servidor'); cualquier "
             "otro valor aborta la carga.",
             "Tras corregir el fichero, volver a lanzar la batería de "
             "tests; no es necesario reiniciar nada.",
@@ -468,8 +468,8 @@ def _pasos_recuperacion_omitido(motivo: str) -> list:
         pasos = [
             "Las pruebas necesitan el registro REST en marcha y el "
             "del perfil activo no respondió.",
-            "Perfil 'local' o 'docker': arrancar la pila Docker del "
-            "repositorio ssmmaa-infraestructura.",
+            "Perfil 'docker': arrancar la pila Docker del repositorio "
+            "ssmmaa-infraestructura.",
             "Perfil 'servidor': comprobar conectividad con la red "
             "del laboratorio o VPN.",
         ]

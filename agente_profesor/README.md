@@ -67,8 +67,8 @@ cada una en esta rama:
 | Fase | Alcance                                                                                                             | Estado            |
 |------|---------------------------------------------------------------------------------------------------------------------|-------------------|
 | F0   | Limpieza del Bloque A: eliminar de la rama los artefactos XMPP-only del Nivel 2 que no se reutilizan                | ✅ Completada     |
-| F1   | Descubrimiento de grupos vía registro REST con los tres perfiles `local` / `docker` / `servidor`                     | 🔄 Pendiente      |
-| F2   | Sondeo A2A del estado de los **agentes públicos** descubiertos en el registro                                        | 🔄 Pendiente      |
+| F1   | Descubrimiento de grupos vía registro REST con los dos perfiles `docker` / `servidor`                                | ✅ Completada     |
+| F2   | Sondeo A2A del estado de los **agentes públicos** descubiertos en el registro                                        | ✅ Completada     |
 | F3   | Inyección A2A de alertas con `AlertaEmergencia` y recepción de `InformeResolucion` en el `DataPart` de la respuesta | 🔄 Pendiente      |
 | F4   | Refactor del frontend: vista general + filtro por grupo en las cuatro pestañas; cabecera con composición pública    | 🔄 Pendiente      |
 | F5   | Modo examen (catálogo privado con clave) y escenarios colaborativos multi-grupo                                      | 🔄 Pendiente      |
@@ -228,16 +228,11 @@ sola línea en `config_profesor.yaml`:
 
 | Perfil     | Cuándo se usa                                                                                                        | URL base por defecto              |
 |------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------|
-| `local`    | Servicio REST arrancado directamente en el ordenador del profesor (proceso suelto, sin contenedor).                  | `http://localhost:8020`           |
-| `docker`   | Servicio REST levantado por la pila Docker de `ssmmaa-infraestructura` (puerto reenviado al anfitrión).              | `http://localhost:8020`           |
-| `servidor` | Servicio REST del laboratorio de la asignatura (Sinbad2), accesible solo desde la red del laboratorio.               | `http://sinbad2.ujaen.es:8020`    |
+| `docker`   | Servicio REST levantado por la pila Docker de `ssmmaa-infraestructura` (puerto reenviado al anfitrión). Es el perfil de autoevaluación y desarrollo. | `http://localhost:8020`           |
+| `servidor` | Servicio REST del laboratorio de la asignatura (Sinbad2), accesible solo desde la red del laboratorio. **Único perfil utilizado el día del examen.** | `http://sinbad2.ujaen.es:8020`    |
 
-Los perfiles `local` y `docker` comparten URL porque, en ambos
-casos, el servicio se accede a través de `localhost`. La distinción
-es **operativa**: qué proceso arranca el servicio y dónde se
-diagnostica un fallo de conexión. El perfil activo aparece en la
-cabecera del panel para que la procedencia de los datos sea
-inequívoca.
+El perfil activo aparece en la cabecera del panel para que la
+procedencia de los datos sea inequívoca.
 
 ### 4.2. Escenarios de uso
 
@@ -248,13 +243,12 @@ activo y, eventualmente, el filtro `proyecto`.
 
 #### Escenario A — Alumno autoevaluándose
 
-Cada grupo arranca su propio servicio REST de registro (o usa la
-pila Docker de `ssmmaa-infraestructura`) y registra en él sus tres
-agentes públicos. El supervisor se lanza apuntando al registro
-local del grupo:
+Cada grupo arranca la pila Docker de `ssmmaa-infraestructura`
+(registro REST + LLM) y registra en él sus tres agentes públicos.
+El supervisor se lanza apuntando al registro Docker local:
 
 ```yaml
-perfil_registro_activo: "local"   # o "docker"
+perfil_registro_activo: "docker"
 ```
 
 ```bash
@@ -265,8 +259,8 @@ El navegador se abre en `http://localhost:10100/supervisor` y la
 barra lateral lista únicamente los grupos visibles en el registro
 local; típicamente, **solo el del propio alumno**. Este es el modo
 natural para validar durante el desarrollo que la Centralita acepta
-las inyecciones del supervisor, responde con un `InformeResolucion`
-válido y expone el extremo `consultar_estado_grupo` correctamente.
+las inyecciones del supervisor y responde con un
+`InformeResolucion` válido.
 
 #### Escenario B — Profesor corrigiendo en el laboratorio
 
@@ -282,7 +276,7 @@ python profesor_main.py --modo activo
 ```
 
 La barra lateral lista **todos los grupos** dados de alta en el
-registro central del proyecto `villa-olivar-n3`. Las inyecciones se
+registro central del proyecto `villa-olivar`. Las inyecciones se
 distribuyen entre los grupos descubiertos, los seguimientos se
 persisten en SQLite (una ejecución por sesión) y el profesor puede
 revisar **a posteriori** cualquier sesión anterior desde el selector
@@ -292,7 +286,7 @@ de la cabecera.
 
 | Aspecto                          | Escenario A (alumno)              | Escenario B (profesor)                |
 |----------------------------------|-----------------------------------|---------------------------------------|
-| `perfil_registro_activo`         | `local` o `docker`                | `servidor`                            |
+| `perfil_registro_activo`         | `docker`                          | `servidor`                            |
 | Nº de grupos visibles            | Uno (el suyo)                     | Todos los del proyecto                |
 | Objetivo                         | Validar la propia Centralita      | Corregir múltiples entregas           |
 | Modo de arranque típico          | `activo`                          | `activo`                              |
@@ -666,7 +660,7 @@ cabecera de cada una.
 ### 8.6. Validar la conmutación entre perfiles del registro
 
 Repetir §8.5 cambiando `perfil_registro_activo` en
-`config_profesor.yaml` (`local` → `docker` → `servidor`) o usando
+`config_profesor.yaml` (`docker` → `servidor`) o usando
 el sobrescritor de línea de órdenes `--perfil-registro`. La
 cabecera del panel debe reflejar el perfil activo; la barra lateral
 debe listar los grupos del registro nuevo, sin arrastrar los del

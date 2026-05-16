@@ -98,15 +98,15 @@ continuación con la referencia del fichero que lo define:
 
 Los tres agentes públicos del grupo se dan de alta en el **registro
 REST del perfil activo** (declarado en el bloque `registro` de
-`config.yaml` mediante `perfil_activo`; el día del examen se usa el
-perfil `servidor` y durante el desarrollo el perfil `local`), dentro
-del proyecto (`namespace`) `villa-olivar`, mediante
-`POST /proyectos/villa-olivar/agentes` al arrancar. A partir del
-alta, cada agente mantiene una **señal de vida** (*heartbeat*) cada
-**30 s** mientras permanece operativo y se da de baja al apagarse.
-Cuando el **TTL de 90 s** expira sin señal, el registro elimina la
-entrada y el supervisor deja de ver a ese agente en la ronda
-siguiente.
+`config.yaml` mediante `perfil_activo`; el día del examen se usa
+el perfil `servidor` y durante el desarrollo y la autoevaluación
+el perfil `docker`), dentro del proyecto (`namespace`)
+`villa-olivar`, mediante `POST /proyectos/villa-olivar/agentes` al
+arrancar. A partir del alta, cada agente mantiene una **señal de
+vida** (*heartbeat*) cada **30 s** mientras permanece operativo y
+se da de baja al apagarse. Cuando el **TTL de 90 s** expira sin
+señal, el registro elimina la entrada y el supervisor deja de ver
+a ese agente en la ronda siguiente.
 
 > La URL base del registro (`registro.perfiles.<perfil>.base_url`),
 > el modo de despliegue del servicio y cualquier otro parámetro de
@@ -188,7 +188,7 @@ siguiente.
   través de la `traza_participacion` del `InformeResolucion` (§4).
 
 El detalle completo del cliente del registro (endpoints, payloads,
-autotoken, perfiles `local` / `servidor`) vive en
+autotoken, perfiles `docker` / `servidor`) vive en
 [`doc/registro_rest_para_clientes.md`](../doc/registro_rest_para_clientes.md).
 Los criterios concretos de validación de la Agent Card y del primer
 despliegue de la Centralita vienen del **Hito 1** de
@@ -836,7 +836,7 @@ Pasos típicos:
 1. **Levantar la pila de infraestructura** (registro REST + LLM)
    según las instrucciones del repositorio
    `ssmmaa-infraestructura`. En autoevaluación se utiliza el
-   perfil **`local`** del bloque `registro` de `config.yaml`; la
+   perfil **`docker`** del bloque `registro` de `config.yaml`; la
    URL base concreta del registro la fija ese perfil, no este
    contrato.
 
@@ -849,7 +849,7 @@ Pasos típicos:
    de registro que están usando los agentes del grupo:
 
    ```bash
-   python profesor_main.py --modo activo --perfil-registro local
+   python profesor_main.py --modo activo --perfil-registro docker
    ```
 
    Para reproducir las condiciones de la sesión del examen se usa
