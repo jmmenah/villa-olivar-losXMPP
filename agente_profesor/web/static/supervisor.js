@@ -1114,28 +1114,47 @@
             );
         }
 
-        // Banner del modo examen (§7.5 y §8.3): visible solo cuando el
-        // cargador del supervisor reporta que la carpeta `examen/`
-        // contiene escenarios válidos. Aparece bajo la cabecera y se
-        // sincroniza con cada snapshot SSE para reflejar de inmediato
-        // la acción "Recargar catálogos".
+        // Banner informativo de catálogos cargados. Aparece bajo la
+        // cabecera siempre que el cargador del supervisor haya leído
+        // al menos un escenario, ya sea público o de examen. El texto
+        // se adapta a lo que hay:
+        //
+        //   - Solo públicos          → "N escenarios públicos cargados"
+        //   - Públicos + examen      → "Modo examen activo — N públicos
+        //                              + M de examen (N+M en total)"
+        //
+        // Si el cargador no expone nada (modo consulta o catálogos
+        // vacíos), el banner se oculta para no añadir ruido.
         const banner = document.getElementById("sv-banner-examen");
         if (banner) {
             const examen = estado.examen
                 || { activo: false, total: 0, publicos: 0 };
-            if (examen.activo) {
+            const totalExamen = examen.total || 0;
+            const totalPublicos = examen.publicos || 0;
+            const hayCatalogo = examen.activo || totalPublicos > 0;
+            if (hayCatalogo) {
                 banner.classList.remove("hidden");
-                const totalExamen = examen.total;
-                const totalPublicos = examen.publicos || 0;
+                // Distintivo visual del modo examen activo: la clase
+                // ``modo-examen`` permite al CSS marcar el banner con
+                // énfasis (color, peso) cuando hay escenarios de
+                // examen, sin tocar el banner cuando sólo hay
+                // públicos.
+                banner.classList.toggle("modo-examen", examen.activo);
                 const totalGlobal = totalExamen + totalPublicos;
-                document.getElementById("sv-banner-examen-texto")
-                    .textContent =
-                        `Modo examen activo — ${totalPublicos} `
+                const textoBanner = examen.activo
+                    ? `Modo examen activo — ${totalPublicos} `
                         + `público${totalPublicos === 1 ? "" : "s"} + `
                         + `${totalExamen} de examen `
-                        + `(${totalGlobal} en total)`;
+                        + `(${totalGlobal} en total)`
+                    : `${totalPublicos} escenario`
+                        + `${totalPublicos === 1 ? "" : "s"} público`
+                        + `${totalPublicos === 1 ? "" : "s"} cargado`
+                        + `${totalPublicos === 1 ? "" : "s"}`;
+                document.getElementById("sv-banner-examen-texto")
+                    .textContent = textoBanner;
             } else {
                 banner.classList.add("hidden");
+                banner.classList.remove("modo-examen");
             }
         }
 

@@ -511,19 +511,29 @@ body[data-modo="activo"] #sv-ejecucion-selector-box {
 .sv-bd-mensaje.ok    { color: var(--ok); font-style: normal; }
 .sv-bd-mensaje.error { color: var(--ko); font-style: normal; }
 
-/* ─── Banner del modo examen (§7.5, §8.3) ────────────────────────────────
-   Aparece bajo la cabecera cuando el cargador del supervisor reporta que
-   la carpeta `examen/` contiene escenarios. Diferencia visual del banner
-   de desconexión: paleta de aviso (ámbar) en lugar de error (rojo). */
+/* ─── Banner informativo de catálogos cargados ────────────────────────
+   Aparece bajo la cabecera cuando el cargador del supervisor reporta
+   al menos un escenario (público o de examen). Por defecto usa la
+   paleta neutra del header para indicar información, no aviso. Con
+   la clase modificadora ``modo-examen`` el banner adopta la paleta
+   ámbar de ``--warn`` para llamar la atención sobre que el catálogo
+   de examen está activo. */
 .sv-banner-examen {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 8px 16px;
+    background: var(--header-grad);
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+    font-weight: 500;
+}
+
+.sv-banner-examen.modo-examen {
     background: var(--warn-bg);
     color: var(--warn);
-    border-bottom: 1px solid var(--warn);
-    font-size: 0.88rem;
+    border-bottom-color: var(--warn);
     font-weight: 600;
 }
 
