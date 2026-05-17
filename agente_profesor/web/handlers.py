@@ -125,6 +125,17 @@ _DIR_WEB = os.path.dirname(os.path.abspath(__file__))
 _DIR_TEMPLATES = os.path.join(_DIR_WEB, "templates")
 _DIR_STATIC = os.path.join(_DIR_WEB, "static")
 
+# Carpeta canónica que aloja los ficheros .db que el modo consulta
+# puede abrir. Se restringe el cambio de almacén a esta carpeta para
+# que el frontend no pueda forzar al servidor a abrir rutas arbitrarias
+# (p. ej. ``/etc/passwd``) suministrando un path absoluto al endpoint
+# de selección. Es la misma carpeta donde la configuración por defecto
+# guarda ``supervisor.db`` (ver ``profesor_main.py``).
+DIR_BASES_DE_DATOS = "data"
+
+# Extensión esperada de un fichero de persistencia del supervisor.
+EXTENSION_BD = ".db"
+
 
 # ─── Suscriptores SSE (módulo) ──────────────────────────────────────────────
 
@@ -430,12 +441,20 @@ def _resumen_modo_examen(agente) -> dict:
     lo expone; en otro caso se devuelve la forma neutra (no activo).
     """
     cargador = getattr(agente, "cargador_escenarios", None)
-    examen_resumen = {"activo": False, "total": 0}
+    examen_resumen = {"activo": False, "total": 0, "publicos": 0}
     if cargador is not None:
         examen_escenarios = getattr(cargador, "escenarios_examen", [])
+        publicos = getattr(cargador, "escenarios_publicos", [])
         examen_resumen = {
             "activo": len(examen_escenarios) > 0,
+            # ``total`` se conserva como contador del catálogo de
+            # examen para no romper a los consumidores externos del
+            # state. ``publicos`` se añade para que la cabecera
+            # pueda mostrar el desglose completo (públicos + examen)
+            # sin tener que hacer un fetch extra a
+            # /supervisor/api/catalogo-escenarios.
             "total": len(examen_escenarios),
+            "publicos": len(publicos),
         }
     return examen_resumen
 
@@ -916,6 +935,140 @@ async def handler_csv_ejecucion(request: web.Request) -> web.Response:
     return respuesta
 
 
+# ─── Bases de datos disponibles (modo consulta) ─────────────────────────────
+
+def _resolver_ruta_bd(ruta_relativa: str) -> Optional[str]:
+    """Resuelve una ruta candidata contra :data:`DIR_BASES_DE_DATOS`.
+
+    Devuelve la ruta absoluta normalizada si y solo si:
+
+    - termina en :data:`EXTENSION_BD`,
+    - se encuentra realmente dentro de la carpeta canónica (ataques
+      con ``..`` se neutralizan al comparar la ruta común resuelta), y
+    - el fichero existe en disco.
+
+    En cualquier otro caso devuelve ``None``: el handler de selección
+    convierte ese ``None`` en un 400 explícito. Centralizamos la
+    validación aquí para que la prueba del path traversal y la del
+    handler compartan la misma lógica.
+    """
+    resultado: Optional[str] = None
+    if ruta_relativa and ruta_relativa.endswith(EXTENSION_BD):
+        raiz = os.path.realpath(DIR_BASES_DE_DATOS)
+        candidato = os.path.realpath(
+            os.path.join(DIR_BASES_DE_DATOS, ruta_relativa),
+        )
+        # ``os.path.commonpath`` lanza ValueError si las rutas están
+        # en unidades distintas (caso Windows con C:/ y D:/).
+        try:
+            comun = os.path.commonpath([raiz, candidato])
+        except ValueError:
+            comun = ""
+        if comun == raiz and os.path.isfile(candidato):
+            resultado = candidato
+    return resultado
+
+
+async def handler_lista_bds(request: web.Request) -> web.Response:
+    """Devuelve los ``.db`` disponibles en :data:`DIR_BASES_DE_DATOS`.
+
+    El frontend del modo consulta usa esta lista para poblar el
+    selector de "Archivo de persistencia". Cada entrada incluye el
+    nombre del fichero (la ruta relativa que el endpoint de selección
+    aceptará), su tamaño en bytes y la ruta activa actualmente para
+    que el selector pueda marcarla por defecto.
+    """
+    agente = request.app["agente"]
+    activa = getattr(agente, "ruta_db", "") or ""
+    activa_real = os.path.realpath(activa) if activa else ""
+
+    disponibles: list[dict] = []
+    if os.path.isdir(DIR_BASES_DE_DATOS):
+        for nombre in sorted(os.listdir(DIR_BASES_DE_DATOS)):
+            if not nombre.endswith(EXTENSION_BD):
+                continue
+            ruta = os.path.join(DIR_BASES_DE_DATOS, nombre)
+            if not os.path.isfile(ruta):
+                continue
+            disponibles.append({
+                "nombre": nombre,
+                "tamano_bytes": os.path.getsize(ruta),
+                "activa": os.path.realpath(ruta) == activa_real,
+            })
+
+    respuesta = web.json_response({
+        "carpeta": DIR_BASES_DE_DATOS,
+        "bases_de_datos": disponibles,
+    })
+    return respuesta
+
+
+async def handler_seleccionar_bd(
+    request: web.Request,
+) -> web.Response:
+    """Cambia el almacén activo del agente al ``.db`` solicitado.
+
+    Solo se acepta en modo consulta: en modo activo hay un agente
+    SPADE escribiendo en el almacén y reapuntarlo a otro fichero
+    dejaría las consultas y los eventos en curso colgados de un
+    handle huérfano.
+
+    El cuerpo debe ser JSON ``{"nombre": "fichero.db"}``. Por
+    seguridad solo se aceptan ficheros dentro de
+    :data:`DIR_BASES_DE_DATOS` (sin path traversal). Tras el cambio,
+    los endpoints de ejecuciones ya devuelven el contenido del nuevo
+    almacén sin reiniciar el servidor.
+    """
+    modo_app = request.app.get("modo", "")
+    if modo_app != "consulta":
+        respuesta = web.json_response(
+            {"error": "Solo disponible en modo consulta"},
+            status=409,
+        )
+        return respuesta
+
+    try:
+        cuerpo = await request.json()
+    except json.JSONDecodeError:
+        cuerpo = {}
+    nombre = ""
+    if isinstance(cuerpo, dict):
+        candidato = cuerpo.get("nombre", "")
+        if isinstance(candidato, str):
+            nombre = candidato
+
+    ruta_absoluta = _resolver_ruta_bd(nombre)
+    if ruta_absoluta is None:
+        respuesta = web.json_response(
+            {"error": f"Ruta no válida: {nombre!r}"},
+            status=400,
+        )
+        return respuesta
+
+    agente = request.app["agente"]
+    almacen_anterior = getattr(agente, "almacen", None)
+    nuevo_almacen = AlmacenSupervisor(ruta_absoluta)
+    agente.almacen = nuevo_almacen
+    agente.ruta_db = ruta_absoluta
+    # El almacén anterior se cierra solo después de adjuntar el nuevo
+    # para que ninguna petición en curso encuentre al agente sin
+    # almacén durante el cambio.
+    if almacen_anterior is not None and almacen_anterior is not nuevo_almacen:
+        try:
+            almacen_anterior.cerrar()
+        except Exception:
+            logger.exception(
+                "No se pudo cerrar el almacén anterior tras cambiar a %s",
+                ruta_absoluta,
+            )
+
+    respuesta = web.json_response({
+        "ruta": ruta_absoluta,
+        "ejecuciones": nuevo_almacen.listar_ejecuciones(),
+    })
+    return respuesta
+
+
 # ─── Server-Sent Events ─────────────────────────────────────────────────────
 
 async def handler_sse(request: web.Request) -> web.StreamResponse:
@@ -966,6 +1119,24 @@ async def handler_sse(request: web.Request) -> web.StreamResponse:
                 )
                 tipo = evento.get("tipo", "state")
                 if tipo == "cierre":
+                    # Anunciamos el cierre al cliente antes de salir
+                    # del bucle. Sin este aviso, el cliente solo ve
+                    # el TCP close, que para EventSource es un error
+                    # y dispara reintentos automáticos hasta mostrar
+                    # el banner "Conexión con el supervisor perdida"
+                    # de forma espuria. Con ``event: cierre`` el JS
+                    # entra por su listener de cierre, marca el flag
+                    # ``supervisorFinalizado`` y descarta los onerror
+                    # posteriores.
+                    try:
+                        await respuesta.write(
+                            b"event: cierre\ndata: {}\n\n",
+                        )
+                    except (ConnectionResetError, ConnectionError):
+                        # El cliente ya se desconectó; el cierre
+                        # ordenado del bucle a continuación cubre
+                        # igualmente la baja del suscriptor.
+                        pass
                     activo = False
                 else:
                     datos = json.dumps(
@@ -975,7 +1146,17 @@ async def handler_sse(request: web.Request) -> web.StreamResponse:
                     linea = f"event: {tipo}\ndata: {datos}\n\n"
                     await respuesta.write(linea.encode("utf-8"))
             except asyncio.TimeoutError:
-                await respuesta.write(b": keepalive\n\n")
+                # Escribir el keepalive puede fallar si el cliente se
+                # desconectó justo antes (el timeout y el close del
+                # navegador colisionan). No es un error funcional: el
+                # siguiente ciclo del bucle saldrá al detectar el
+                # cierre. Si no capturamos aquí, la excepción se
+                # propaga al runner y aparece como
+                # ClientConnectionResetError con traceback en el log.
+                try:
+                    await respuesta.write(b": keepalive\n\n")
+                except (ConnectionResetError, ConnectionError):
+                    activo = False
             except (ConnectionResetError, ConnectionError):
                 activo = False
             except Exception:
@@ -1515,24 +1696,32 @@ async def handler_finalizar(request: web.Request) -> web.Response:
     (seguimientos, resumen, registro) en una subcarpeta junto al
     archivo SQLite, para que la sesión quede archivada aunque el
     profesor no haya descargado los CSV manualmente desde el panel.
+
+    En modo consulta no se realiza esa exportación: la sesión no ha
+    producido datos nuevos, así que escribir CSV solo añadiría
+    ficheros redundantes en disco. Si el profesor quiere un CSV
+    histórico de una ejecución pasada lo descarga desde el botón
+    explícito del panel.
     """
     rechazo = _verificar_origen_xhr(request)
     if rechazo is not None:
         return rechazo
 
     agente = request.app["agente"]
+    modo_app = request.app.get("modo", "")
     evento_parada = request.app.get("evento_parada", None)
     ts = _ahora_aware().strftime("%H:%M:%S")
 
     carpeta_export: Optional[Path] = None
-    try:
-        carpeta_export = _volcar_csvs_a_disco(agente)
-    except OSError as err:
-        # No bloqueamos el cierre por un error de E/S al exportar:
-        # registramos la incidencia y seguimos finalizando.
-        logger.error(
-            "No se pudieron volcar los CSV automáticos: %s", err,
-        )
+    if modo_app != "consulta":
+        try:
+            carpeta_export = _volcar_csvs_a_disco(agente)
+        except OSError as err:
+            # No bloqueamos el cierre por un error de E/S al exportar:
+            # registramos la incidencia y seguimos finalizando.
+            logger.error(
+                "No se pudieron volcar los CSV automáticos: %s", err,
+            )
 
     cerrar_todas_las_suscripciones_sse()
 
@@ -1576,6 +1765,12 @@ def registrar_rutas(app: web.Application) -> None:
     )
     app.router.add_get(
         "/supervisor/api/ejecuciones/{id}", handler_detalle_ejecucion,
+    )
+    app.router.add_get(
+        "/supervisor/api/bases-de-datos", handler_lista_bds,
+    )
+    app.router.add_post(
+        "/supervisor/api/seleccionar-bd", handler_seleccionar_bd,
     )
     app.router.add_get("/supervisor/api/stream", handler_sse)
     app.router.add_get("/supervisor/api/csv/{tipo}", handler_csv)

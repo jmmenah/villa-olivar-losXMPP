@@ -19,7 +19,7 @@ Uso::
 
     python profesor_main.py                       # modo consulta por defecto
     python profesor_main.py --modo activo
-    python profesor_main.py --puerto 10100 --no-abrir-navegador
+    python profesor_main.py --puerto 8000 --no-abrir-navegador
 
 El fichero de configuración del supervisor se lee de
 ``agente_profesor/config_profesor.yaml``. Los datos de conexión XMPP
@@ -28,11 +28,17 @@ se reaprovechan del ``config.yaml`` raíz del proyecto.
 import argparse
 import asyncio
 import logging
+import os
 import signal
+import socket
+import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from aiohttp import web
@@ -67,7 +73,7 @@ logger = logging.getLogger("profesor_main")
 
 RUTA_CONFIG_GENERAL_DEFECTO = "config.yaml"
 RUTA_CONFIG_PROFESOR_DEFECTO = "agente_profesor/config_profesor.yaml"
-PUERTO_WEB_DEFECTO = 10100
+PUERTO_WEB_DEFECTO = 8000
 URL_DASHBOARD_PATRON = "http://localhost:{puerto}/supervisor"
 TIMEOUT_SHUTDOWN_SEGUNDOS = 3.0
 RETARDO_APERTURA_NAVEGADOR_SEGUNDOS = 0.6
@@ -77,19 +83,34 @@ MODO_ACTIVO = "activo"
 
 # ─── Carga de configuraciones ───────────────────────────────────────────────
 
-def cargar_config_profesor(ruta: str) -> dict[str, Any]:
-    """Carga el fichero ``config_profesor.yaml``."""
+def _cargar_yaml(ruta: str, etiqueta: str) -> dict[str, Any]:
+    """Carga un fichero YAML con manejo uniforme de errores.
+
+    Centraliza la lectura para que tanto el config del supervisor
+    (``config_profesor.yaml``) como el del proyecto (``config.yaml``,
+    perfiles XMPP/registro del modo activo) usen el mismo patrón:
+    si el fichero falta, abortamos con un mensaje claro en lugar de
+    propagar un ``FileNotFoundError`` sin contexto.
+    """
     ruta_path = Path(ruta)
     resultado: dict[str, Any] = {}
     if not ruta_path.exists():
-        logger.error(
-            "No se encontró el config del supervisor: %s", ruta,
-        )
+        logger.error("No se encontró el config %s: %s", etiqueta, ruta)
         sys.exit(1)
     with open(ruta_path, "r", encoding="utf-8") as fichero:
         resultado = yaml.safe_load(fichero) or {}
-    logger.info("Config del supervisor cargada desde %s", ruta)
+    logger.info("Config %s cargada desde %s", etiqueta, ruta)
     return resultado
+
+
+def cargar_config_profesor(ruta: str) -> dict[str, Any]:
+    """Carga el fichero ``config_profesor.yaml``."""
+    return _cargar_yaml(ruta, "del supervisor")
+
+
+def cargar_config_general(ruta: str) -> dict[str, Any]:
+    """Carga el fichero ``config.yaml`` del proyecto (perfiles XMPP, etc.)."""
+    return _cargar_yaml(ruta, "del proyecto")
 
 
 # ─── Gestión de señales y apertura del navegador ────────────────────────────
@@ -286,16 +307,17 @@ async def ejecutar_modo_activo(
     from agente_profesor.agente_supervisor import SupervisorEmergencias
 
     supervisor = SupervisorEmergencias(config_supervisor)
-    await supervisor.arrancar()
+    # Creamos el evento antes de arrancar y se lo pasamos al
+    # supervisor para que lo inyecte en ``app[...]`` antes de
+    # ``runner.setup()``; modificarlo después dispara el
+    # ``DeprecationWarning`` de aiohttp.
+    evento_parada = asyncio.Event()
+    await supervisor.arrancar(evento_parada=evento_parada)
 
     url = URL_DASHBOARD_PATRON.format(puerto=puerto)
     logger.info(
         "Supervisor arrancado — dashboard en %s", url,
     )
-
-    evento_parada = asyncio.Event()
-    if supervisor._runner_web is not None:  # noqa: SLF001
-        supervisor._runner_web.app["evento_parada"] = evento_parada  # noqa: SLF001
 
     bucle = asyncio.get_running_loop()
     registrar_senales_parada(bucle, evento_parada)
@@ -350,8 +372,12 @@ def parsear_argumentos() -> argparse.Namespace:
     parser.add_argument(
         "--puerto",
         type=int,
-        default=PUERTO_WEB_DEFECTO,
-        help=f"Puerto del dashboard (default: {PUERTO_WEB_DEFECTO})",
+        default=None,
+        help=(
+            "Puerto del dashboard. Si se omite, se toma de "
+            "config_profesor.yaml (web.puerto). Si tampoco está, "
+            f"se usa {PUERTO_WEB_DEFECTO}."
+        ),
     )
     parser.add_argument(
         "--no-abrir-navegador",
@@ -359,6 +385,31 @@ def parsear_argumentos() -> argparse.Namespace:
         help="No abrir el dashboard automáticamente en el navegador",
     )
     resultado = parser.parse_args()
+    return resultado
+
+
+def decidir_puerto(
+    config_profesor: dict[str, Any],
+    puerto_cli: Optional[int],
+) -> int:
+    """Combina el puerto del CLI con el del YAML.
+
+    Precedencia (mayor a menor): ``--puerto`` explícito en la línea
+    de comandos, ``web.puerto`` del ``config_profesor.yaml``, valor
+    por defecto del módulo. Hacerlo en este orden permite que la
+    configuración del proyecto fije el puerto canónico sin tocar
+    código, y al mismo tiempo deja al usuario sobrescribirlo de
+    forma puntual desde la línea de comandos cuando lo necesite
+    (por ejemplo para correr dos instancias en paralelo).
+    """
+    if puerto_cli is not None:
+        resultado = puerto_cli
+    else:
+        puerto_yaml = config_profesor.get("web", {}).get("puerto", None)
+        if isinstance(puerto_yaml, int) and puerto_yaml > 0:
+            resultado = puerto_yaml
+        else:
+            resultado = PUERTO_WEB_DEFECTO
     return resultado
 
 
@@ -378,36 +429,245 @@ def decidir_apertura_navegador(
     return resultado
 
 
+# ─── Liberación automática del puerto en el arranque ───────────────────────
+
+# Segundos a esperar entre cada comprobación de si el puerto se ha
+# liberado tras pedir el cierre limpio o tras un kill. Suficiente para
+# que aiohttp termine y el SO marque el socket como reutilizable.
+PAUSA_POLL_PUERTO_SEGUNDOS = 0.3
+
+# Tope total de espera tras cada intento (endpoint, kill) antes de
+# rendirse. ~3 s cubre cierres ordenados con un poco de margen sin
+# alargar mucho el arranque cuando algo va realmente mal.
+TIMEOUT_LIBERACION_PUERTO_SEGUNDOS = 3.0
+
+
+def _puerto_libre(puerto: int) -> bool:
+    """Devuelve True si el puerto se puede bindear ahora mismo.
+
+    Usa un socket efímero con ``SO_REUSEADDR`` para reproducir lo
+    que hará luego aiohttp: si el bind sale bien y se cierra, el
+    puerto está libre. Si falla con EADDRINUSE, está ocupado.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    libre = False
+    try:
+        sock.bind(("0.0.0.0", puerto))
+        libre = True
+    except OSError:
+        libre = False
+    finally:
+        sock.close()
+    return libre
+
+
+def _esperar_a_que_se_libere(puerto: int, timeout: float) -> bool:
+    """Polling corto a la espera de que el puerto quede libre."""
+    fin = time.monotonic() + timeout
+    libre = _puerto_libre(puerto)
+    while not libre and time.monotonic() < fin:
+        time.sleep(PAUSA_POLL_PUERTO_SEGUNDOS)
+        libre = _puerto_libre(puerto)
+    return libre
+
+
+def _intentar_cierre_limpio_via_endpoint(puerto: int) -> bool:
+    """Pide a un eventual supervisor previo que se cierre solo.
+
+    El endpoint ``/supervisor/api/finalizar`` exige la cabecera
+    ``X-Requested-With: XMLHttpRequest`` (defensa anti-CSRF). Si la
+    respuesta es 200, esperamos a que el proceso muera y libere el
+    puerto. Si el endpoint no existe (otro proceso ajeno) o la
+    conexión falla, devolvemos ``False`` sin ruido.
+    """
+    url = f"http://localhost:{puerto}/supervisor/api/finalizar"
+    peticion = urllib.request.Request(
+        url, method="POST",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    try:
+        with urllib.request.urlopen(peticion, timeout=2.0) as resp:
+            cierre_aceptado = resp.status == 200
+    except (
+        urllib.error.URLError, urllib.error.HTTPError,
+        ConnectionError, TimeoutError, OSError,
+    ):
+        cierre_aceptado = False
+    return cierre_aceptado
+
+
+def _pids_en_puerto(puerto: int) -> list[int]:
+    """Devuelve los PIDs que ahora mismo escuchan en ``puerto``.
+
+    Llama a ``lsof -ti :PUERTO`` (presente en macOS y la mayoría de
+    distribuciones Linux). Si ``lsof`` no está disponible, devuelve
+    una lista vacía y dejamos al usuario el cierre manual.
+    """
+    pids: list[int] = []
+    try:
+        salida = subprocess.run(
+            ["lsof", "-ti", f":{puerto}"],
+            capture_output=True, text=True, timeout=2.0, check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return pids
+    for linea in salida.stdout.splitlines():
+        linea = linea.strip()
+        if linea.isdigit():
+            pids.append(int(linea))
+    return pids
+
+
+def _intentar_kill_de_pids(pids: list[int]) -> None:
+    """Manda SIGTERM a cada PID. Errores silenciados a propósito."""
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            logger.warning("Enviado SIGTERM al proceso PID %d", pid)
+        except (ProcessLookupError, PermissionError) as error:
+            logger.warning(
+                "No se pudo matar el proceso PID %d: %s", pid, error,
+            )
+
+
+def liberar_puerto_si_ocupado(puerto: int) -> bool:
+    """Asegura que el puerto está libre antes de arrancar el servidor.
+
+    Estrategia de tres pasos, cada uno más invasivo que el anterior:
+
+    1. **Comprobación rápida.** Si el puerto ya está libre,
+       devolvemos ``True`` sin tocar nada.
+    2. **Cierre limpio.** Intentamos que un supervisor anterior se
+       finalice solo a través de ``/supervisor/api/finalizar``. Si
+       responde, esperamos hasta ``TIMEOUT_LIBERACION_PUERTO_SEGUNDOS``
+       a que el puerto quede libre.
+    3. **Kill duro.** Si el endpoint no responde o el proceso no se
+       muere a tiempo, resolvemos los PIDs que escuchan en el
+       puerto con ``lsof -ti`` y les enviamos SIGTERM. Esperamos
+       de nuevo a que el puerto se libere.
+
+    Devuelve ``True`` si el puerto quedó libre, ``False`` si nada
+    funcionó (en cuyo caso el llamante mostrará el diagnóstico
+    completo y abortará).
+    """
+    if _puerto_libre(puerto):
+        return True
+
+    logger.warning(
+        "Puerto %d ocupado al arrancar; intentando liberarlo "
+        "automáticamente.", puerto,
+    )
+
+    if _intentar_cierre_limpio_via_endpoint(puerto):
+        logger.info(
+            "Supervisor previo aceptó el cierre limpio; esperando a "
+            "que libere el puerto…",
+        )
+        if _esperar_a_que_se_libere(
+            puerto, TIMEOUT_LIBERACION_PUERTO_SEGUNDOS,
+        ):
+            return True
+
+    pids = _pids_en_puerto(puerto)
+    if pids:
+        logger.warning(
+            "El puerto %d sigue retenido por PID(s) %s; enviando "
+            "SIGTERM.", puerto, ", ".join(str(p) for p in pids),
+        )
+        _intentar_kill_de_pids(pids)
+        if _esperar_a_que_se_libere(
+            puerto, TIMEOUT_LIBERACION_PUERTO_SEGUNDOS,
+        ):
+            return True
+
+    return False
+
+
+def _diagnosticar_puerto_ocupado(puerto: int) -> None:
+    """Imprime un mensaje claro cuando el puerto ya está en uso.
+
+    En vez de propagar un traceback de ``OSError [Errno 48]`` que
+    asusta al usuario y oculta la solución, emitimos el mismo
+    diagnóstico que daríamos por chat: qué pasa, cómo comprobarlo y
+    las dos vías más rápidas para liberar el puerto (cierre limpio
+    vía endpoint o ``kill`` del proceso que lo retiene).
+    """
+    logger.error(
+        "No se puede arrancar: el puerto %d ya está ocupado por "
+        "otro proceso.", puerto,
+    )
+    logger.error(
+        "  • Para ver quién lo retiene:  lsof -i :%d", puerto,
+    )
+    logger.error(
+        "  • Para cerrarlo limpiamente (si era otro supervisor):  "
+        "curl -s -X POST -H 'X-Requested-With: XMLHttpRequest' "
+        "http://localhost:%d/supervisor/api/finalizar",
+        puerto,
+    )
+    logger.error(
+        "  • Para forzar el cierre del proceso que lo retiene:  "
+        "kill $(lsof -ti :%d)",
+        puerto,
+    )
+    logger.error(
+        "  • O bien arranca este supervisor en otro puerto:  "
+        "python profesor_main.py --modo <modo> --puerto <otro>",
+    )
+
+
 def main() -> None:
     """Punto de entrada principal del lanzador."""
     argumentos = parsear_argumentos()
     config_profesor = cargar_config_profesor(argumentos.config_profesor)
+    puerto = decidir_puerto(config_profesor, argumentos.puerto)
     abrir_navegador = decidir_apertura_navegador(
         config_profesor, argumentos.no_abrir_navegador,
     )
+
+    # Liberación automática del puerto antes del arranque: cubre el
+    # caso de un supervisor previo que no se cerró bien (Ctrl+C
+    # brusco, kill -9, terminal cerrado). Si el puerto sigue
+    # ocupado tras los intentos, se muestra el diagnóstico amable y
+    # se aborta sin traza.
+    if not liberar_puerto_si_ocupado(puerto):
+        _diagnosticar_puerto_ocupado(puerto)
+        sys.exit(1)
 
     try:
         if argumentos.modo == MODO_CONSULTA:
             asyncio.run(
                 ejecutar_modo_consulta(
                     config_profesor,
-                    argumentos.puerto,
+                    puerto,
                     abrir_navegador,
                 ),
             )
         else:
-            from utils import cargar_configuracion
-            config_general = cargar_configuracion(argumentos.config)
+            config_general = cargar_config_general(argumentos.config)
             asyncio.run(
                 ejecutar_modo_activo(
                     config_general,
                     config_profesor,
-                    argumentos.puerto,
+                    puerto,
                     abrir_navegador,
                 ),
             )
     except KeyboardInterrupt:
         logger.info("Ejecución interrumpida por el usuario.")
+    except OSError as error:
+        # Cinturón de seguridad: si el bind falla pese a haber
+        # liberado el puerto (carrera, kernel lento, otro proceso
+        # se hizo con él en milisegundos), seguimos mostrando el
+        # diagnóstico sin traza en lugar de soltar el OSError.
+        import errno as _errno
+        if error.errno in (
+            _errno.EADDRINUSE, _errno.EACCES, 48, 98,
+        ):
+            _diagnosticar_puerto_ocupado(puerto)
+            sys.exit(1)
+        raise
 
 
 if __name__ == "__main__":

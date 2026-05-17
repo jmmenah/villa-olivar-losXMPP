@@ -15,7 +15,7 @@ identidad:
 
 # ─── Servidor web del panel del supervisor ──────────────────────────────────
 web:
-  puerto: 10100
+  puerto: 8000
   host: "0.0.0.0"
   abrir_navegador: true
   # Autenticación HTTP Basic opcional. Si usuario y contraseña están

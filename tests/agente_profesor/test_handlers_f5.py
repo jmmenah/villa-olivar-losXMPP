@@ -471,11 +471,38 @@ class TestConstruirEstadoF5:
         )
         agente = _AgenteSimulado(cargador=cargador)
         estado = _construir_estado(agente, modo_app="activo")
-        assert estado["examen"] == {"activo": True, "total": 1}
+        assert estado["examen"] == {
+            "activo": True, "total": 1, "publicos": 0,
+        }
 
     def test_examen_inactivo_si_no_hay_cargador(self) -> None:
         estado = _construir_estado(_AgenteSimulado(), modo_app="activo")
-        assert estado["examen"] == {"activo": False, "total": 0}
+        assert estado["examen"] == {
+            "activo": False, "total": 0, "publicos": 0,
+        }
+
+    def test_resumen_incluye_conteo_de_publicos(self) -> None:
+        """El resumen lleva los públicos para que el banner los muestre.
+
+        El frontend usa ``examen.publicos`` junto a ``examen.total``
+        para pintar "N públicos + M de examen (N+M en total)". Sin
+        este conteo el banner solo podría mostrar el catálogo de
+        examen y daría una falsa impresión de que solo hay 53
+        escenarios cuando en realidad están cargados también los
+        37 públicos.
+        """
+        cargador = _CargadorSimulado(
+            publicos=[
+                _escenario_individual(id_="h1-1"),
+                _escenario_individual(id_="h1-2"),
+                _escenario_individual(id_="h1-3"),
+            ],
+            examen=[_escenario_individual(id_="h5-secreto")],
+        )
+        agente = _AgenteSimulado(cargador=cargador)
+        estado = _construir_estado(agente, modo_app="activo")
+        assert estado["examen"]["publicos"] == 3
+        assert estado["examen"]["total"] == 1
 
     def test_lote_colaborativo_aparece_con_metrica_uniforme(self) -> None:
         cargador = _CargadorSimulado(

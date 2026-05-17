@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import webbrowser
 from collections import deque
 from datetime import datetime
 from typing import Optional
@@ -184,6 +183,12 @@ class SupervisorEmergencias:
         self.almacen: Optional[AlmacenSupervisor] = AlmacenSupervisor(
             ruta_db,
         )
+        # Antes de crear la ejecución de esta sesión, cerramos las
+        # que un cierre brusco previo pudo dejar abiertas. Si no se
+        # hace, el panel mostraría varias ejecuciones "en curso"
+        # simultáneas (imposible) y cualquier consumidor que filtre
+        # por ``fin IS NULL`` se confundiría.
+        self.almacen.cerrar_ejecuciones_huerfanas()
         self.almacen.crear_ejecucion(
             modo=self.modo,
             grupos=[],
@@ -214,8 +219,19 @@ class SupervisorEmergencias:
 
     # ── Arranque y parada ───────────────────────────────────────────────
 
-    async def arrancar(self) -> None:
+    async def arrancar(
+        self, evento_parada: Optional[asyncio.Event] = None,
+    ) -> None:
         """Inicializa el panel HTTP y, en modo activo, las cinco piezas.
+
+        Args:
+            evento_parada: ``asyncio.Event`` que el lanzador usará
+                para despertar al bucle principal al finalizar. Si
+                se pasa aquí, lo inyectamos en ``app[...]`` antes de
+                ``runner.setup()`` para evitar el ``DeprecationWarning``
+                de aiohttp ("Changing state of started or joined
+                application is deprecated") que aparecía cuando el
+                lanzador lo asignaba después del arranque.
 
         Orden de integración en modo ``"activo"``:
 
@@ -247,7 +263,7 @@ class SupervisorEmergencias:
         if self.modo == "activo":
             self._cargar_catalogo_escenarios()
 
-        await self._arrancar_servidor_web()
+        await self._arrancar_servidor_web(evento_parada=evento_parada)
 
         if self.modo == "activo":
             self._arrancar_orquestador_inyeccion()
@@ -373,13 +389,14 @@ class SupervisorEmergencias:
 
     # ── Construcción interna del servidor y la tarea de descubrimiento ──
 
-    async def _arrancar_servidor_web(self) -> None:
+    async def _arrancar_servidor_web(
+        self, evento_parada: Optional[asyncio.Event] = None,
+    ) -> None:
         config_web = self.config_supervisor["web"]
         puerto = int(config_web["puerto"])
         host = config_web["host"]
         auth_usuario = config_web.get("auth_usuario", "")
         auth_contrasena = config_web.get("auth_contrasena", "")
-        abrir_navegador = bool(config_web.get("abrir_navegador", False))
 
         app = web.Application()
         if auth_usuario and auth_contrasena:
@@ -393,6 +410,8 @@ class SupervisorEmergencias:
         registrar_rutas(app)
         app["agente"] = self
         app["modo"] = self.modo
+        if evento_parada is not None:
+            app["evento_parada"] = evento_parada
 
         runner = web.AppRunner(app)
         await runner.setup()
@@ -406,14 +425,12 @@ class SupervisorEmergencias:
             "http://localhost:%d/supervisor (modo: %s, BD: %s)",
             puerto, self.modo, self.ruta_db,
         )
-        if abrir_navegador:
-            try:
-                webbrowser.open(f"http://localhost:{puerto}/supervisor")
-            except OSError as error:
-                logger.debug(
-                    "No se pudo abrir el navegador automáticamente: %s",
-                    error,
-                )
+        # La apertura del navegador la gestiona en exclusiva el
+        # lanzador (``profesor_main.programar_apertura_navegador``),
+        # que combina la preferencia del YAML con el flag CLI
+        # ``--no-abrir-navegador``. Si el supervisor también la
+        # invocara aquí, en modo activo se abrirían dos pestañas:
+        # una desde aquí y otra desde el lanzador.
 
     def _arrancar_descubrimiento(self) -> None:
         perfil_activo = self.config_supervisor.get(

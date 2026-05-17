@@ -378,11 +378,58 @@ code, pre {
     align-items: center;
     gap: 12px;
     padding: 10px 16px;
-    background: var(--ko-bg, #6b1a1a);
-    color: var(--ko-fg, #fff);
-    border-bottom: 1px solid var(--border);
+    background: var(--ko-bg);
+    color: var(--ko);
+    border-bottom: 1px solid var(--ko);
     font-size: 0.9rem;
+    font-weight: 600;
 }
+
+/* Sin esta regla la clase `hidden` del HTML no oculta nada y el
+   banner se renderiza siempre al cargar el panel, sin que
+   ``mostrarBannerDesconexion()`` lo dispare. Es el patrón explícito
+   que ya tienen las otras secciones ocultables (``.sv-banner-examen``,
+   ``.sv-probar-tab``, ``.sv-header-row-bd``...). */
+.sv-banner-desconexion.hidden { display: none; }
+
+/* ─── Segunda fila de la cabecera (selector de fichero de persistencia).
+   Solo se renderiza en modo consulta. Visualmente sigue al header y
+   comparte su paleta para que el conjunto se lea como una cabecera de
+   dos pisos sin necesidad de envolverlos en un mismo flex. */
+.sv-header-row-bd {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 22px;
+    background: var(--header-grad);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.88rem;
+}
+
+.sv-header-row-bd.hidden { display: none; }
+
+.sv-bd-label {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.sv-bd-select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 0.88rem;
+    min-width: 220px;
+}
+
+.sv-bd-mensaje {
+    color: var(--muted);
+    font-style: italic;
+}
+
+.sv-bd-mensaje.ok    { color: var(--ok); font-style: normal; }
+.sv-bd-mensaje.error { color: var(--ko); font-style: normal; }
 
 /* ─── Banner del modo examen (§7.5, §8.3) ────────────────────────────────
    Aparece bajo la cabecera cuando el cargador del supervisor reporta que

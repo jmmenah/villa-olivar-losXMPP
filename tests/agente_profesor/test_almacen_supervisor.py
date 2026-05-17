@@ -211,6 +211,65 @@ class TestFinalizarEjecucion:
         almacen_temporal.finalizar_ejecucion()
 
 
+class TestCerrarEjecucionesHuerfanas:
+    """``cerrar_ejecuciones_huerfanas`` rescata BDs con cierres bruscos.
+
+    Si el supervisor se mata con ``kill -9`` o falla sin pasar por
+    ``finalizar_ejecucion``, la fila de la ejecución queda con
+    ``fin IS NULL`` en la BD. En el siguiente arranque el supervisor
+    debe cerrar esas huérfanas para evitar el problema reportado por
+    el profesor: varias ejecuciones aparecen "en curso" simultáneas
+    en el panel y un consumidor que filtre por ``fin IS NULL`` se
+    confundiría con cuál es la actual.
+    """
+
+    def test_sin_huerfanas_devuelve_lista_vacia(self, almacen_temporal):
+        """Una BD recién creada no tiene nada que cerrar."""
+        resultado = almacen_temporal.cerrar_ejecuciones_huerfanas()
+        assert resultado == []
+
+    def test_cierra_una_huerfana_previa(self, almacen_temporal):
+        """Una ejecución abierta queda con ``fin`` no nulo tras la limpieza."""
+        ejec_id = almacen_temporal.crear_ejecucion("activo", [])
+        # Simulamos un cierre brusco: no llamamos a ``finalizar_ejecucion``.
+        resultado = almacen_temporal.cerrar_ejecuciones_huerfanas()
+        assert resultado == [ejec_id]
+        datos = almacen_temporal.obtener_ejecucion(ejec_id)
+        assert datos["metadatos"]["fin"] is not None
+
+    def test_no_toca_ejecuciones_ya_cerradas(self, almacen_temporal):
+        """Las ejecuciones con ``fin`` previo se respetan; solo se cierran las nuevas."""
+        ejec_cerrada = almacen_temporal.crear_ejecucion("activo", [])
+        almacen_temporal.finalizar_ejecucion()
+        fin_original = almacen_temporal.obtener_ejecucion(
+            ejec_cerrada,
+        )["metadatos"]["fin"]
+
+        ejec_abierta = almacen_temporal.crear_ejecucion("activo", [])
+        resultado = almacen_temporal.cerrar_ejecuciones_huerfanas()
+        assert resultado == [ejec_abierta]
+
+        # La fin de la cerrada no debe haberse pisado.
+        fin_post = almacen_temporal.obtener_ejecucion(
+            ejec_cerrada,
+        )["metadatos"]["fin"]
+        assert fin_post == fin_original
+
+    def test_cierra_varias_huerfanas_de_una_vez(self, almacen_temporal):
+        """Si hay varias abiertas (varios crashes seguidos) se cierran todas."""
+        id_a = almacen_temporal.crear_ejecucion("activo", [])
+        # Forzamos que la siguiente ``crear_ejecucion`` no marque la
+        # anterior como cerrada: usamos directamente el cursor.
+        almacen_temporal._ejecucion_actual = None  # noqa: SLF001
+        id_b = almacen_temporal.crear_ejecucion("activo", [])
+
+        resultado = almacen_temporal.cerrar_ejecuciones_huerfanas()
+        assert sorted(resultado) == sorted([id_a, id_b])
+        for ejec_id in (id_a, id_b):
+            datos = almacen_temporal.obtener_ejecucion(ejec_id)
+            assert datos["metadatos"]["fin"] is not None
+
+
 # ─── Listado de ejecuciones ────────────────────────────────────────────────
 
 class TestListarEjecuciones:

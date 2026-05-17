@@ -292,7 +292,7 @@ introducir dependencias temporales.
 
 El supervisor expone una interfaz web ligera basada en **`spade.web`** (la
 misma que arrancan los agentes del grupo cuando llaman a
-`agent.web.start()`). Se sirve por defecto en `http://localhost:10100/` y
+`agent.web.start()`). Se sirve por defecto en `http://localhost:8000/` y
 está disponible mientras el supervisor está vivo.
 
 La interfaz cumple un doble papel:
@@ -544,7 +544,7 @@ import pytest
 @pytest.mark.integration
 def test_endpoint_resumen_es_estable():
     """La forma del endpoint /api/resumen no debe romperse."""
-    datos = httpx.get("http://localhost:10100/api/resumen", timeout=2).json()
+    datos = httpx.get("http://localhost:8000/api/resumen", timeout=2).json()
     assert {"total", "por_estado", "latencia_agree_ms", "latencia_informe_ms"} <= datos.keys()
 ```
 

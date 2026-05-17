@@ -27,6 +27,8 @@
     const URL_DETALLE_EJEC   = (id) => `/supervisor/api/ejecuciones/${id}`;
     const URL_CSV_VIVO       = (t) => `/supervisor/api/csv/${t}`;
     const URL_CSV_EJEC       = (id, t) => `/supervisor/api/ejecuciones/${id}/csv/${t}`;
+    const URL_LISTA_BDS      = "/supervisor/api/bases-de-datos";
+    const URL_SELECCIONAR_BD = "/supervisor/api/seleccionar-bd";
 
     // Reintentos consecutivos de SSE antes de mostrar el banner de
     // desconexión. EventSource reintenta de forma silenciosa cada ~3 s
@@ -65,6 +67,14 @@
     let ejecucionSeleccionada = VALOR_EN_VIVO;
     let fuenteSSE = null;
     let supervisorFinalizado = false;
+    // Modo del lanzador (``"consulta"`` o ``"activo"``). Se fija una
+    // vez al cargar el primer estado y NO cambia durante la sesión.
+    // No usar ``estado.supervisor.modo`` para decisiones que dependan
+    // del lanzador, porque ese campo se sobreescribe con el modo
+    // grabado en la ejecución cuando el usuario navega a una vista
+    // histórica (p. ej. el "Archivo de persistencia" debe ocultarse
+    // siempre en activo, incluso al cambiar a una ejecución pasada).
+    let modoLanzador = "consulta";
 
     const TABS = [
         { id: "seguimientos", etiqueta: "Seguimientos" },
@@ -82,15 +92,28 @@
         inicializarBotonFinalizar();
         inicializarBotonRecargar();
         inicializarSelectorEjecucion();
+        inicializarSelectorBd();
         renderizarTabs();
 
-        await cargarListaEjecuciones();
+        // Primero cargamos el estado para saber el modo (consulta /
+        // activo); de ese flag dependen tanto la lista de ejecuciones
+        // (en consulta ocultamos la opción "En vivo") como la
+        // segunda fila del header (selector de archivo de
+        // persistencia, solo en consulta).
         await cargarEstadoEnVivo();
+        // Fijamos el modo del lanzador antes de que cualquier
+        // navegación a una ejecución histórica sobrescriba
+        // ``estado.supervisor.modo``.
+        modoLanzador = estado.supervisor.modo || "consulta";
+        if (modoLanzador === "consulta") {
+            await cargarListaBds();
+        }
+        await cargarListaEjecuciones();
 
         // Si el supervisor está en modo consulta y hay ejecuciones,
         // auto-seleccionamos la más reciente para que el usuario vea
         // datos sin tener que tocar el selector.
-        if (!estado.supervisor.es_vivo) {
+        if (modoLanzador === "consulta") {
             const select = document.getElementById("sv-ejecucion-select");
             const primeraHistorica = Array.from(select.options).find(
                 (o) => o.value !== VALOR_EN_VIVO,
@@ -497,7 +520,7 @@
         if (boton === null) return;
 
         boton.addEventListener("click", async () => {
-            if (estado.supervisor.modo !== "activo") {
+            if (modoLanzador !== "activo") {
                 alert(
                     "El supervisor está en modo consulta. Para "
                     + "lanzar escenarios arráncalo con --modo activo.",
@@ -614,12 +637,20 @@
             const datos = await respuesta.json();
             const select = document.getElementById("sv-ejecucion-select");
 
-            // Limpiamos opciones excepto "En vivo"
             select.innerHTML = "";
-            const opLive = document.createElement("option");
-            opLive.value = VALOR_EN_VIVO;
-            opLive.textContent = "En vivo";
-            select.appendChild(opLive);
+            // La opción "En vivo" solo tiene sentido si el lanzador
+            // está en modo activo (hay un supervisor emitiendo). En
+            // consulta solo se navegan ejecuciones históricas, así
+            // que la omitimos. Atamos la decisión al modo del
+            // lanzador (no a ``estado.supervisor.es_vivo``) para
+            // que la opción no desaparezca al navegar a una vista
+            // histórica desde el modo activo.
+            if (modoLanzador === "activo") {
+                const opLive = document.createElement("option");
+                opLive.value = VALOR_EN_VIVO;
+                opLive.textContent = "En vivo";
+                select.appendChild(opLive);
+            }
 
             for (const ejec of (datos.ejecuciones || [])) {
                 const op = document.createElement("option");
@@ -630,6 +661,113 @@
             }
         } catch (err) {
             console.error("Fallo al cargar ejecuciones:", err);
+        }
+    }
+
+    function inicializarSelectorBd() {
+        const select = document.getElementById("sv-bd-select");
+        if (!select) return;
+        select.addEventListener("change", async (evento) => {
+            const nombre = evento.target.value;
+            await seleccionarBd(nombre);
+        });
+    }
+
+    async function cargarListaBds() {
+        const select = document.getElementById("sv-bd-select");
+        const mensaje = document.getElementById("sv-bd-mensaje");
+        if (!select) return;
+        try {
+            const respuesta = await fetch(URL_LISTA_BDS);
+            const datos = await respuesta.json();
+            const bases = datos.bases_de_datos || [];
+
+            select.innerHTML = "";
+            if (bases.length === 0) {
+                const op = document.createElement("option");
+                op.value = "";
+                op.textContent = "(no hay ficheros .db disponibles)";
+                op.disabled = true;
+                op.selected = true;
+                select.appendChild(op);
+                if (mensaje) {
+                    mensaje.textContent =
+                        `Carpeta vacía: ${datos.carpeta || "data/"}`;
+                    mensaje.className = "sv-bd-mensaje error";
+                }
+                return;
+            }
+            for (const bd of bases) {
+                const op = document.createElement("option");
+                op.value = bd.nombre;
+                op.textContent = bd.activa
+                    ? `${bd.nombre} (activo)`
+                    : bd.nombre;
+                if (bd.activa) op.selected = true;
+                select.appendChild(op);
+            }
+            if (mensaje) {
+                mensaje.textContent = "";
+                mensaje.className = "sv-bd-mensaje";
+            }
+        } catch (err) {
+            console.error("Fallo al cargar lista de BDs:", err);
+            if (mensaje) {
+                mensaje.textContent = "No se pudo cargar la lista";
+                mensaje.className = "sv-bd-mensaje error";
+            }
+        }
+    }
+
+    async function seleccionarBd(nombre) {
+        const mensaje = document.getElementById("sv-bd-mensaje");
+        if (!nombre) return;
+        try {
+            const respuesta = await fetch(URL_SELECCIONAR_BD, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ nombre }),
+            });
+            if (!respuesta.ok) {
+                const cuerpo = await respuesta.json().catch(() => ({}));
+                if (mensaje) {
+                    mensaje.textContent =
+                        cuerpo.error || `Error ${respuesta.status}`;
+                    mensaje.className = "sv-bd-mensaje error";
+                }
+                return;
+            }
+            // Tras cambiar de almacén, repoblamos la lista de
+            // ejecuciones desde el endpoint (la respuesta del POST
+            // también las trae, pero rehacemos la lista para reusar
+            // el render existente). Auto-seleccionamos la más
+            // reciente y cargamos su detalle, replicando el flujo
+            // que ya hace el inicio en modo consulta.
+            await cargarListaEjecuciones();
+            const selectEjec = document.getElementById(
+                "sv-ejecucion-select",
+            );
+            const primera = Array.from(selectEjec.options).find(
+                (o) => o.value !== VALOR_EN_VIVO && o.value !== "",
+            );
+            if (primera) {
+                selectEjec.value = primera.value;
+                ejecucionSeleccionada = primera.value;
+                await cargarEjecucionHistorica(primera.value);
+            }
+            if (mensaje) {
+                mensaje.textContent = `Cargado ${nombre}`;
+                mensaje.className = "sv-bd-mensaje ok";
+            }
+            // Refrescamos la lista de BDs para que la nueva activa
+            // aparezca con el sufijo "(activo)".
+            await cargarListaBds();
+        } catch (err) {
+            console.error("Fallo al seleccionar BD:", err);
+            if (mensaje) {
+                mensaje.textContent = "Error al cambiar de archivo";
+                mensaje.className = "sv-bd-mensaje error";
+            }
         }
     }
 
@@ -664,6 +802,12 @@
     function conectarSSE() {
         cerrarSSE();
         if (supervisorFinalizado) return;
+        // En modo consulta no hay un agente vivo que vaya a publicar
+        // eventos; abrir el SSE solo añade ruido (reintentos
+        // silenciosos del navegador, banner de desconexión espurio
+        // ante cualquier corte de red trivial). El selector ya
+        // distingue ejecuciones históricas de "En vivo".
+        if (modoLanzador !== "activo") return;
 
         fuenteSSE = new EventSource(URL_STREAM);
 
@@ -716,6 +860,12 @@
         });
 
         fuenteSSE.onerror = () => {
+            // Si el usuario finalizó el supervisor o el panel está en
+            // modo consulta, los reintentos de EventSource no son una
+            // anomalía: no mostramos el banner para no confundir.
+            if (supervisorFinalizado || modoLanzador !== "activo") {
+                return;
+            }
             fallosConsecutivosSSE += 1;
             actualizarIndicadorConexion("warn");
             if (fallosConsecutivosSSE >= LIMITE_FALLOS_SSE) {
@@ -752,6 +902,12 @@
     }
 
     function mostrarBannerDesconexion() {
+        // Defensa en profundidad: en modo consulta no hay un canal SSE
+        // que pueda perderse, así que el banner no tiene sentido. Si
+        // algún flujo llegara aquí por descuido, lo bloqueamos en el
+        // punto de salida en lugar de fiarnos solo del guard en
+        // onerror.
+        if (modoLanzador !== "activo") return;
         const banner = document.getElementById("sv-banner-desconexion");
         if (banner) banner.classList.remove("hidden");
     }
@@ -840,6 +996,29 @@
             + `${estado.seguimientos.length} seguimientos`;
         document.getElementById("sv-global-stats").textContent = stats;
 
+        // El botón "Probar escenario" solo tiene sentido cuando hay
+        // un supervisor vivo que pueda inyectar el incidente. En modo
+        // consulta (lectura de un .db cerrado) lo escondemos para
+        // evitar que el usuario lo pulse y reciba un 409.
+        const botonInyectar = document.getElementById("sv-inyectar");
+        if (botonInyectar) {
+            botonInyectar.hidden = modoLanzador !== "activo";
+        }
+
+        // La segunda fila del header (selector de archivo de
+        // persistencia) se rige por el modo del lanzador, no por
+        // ``estado.supervisor.es_vivo``: en modo activo, navegar a
+        // una ejecución histórica pone ``es_vivo=false`` en el
+        // estado pero el lanzador sigue en activo y la BD activa la
+        // controla el agente, así que el selector debe quedar
+        // oculto siempre.
+        const filaBd = document.getElementById("sv-header-row-bd");
+        if (filaBd) {
+            filaBd.classList.toggle(
+                "hidden", modoLanzador !== "consulta",
+            );
+        }
+
         // Banner del modo examen (§7.5 y §8.3): visible solo cuando el
         // cargador del supervisor reporta que la carpeta `examen/`
         // contiene escenarios válidos. Aparece bajo la cabecera y se
@@ -847,14 +1026,19 @@
         // la acción "Recargar catálogos".
         const banner = document.getElementById("sv-banner-examen");
         if (banner) {
-            const examen = estado.examen || { activo: false, total: 0 };
+            const examen = estado.examen
+                || { activo: false, total: 0, publicos: 0 };
             if (examen.activo) {
                 banner.classList.remove("hidden");
+                const totalExamen = examen.total;
+                const totalPublicos = examen.publicos || 0;
+                const totalGlobal = totalExamen + totalPublicos;
                 document.getElementById("sv-banner-examen-texto")
                     .textContent =
-                        `Modo examen activo — ${examen.total} `
-                        + `escenario${examen.total === 1 ? "" : "s"} cargado`
-                        + `${examen.total === 1 ? "" : "s"}`;
+                        `Modo examen activo — ${totalPublicos} `
+                        + `público${totalPublicos === 1 ? "" : "s"} + `
+                        + `${totalExamen} de examen `
+                        + `(${totalGlobal} en total)`;
             } else {
                 banner.classList.add("hidden");
             }

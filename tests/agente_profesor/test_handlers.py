@@ -456,6 +456,342 @@ class TestMarcasTemporalesConZona:
         assert cierre_valido, f"Marca sin offset de zona: {marca}"
 
 
+class TestFlagEsVivoSegunModo:
+    """`_construir_estado` señala al panel si hay un supervisor vivo.
+
+    El frontend utiliza el flag ``supervisor.es_vivo`` para decidir
+    qué controles renderizar. En particular, el botón "⚡ Probar
+    escenario" solo tiene sentido cuando hay un agente vivo que
+    pueda inyectar el incidente: en modo consulta (lectura de un
+    ``.db`` cerrado) ese botón debe ocultarse para que el usuario
+    no reciba un 409 al pulsarlo.
+
+    Estas pruebas verifican el contrato del backend que sostiene la
+    decisión de visibilidad del botón en el cliente.
+    """
+
+    def test_modo_consulta_marca_es_vivo_false(self, agente_simulado):
+        """En consulta, ``es_vivo`` siempre vale ``False``."""
+        agente_simulado.modo = "consulta"
+        agente_simulado.es_agente_vivo = False
+        estado_panel = _construir_estado(
+            agente_simulado, modo_app="consulta",
+        )
+        assert estado_panel["supervisor"]["es_vivo"] is False
+        assert estado_panel["supervisor"]["modo"] == "consulta"
+
+    def test_modo_activo_con_agente_vivo_marca_es_vivo_true(
+        self, agente_simulado,
+    ):
+        """En activo, con un agente vivo, ``es_vivo`` vale ``True``."""
+        agente_simulado.es_agente_vivo = True
+        estado_panel = _construir_estado(
+            agente_simulado, modo_app="activo",
+        )
+        assert estado_panel["supervisor"]["es_vivo"] is True
+
+    def test_agente_no_vivo_fuerza_es_vivo_false(self, agente_simulado):
+        """Si el agente no está vivo, ``es_vivo`` cae a ``False`` aun en activo.
+
+        Cubre el caso de una sesión de supervisión que arrancó en
+        modo activo pero cuyo agente SPADE se ha detenido (sesión
+        terminada): el frontend debe ocultar los controles de
+        inyección porque ya no hay quien atienda la orden.
+        """
+        agente_simulado.es_agente_vivo = False
+        estado_panel = _construir_estado(
+            agente_simulado, modo_app="activo",
+        )
+        assert estado_panel["supervisor"]["es_vivo"] is False
+
+
+class TestEndpointsBasesDeDatos:
+    """Endpoints del selector de archivo de persistencia (modo consulta).
+
+    El panel del modo consulta ofrece, en una segunda fila del header,
+    un selector que permite cambiar el ``.db`` activo en caliente para
+    explorar otras sesiones sin reiniciar el supervisor. Estos tests
+    cubren tanto la enumeración (``GET /api/bases-de-datos``) como el
+    cambio en caliente (``POST /api/seleccionar-bd``), con énfasis en
+    las protecciones contra path traversal y contra el cambio en modo
+    activo (donde un agente vivo estaría escribiendo en el almacén).
+    """
+
+    @pytest.mark.asyncio
+    async def test_lista_devuelve_los_db_de_la_carpeta(
+        self, cliente_consulta, tmp_path, monkeypatch,
+    ):
+        """Solo aparecen los ficheros ``.db`` reales de la carpeta."""
+        from agente_profesor.web import handlers as mod
+        monkeypatch.setattr(mod, "DIR_BASES_DE_DATOS", str(tmp_path))
+        (tmp_path / "alfa.db").write_bytes(b"contenido")
+        (tmp_path / "beta.db").write_bytes(b"contenido")
+        (tmp_path / "ruido.txt").write_text("no es una bd")
+
+        resp = await cliente_consulta.get(
+            "/supervisor/api/bases-de-datos",
+        )
+        assert resp.status == 200
+        datos = await resp.json()
+        nombres = {bd["nombre"] for bd in datos["bases_de_datos"]}
+        # El cliente_consulta crea su propio `supervisor.db` en el
+        # mismo `tmp_path` que estoy compartiendo. Comprobamos que
+        # mis dos ficheros aparecen y que el fichero ruido.txt no.
+        assert {"alfa.db", "beta.db"}.issubset(nombres)
+        assert "ruido.txt" not in nombres
+
+    @pytest.mark.asyncio
+    async def test_seleccionar_db_valido_cambia_almacen(
+        self, cliente_consulta, tmp_path, monkeypatch,
+    ):
+        """El POST cambia ``agente.almacen`` al fichero solicitado."""
+        from agente_profesor.web import handlers as mod
+        from agente_profesor.persistencia.almacen_supervisor import (
+            AlmacenSupervisor,
+        )
+
+        # Creamos un fichero .db real con una ejecución para
+        # comprobar que el almacén nuevo es funcional, no un mock.
+        ruta_bd = tmp_path / "alterno.db"
+        almacen_previo = AlmacenSupervisor(str(ruta_bd))
+        almacen_previo.crear_ejecucion(
+            modo="activo", grupos=[], descripcion="alterna",
+        )
+        almacen_previo.finalizar_ejecucion()
+        almacen_previo.cerrar()
+
+        monkeypatch.setattr(mod, "DIR_BASES_DE_DATOS", str(tmp_path))
+
+        resp = await cliente_consulta.post(
+            "/supervisor/api/seleccionar-bd",
+            json={"nombre": "alterno.db"},
+        )
+        assert resp.status == 200
+        datos = await resp.json()
+        assert datos["ruta"].endswith("alterno.db")
+        assert len(datos["ejecuciones"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_seleccionar_rechaza_path_traversal(
+        self, cliente_consulta, tmp_path, monkeypatch,
+    ):
+        """Una ruta con ``../`` que escape la carpeta es rechazada."""
+        from agente_profesor.web import handlers as mod
+        monkeypatch.setattr(mod, "DIR_BASES_DE_DATOS", str(tmp_path))
+
+        resp = await cliente_consulta.post(
+            "/supervisor/api/seleccionar-bd",
+            json={"nombre": "../../../etc/passwd.db"},
+        )
+        assert resp.status == 400
+
+    @pytest.mark.asyncio
+    async def test_seleccionar_rechaza_extension_no_db(
+        self, cliente_consulta, tmp_path, monkeypatch,
+    ):
+        """Un fichero existente sin extensión ``.db`` se rechaza."""
+        from agente_profesor.web import handlers as mod
+        monkeypatch.setattr(mod, "DIR_BASES_DE_DATOS", str(tmp_path))
+        (tmp_path / "supervisor.txt").write_text("no es una bd")
+
+        resp = await cliente_consulta.post(
+            "/supervisor/api/seleccionar-bd",
+            json={"nombre": "supervisor.txt"},
+        )
+        assert resp.status == 400
+
+    @pytest.mark.asyncio
+    async def test_seleccionar_rechaza_en_modo_activo(
+        self, cliente_panel,
+    ):
+        """En modo activo el cambio de BD se rechaza con 409.
+
+        En activo hay un agente SPADE escribiendo en el almacén; un
+        ``almacen.cerrar`` por debajo le dejaría las consultas en
+        curso colgadas de un handle huérfano.
+        """
+        resp = await cliente_panel.post(
+            "/supervisor/api/seleccionar-bd",
+            json={"nombre": "supervisor.db"},
+        )
+        assert resp.status == 409
+
+
+class TestStreamSSEEnModoConsulta:
+    """El endpoint SSE responde sin error en modo consulta.
+
+    El frontend del modo consulta no abre el SSE (la guardia
+    ``conectarSSE`` se salta cuando ``es_vivo`` es ``false``). Pero
+    si una pestaña antigua reabre el panel mientras hay otra activa
+    en modo consulta, el navegador puede pedir ``/api/stream``
+    igualmente. El endpoint debe responder limpiamente con el primer
+    evento ``state`` y no provocar excepciones del servidor, para
+    que el JS pueda determinar el modo y aplicar su guardia.
+    """
+
+    @pytest.mark.asyncio
+    async def test_responde_con_evento_state_y_es_vivo_false(
+        self, cliente_consulta,
+    ):
+        """El primer evento del stream lleva ``es_vivo: false``."""
+        import asyncio
+        resp = await cliente_consulta.get("/supervisor/api/stream")
+        assert resp.status == 200
+        assert resp.content_type == "text/event-stream"
+
+        # Leemos el primer fragmento del stream con timeout corto:
+        # el endpoint envía inmediatamente el evento ``state`` antes
+        # de quedarse esperando notificaciones. No queremos colgar
+        # el test esperando eventos que en consulta nunca llegan.
+        try:
+            chunk = await asyncio.wait_for(
+                resp.content.read(4096), timeout=2.0,
+            )
+        finally:
+            resp.close()
+
+        texto = chunk.decode("utf-8")
+        assert "event: state" in texto
+        assert "\"es_vivo\": false" in texto
+
+
+class TestCierreLimpioSSE:
+    """``cerrar_todas_las_suscripciones_sse`` desbloquea el stream.
+
+    Diagnóstico del aviso espurio *"Conexión con el supervisor
+    perdida"*: la causa típica era una carrera en el momento del
+    apagado. El backend debe emitir un ``event: cierre`` por el
+    stream antes de cerrar el socket, para que el cliente sepa que
+    el cierre es intencionado y no lo cuente como un fallo de
+    conexión que dispare el banner.
+
+    Estos tests fijan el contrato del lado servidor:
+
+    - Tras llamar a ``cerrar_todas_las_suscripciones_sse``, el
+      siguiente fragmento del stream contiene ``event: cierre``.
+    - Tras ese evento, el handler SSE termina el bucle de envío y
+      la conexión se cierra de forma ordenada, en lugar de quedarse
+      bloqueada esperando keepalives.
+    """
+
+    @pytest.mark.asyncio
+    async def test_publica_event_cierre_y_finaliza_el_stream(
+        self, cliente_consulta,
+    ):
+        """El cierre limpio del servidor llega al cliente como ``event: cierre``."""
+        import asyncio
+        from agente_profesor.web.handlers import (
+            cerrar_todas_las_suscripciones_sse,
+        )
+
+        resp = await cliente_consulta.get("/supervisor/api/stream")
+        assert resp.status == 200
+
+        try:
+            # Drenamos el evento ``state`` inicial leyendo hasta el
+            # delimitador SSE (``\n\n``) en lugar de pedir N bytes:
+            # con ``read(N)`` aiohttp puede devolver el evento entero
+            # en un único chunk y dejar el siguiente ``read`` sin
+            # nada nuevo todavía.
+            inicial = b""
+            while b"\n\n" not in inicial:
+                trozo = await asyncio.wait_for(
+                    resp.content.read(256), timeout=2.0,
+                )
+                if not trozo:
+                    break
+                inicial += trozo
+            assert b"event: state" in inicial
+
+            # Disparamos el apagado: equivale a pulsar "Finalizar"
+            # en el panel desde el punto de vista del SSE. Cedemos
+            # el control al loop para que el handler SSE drene la
+            # cola y escriba el evento de cierre en la respuesta.
+            cerrar_todas_las_suscripciones_sse()
+            await asyncio.sleep(0)
+
+            # Leemos en bucle hasta encontrar ``event: cierre`` o
+            # agotar el plazo: sin el cierre limpio el handler se
+            # quedaría esperando el siguiente keepalive (~15 s) y
+            # el test colgaría 15 segundos antes de fallar.
+            sobrante = inicial.split(b"\n\n", 1)[1] if b"\n\n" in inicial else b""
+            siguiente = sobrante
+            loop = asyncio.get_event_loop()
+            marca = loop.time()
+            while (
+                b"event: cierre" not in siguiente
+                and loop.time() - marca < 2.0
+            ):
+                try:
+                    trozo = await asyncio.wait_for(
+                        resp.content.read(256), timeout=0.5,
+                    )
+                except asyncio.TimeoutError:
+                    continue
+                if not trozo:
+                    break
+                siguiente += trozo
+            texto = siguiente.decode("utf-8")
+            assert "event: cierre" in texto
+        finally:
+            resp.close()
+
+    @pytest.mark.asyncio
+    async def test_keepalive_contra_cliente_cerrado_no_lanza(
+        self, cliente_consulta, monkeypatch,
+    ):
+        """Si la write del keepalive falla, no se propaga al runner.
+
+        Reproduce la condición que generaba un
+        ``ClientConnectionResetError`` con traceback en el log: el
+        cliente cierra justo cuando el handler intenta escribir el
+        keepalive. El handler debe atrapar la excepción y salir del
+        bucle de forma ordenada, sin que la excepción burbujee y
+        ensucie el log.
+        """
+        import asyncio
+        from aiohttp.web import StreamResponse
+        from agente_profesor.web import handlers as mod
+
+        # Forzamos un keepalive inmediato: con 0.05 s de timeout, el
+        # handler entra en el except TimeoutError en la primera
+        # iteración del bucle y trata de escribir el keepalive.
+        monkeypatch.setattr(mod, "KEEPALIVE_SSE_SEGUNDOS", 0.05)
+
+        # Hacemos que cualquier write a la respuesta lance la misma
+        # excepción que aiohttp genera cuando el transporte ya se
+        # está cerrando. Si el handler no la captura, el test falla
+        # por excepción no atrapada.
+        write_original = StreamResponse.write
+
+        async def write_que_resetea(self, data):
+            if b"keepalive" in data:
+                raise ConnectionResetError(
+                    "Cannot write to closing transport",
+                )
+            await write_original(self, data)
+
+        monkeypatch.setattr(
+            StreamResponse, "write", write_que_resetea,
+        )
+
+        resp = await cliente_consulta.get("/supervisor/api/stream")
+        assert resp.status == 200
+
+        try:
+            # Drenamos lo que el servidor consigue mandar antes del
+            # primer fallo. El handler debe terminar el bucle de
+            # forma ordenada (no colgar) en cuanto la write del
+            # keepalive lance la excepción simulada.
+            await asyncio.wait_for(
+                resp.content.read(8192), timeout=2.0,
+            )
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            resp.close()
+
+
 class TestBomUtf8EnCsv:
     """H13 · El CSV exportado empieza con marca de orden de bytes UTF-8.
 
@@ -609,6 +945,58 @@ class TestHandlerInyectarLegacy:
     ):
         resp = await cliente_panel.post("/supervisor/api/finalizar")
         assert resp.status == 403
+
+
+class TestFinalizarEnModoConsulta:
+    """En modo consulta, finalizar no exporta CSV automáticos.
+
+    El modo consulta sólo lee ejecuciones históricas almacenadas en
+    el ``.db`` activo; no produce datos nuevos. Exportar los CSV en
+    el cierre añadiría una carpeta nueva en ``data/exportaciones_csv/``
+    por cada vez que el profesor pulsa "Finalizar", sin más beneficio
+    que duplicar lo que ya está en disco. Estos tests fijan el
+    contrato: la respuesta de ``/api/finalizar`` viene con
+    ``csv_exportados: false`` y sin carpeta cuando el modo de la app
+    es ``consulta``.
+    """
+
+    @pytest.mark.asyncio
+    async def test_finalizar_en_consulta_no_exporta(
+        self, cliente_consulta,
+    ):
+        """En consulta, el cuerpo declara que no hubo exportación."""
+        resp = await cliente_consulta.post(
+            "/supervisor/api/finalizar",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert resp.status == 200
+        datos = await resp.json()
+        assert datos["estado"] == "finalizando"
+        assert datos["csv_exportados"] is False
+        assert datos["csv_carpeta"] == ""
+
+    @pytest.mark.asyncio
+    async def test_finalizar_en_activo_sigue_exportando(
+        self, cliente_panel, tmp_path, monkeypatch,
+    ):
+        """En activo, el cuerpo declara que sí se intentó la exportación.
+
+        Verifica que el cambio de comportamiento es selectivo al
+        modo consulta: el modo activo conserva la exportación.
+        """
+        agente = cliente_panel.app["agente"]
+        agente.ruta_db = str(tmp_path / "supervisor.db")
+        # Crear un fichero vacío para que ``_volcar_csvs_a_disco``
+        # pueda determinar la carpeta destino sin estar la BD real.
+        (tmp_path / "supervisor.db").write_bytes(b"")
+        resp = await cliente_panel.post(
+            "/supervisor/api/finalizar",
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert resp.status == 200
+        datos = await resp.json()
+        assert datos["csv_exportados"] is True
+        assert datos["csv_carpeta"] != ""
 
 
 # ─── Logout HTTP Basic (hallazgo H8) ───────────────────────────────────────

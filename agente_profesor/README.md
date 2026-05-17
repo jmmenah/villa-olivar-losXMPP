@@ -222,7 +222,7 @@ identidad:
   nombre_visible: "profesor_emergencias"
 
 web:
-  puerto: 10100
+  puerto: 8000
   host: "0.0.0.0"
   abrir_navegador: true
   auth_usuario: ""        # HTTP Basic opcional
@@ -306,7 +306,7 @@ perfil_registro_activo: "docker"
 python profesor_main.py --modo activo
 ```
 
-El navegador se abre en `http://localhost:10100/supervisor` y la
+El navegador se abre en `http://localhost:8000/supervisor` y la
 barra lateral lista únicamente los grupos visibles en el registro
 local; típicamente, **solo el del propio alumno**. Este es el modo
 natural para validar durante el desarrollo que la Centralita acepta
@@ -368,7 +368,7 @@ python profesor_main.py --modo consulta
   como dato de demostración; en F6 se enriquece con la composición
   pública/privada por grupo para que el panel muestre las marcas de
   visibilidad incluso en modo consulta.
-- El navegador se abre solo en `http://localhost:10100/supervisor`.
+- El navegador se abre solo en `http://localhost:8000/supervisor`.
 - El selector de cabecera "Ejecución" lista todas las ejecuciones
   almacenadas; el panel selecciona automáticamente la más reciente.
 
@@ -398,7 +398,7 @@ python profesor_main.py --modo activo
 | `--modo`                   | `consulta`                             | `consulta` o `activo`                                    |
 | `--config-profesor`        | `agente_profesor/config_profesor.yaml` | Ruta al fichero de configuración del supervisor          |
 | `--perfil-registro`        | (el del YAML)                          | Sobrescribe `perfil_registro_activo` para esa ejecución  |
-| `--puerto`                 | `10100`                                | Puerto del panel                                         |
+| `--puerto`                 | `8000`                                | Puerto del panel                                         |
 | `--no-abrir-navegador`     | `false`                                | No abrir el navegador                                    |
 
 El argumento `--config` del Nivel 2 (que apuntaba al `config.yaml`
@@ -408,7 +408,7 @@ raíz con la conexión XMPP) deja de tener sentido y se ha retirado.
 
 ## 6. Panel web
 
-El panel se sirve en `http://localhost:10100/supervisor` y mantiene
+El panel se sirve en `http://localhost:8000/supervisor` y mantiene
 la disposición visual del Nivel 2, ampliada con el **eje de
 filtrado por grupo** y una **cabecera de composición** que indica
 qué especialistas son públicos por grupo (§7 del plan de
@@ -608,10 +608,10 @@ Salida esperada (resumida):
 ```
 Almacén SQLite abierto en data/supervisor.db
 BD vacía → sembrada con ejecución demo (composición pública/privada incluida)
-Modo CONSULTA — panel disponible en http://localhost:10100/supervisor
+Modo CONSULTA — panel disponible en http://localhost:8000/supervisor
 ```
 
-Abrir manualmente `http://localhost:10100/supervisor`. Comprobar:
+Abrir manualmente `http://localhost:8000/supervisor`. Comprobar:
 
 - El selector de cabecera muestra "En vivo" + la ejecución de muestra.
 - La cabecera indica el perfil del registro REST (en modo consulta, *"sin registro"*).
@@ -636,7 +636,7 @@ Aparece un `confirm()`; tras aceptar:
 Verificar desde otra terminal:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost:10100/supervisor
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/supervisor
 # debería devolver 000 (puerto cerrado)
 ```
 
@@ -644,31 +644,31 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:10100/supervisor
 
 ```bash
 # Estado actual (vista general)
-curl -s http://localhost:10100/supervisor/api/state | jq .
+curl -s http://localhost:8000/supervisor/api/state | jq .
 
 # Estado del grupo "fenix"
-curl -s "http://localhost:10100/supervisor/api/state?grupo=fenix" | jq .
+curl -s "http://localhost:8000/supervisor/api/state?grupo=fenix" | jq .
 
 # Grupos descubiertos con su composición pública/privada
-curl -s http://localhost:10100/supervisor/api/grupos | jq .
+curl -s http://localhost:8000/supervisor/api/grupos | jq .
 
 # Listado de ejecuciones
-curl -s http://localhost:10100/supervisor/api/ejecuciones | jq .
+curl -s http://localhost:8000/supervisor/api/ejecuciones | jq .
 
 # Detalle de la ejecución #1
-curl -s http://localhost:10100/supervisor/api/ejecuciones/1 | jq '.resumen'
+curl -s http://localhost:8000/supervisor/api/ejecuciones/1 | jq '.resumen'
 
 # Exportar CSV de los seguimientos del grupo "fenix"
-curl -s "http://localhost:10100/supervisor/api/csv/seguimientos?grupo=fenix" > segs_fenix.csv
+curl -s "http://localhost:8000/supervisor/api/csv/seguimientos?grupo=fenix" > segs_fenix.csv
 
 # Finalizar
-curl -s -X POST http://localhost:10100/supervisor/api/finalizar
+curl -s -X POST http://localhost:8000/supervisor/api/finalizar
 ```
 
 ### 8.4. Validar eventos del servidor (SSE)
 
 ```bash
-curl -N http://localhost:10100/supervisor/api/stream
+curl -N http://localhost:8000/supervisor/api/stream
 ```
 
 Debe imprimirse de inmediato un evento `state` con el JSON
@@ -693,7 +693,7 @@ Salida esperada:
 ```
 Modo ACTIVO — perfil registro 'docker' (http://localhost:8020, proyecto: villa-olivar-n3)
 Ejecución #N creada (modo=activo, grupos descubiertos=0)
-Supervisor arrancado — panel en http://localhost:10100/supervisor
+Supervisor arrancado — panel en http://localhost:8000/supervisor
 ```
 
 A medida que los grupos van registrándose en el servicio REST,
@@ -749,7 +749,7 @@ Comprobaciones:
   curl -s -o /dev/null -w "%{http_code}\n" \
        -X POST -H 'Content-Type: application/json' \
        -d '{"ruta": "../etc/passwd"}' \
-       http://localhost:10100/supervisor/api/consulta/cargar
+       http://localhost:8000/supervisor/api/consulta/cargar
   # debería devolver 400
   ```
 

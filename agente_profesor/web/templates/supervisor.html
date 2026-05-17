@@ -13,7 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
           rel="stylesheet">
 
-    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=1">
+    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=5">
 </head>
 <body>
 
@@ -82,6 +82,22 @@
             </a>
         </div>
     </header>
+
+    <!-- ─── SEGUNDA FILA DE LA CABECERA: selector de archivo de
+         persistencia. Solo se muestra en modo consulta (`!es_vivo`);
+         el JS la oculta cuando hay un supervisor vivo porque entonces
+         la BD la fija el agente y reapuntarla por debajo dejaría sus
+         escrituras colgadas de un handle huérfano. Al elegir otro
+         `.db` se repuebla el selector de ejecuciones con su contenido. -->
+    <div class="sv-header-row-bd hidden" id="sv-header-row-bd">
+        <label for="sv-bd-select"
+               class="sv-bd-label">
+            Archivo de persistencia:
+        </label>
+        <select id="sv-bd-select" class="sv-bd-select"></select>
+        <span class="sv-bd-mensaje" id="sv-bd-mensaje"
+              aria-live="polite"></span>
+    </div>
 
     <!-- ─── BANNER DE DESCONEXIÓN SSE (H10) ─────────────────────────── -->
     <!-- Visible cuando el navegador acumula varios reintentos fallidos
@@ -254,6 +270,6 @@
         </div>
     </div>
 
-    <script src="/supervisor/static/supervisor.js?v=1"></script>
+    <script src="/supervisor/static/supervisor.js?v=5"></script>
 </body>
 </html>

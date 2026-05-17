@@ -354,7 +354,9 @@ class TestModoExamenEnPanel:
             asyncio.get_event_loop().run_until_complete(
                 cerrar_supervisor(supervisor),
             )
-        assert estado["examen"] == {"activo": False, "total": 0}
+        assert estado["examen"] == {
+            "activo": False, "total": 0, "publicos": 0,
+        }
 
     def test_examen_activo_si_hay_yaml_validos(self, tmp_path) -> None:
         cargador = _preparar_catalogo(
@@ -377,7 +379,9 @@ class TestModoExamenEnPanel:
             asyncio.get_event_loop().run_until_complete(
                 cerrar_supervisor(supervisor),
             )
-        assert estado["examen"] == {"activo": True, "total": 2}
+        assert estado["examen"] == {
+            "activo": True, "total": 2, "publicos": 0,
+        }
 
     async def test_seguimiento_examen_aparece_en_la_lista_del_panel(
         self, tmp_path,

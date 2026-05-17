@@ -203,6 +203,47 @@ class AlmacenSupervisor:
             "Ejecución #%d marcada como finalizada", self._ejecucion_actual,
         )
 
+    def cerrar_ejecuciones_huerfanas(self) -> list[int]:
+        """Marca como finalizadas las ejecuciones sin ``fin`` previas.
+
+        Una ejecución se queda con ``fin IS NULL`` cuando el proceso
+        del supervisor termina sin invocar :py:meth:`finalizar_ejecucion`
+        (un ``kill -9``, un fallo no capturado, un corte de luz...).
+        En el siguiente arranque conviene cerrarlas antes de crear
+        una ejecución nueva para evitar:
+
+        - Que el panel muestre varias ejecuciones "en curso" al mismo
+          tiempo, lo que es físicamente imposible (solo hay un
+          supervisor escribiendo en la BD).
+        - Una colisión teórica si alguna lógica futura asumiera que
+          ``fin IS NULL`` significa "soy yo, el supervisor en curso".
+
+        Esta limpieza es de barrido (no necesita id concreto) y se
+        realiza en una sola sentencia ``UPDATE`` con marca temporal
+        actual. Devuelve la lista de ids cerrados, útil para que el
+        lanzador la loguee o un test la verifique.
+        """
+        marca_fin = datetime.now().isoformat(timespec="seconds")
+        with self._lock:
+            ids_filas = self._conexion.execute(
+                "SELECT id FROM ejecuciones WHERE fin IS NULL",
+            ).fetchall()
+            ids_huerfanas = [fila[0] for fila in ids_filas]
+            if ids_huerfanas:
+                self._conexion.execute(
+                    "UPDATE ejecuciones SET fin = ? WHERE fin IS NULL",
+                    (marca_fin,),
+                )
+        if ids_huerfanas:
+            logger.warning(
+                "Cerradas %d ejecuciones huérfanas (sin fin previo): %s. "
+                "Probable cierre brusco del supervisor en un arranque "
+                "anterior.",
+                len(ids_huerfanas),
+                ", ".join(f"#{i}" for i in ids_huerfanas),
+            )
+        return ids_huerfanas
+
     # ── Inserción/actualización de datos en vivo ───────────────────────
 
     def guardar_seguimiento(self, datos: dict) -> None:

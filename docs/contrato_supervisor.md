@@ -313,7 +313,7 @@ sección "Escenarios de uso" cuando esté disponible). Como avance:
    con un JID predecible (`centralita_<id_grupo>@localhost`).
 2. Arranca el supervisor del profesor en modo activo apuntando a
    ese JID.
-3. Abre `http://localhost:10100/supervisor` para ver, en tiempo
+3. Abre `http://localhost:8000/supervisor` para ver, en tiempo
    real, cómo su sistema responde a las inyecciones.
 
 Si el grupo respeta este contrato, su sistema pasará la corrección
