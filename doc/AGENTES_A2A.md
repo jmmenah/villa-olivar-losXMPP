@@ -8,6 +8,17 @@
 
 El sistema de emergencias de Villa Olivar consta de **cinco agentes especializados** que cooperan para gestionar incidentes. En el Nivel 3, cada agente se despliega como un **servidor HTTP independiente** sobre el protocolo A2A, escuchando en uno de los puertos del bloque que el grupo tiene asignado dentro del rango `8100-8200` (por ejemplo, G1 → `8110-8114`).
 
+> **Cómo se implementan estos agentes.** Las fichas funcionales
+> de este documento describen *qué* hace cada rol. El *cómo*
+> construirlos sobre el esqueleto común
+> [`agentes/base_agente_a2a.py`](../agentes/base_agente_a2a.py)
+> (composición ADK + A2A, despacho JSON-RPC, ciclo de vida,
+> registro REST, Contract Net) está descrito paso a paso en
+> [`guia_base_agente_a2a.md`](guia_base_agente_a2a.md). Esa guía
+> fija además las convenciones de nombres y firmas que hacen que
+> la migración posterior al esqueleto alternativo
+> `factoria.AgenteA2A` de la rama `examen-alumno` sea mecánica.
+
 Los cinco roles son:
 
 | # | Rol | Función principal |
