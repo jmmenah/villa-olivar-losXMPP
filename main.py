@@ -1,5 +1,5 @@
 """
-Lanzador principal del Sistema de Emergencias — Villa Olivar (Nivel 2).
+Lanzador principal del Sistema de Emergencias — Villa Olivar (Nivel 1).
 
 Lee la configuración desde config.yaml, importa dinámicamente las clases
 de los agentes y los arranca en el servidor XMPP configurado.
