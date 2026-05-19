@@ -14,6 +14,7 @@ from spade.agent import Agent
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
 
+from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from descubrimiento.muc import DescubridorMUC
 from logica.logica_centralita import (
     clasificar_emergencia,
@@ -21,13 +22,14 @@ from logica.logica_centralita import (
     determinar_destinatarios_disponibles,
     todos_agentes_finalizados,
 )
+from ontologia.modelos_compartidos import InformeResolucion
 from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
 
 
-class AgenteCentralita(Agent):
+class AgenteCentralita(AgenteVillaOlivarLLM):
     ESTADO_ESPERA = "ESPERA"
     ESTADO_CLASIFICACION = "CLASIFICACION"
     ESTADO_DESPACHO = "DESPACHO"
@@ -126,16 +128,23 @@ class AgenteCentralita(Agent):
         async def run(self) -> None:
             self.agent.estado_fsm = AgenteCentralita.ESTADO_CLASIFICACION
 
-            if not self.agent.alerta:
-                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
-                return
+            consulta = f"Clasifica esta emergencia {self.agent.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
+            logger.info("[CENTRALITA][CLASIFICACION] Pidiendo al LLM que evalúe y asigne prioridad...")
 
-            self.agent.prioridad_operativa = clasificar_emergencia(
-                self.agent.alerta.tipo_emergencia,
-                self.agent.alerta.descripcion,
-                getattr(self.agent.alerta, "heridos_estimados", 0),
-            )
+            # Petición al LLM
+            respuesta_llm = await self.agent.llm_chat(consulta)
 
+            try:
+                # Limpieza de la respuesta de que alucine y añada comillas, causado porque intente crear un json en markdown en un bloque json
+                texto_limpio = respuesta_llm.texto_limpio.strip().removeprefix("```json").removesuffix("```").strip()
+                # Valido el json con la ontología
+                informe = InformeResolucion.model_validate_json(texto_limpio)
+                # Extraigo la prioridad que ha determinado el LLM
+                self.agent.prioridad_operativa = informe.prioridad.value
+            except Exception as e:
+                logger.error(f"[CENTRALITA][CLASIFICACION] Error al parsear JSON del LLM :{e}. Respuesta cruda :{respuesta_llm}")
+                # Prioridad de respaldo segura
+                self.agent.prioridad_operativa = "media"
             logger.info(
                 f"[CENTRALITA][CLASIFICACION] Emergencia {self.agent.alerta.id_emergencia} "
                 f"clasificada operativamente como '{self.agent.prioridad_operativa}'."
@@ -240,11 +249,14 @@ class AgenteCentralita(Agent):
         self,
         jid,
         password,
+        config_llm,
         verify_security,
         auto_register=True,
         web_habilitada=True,
         web_host="127.0.0.1",
         web_port=10000,
+        *args,
+        **kwargs
     ):
 
         """
@@ -254,7 +266,7 @@ class AgenteCentralita(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password, verify_security=verify_security)
+        super().__init__(jid, password, config_llm=config_llm,verify_security=verify_security,*args,**kwargs)
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
