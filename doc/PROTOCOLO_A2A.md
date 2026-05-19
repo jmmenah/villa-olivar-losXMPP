@@ -491,7 +491,7 @@ async def enviar_task_robusto(url, mensaje, timeout=30):
 
 ### 7.2. SDKs y herramientas
 
-- **SDK Python A2A:** `pip install "a2a-sdk[http-server]"` — https://github.com/a2aproject/a2a-python
+- **SDK Python A2A de referencia:** https://github.com/a2aproject/a2a-python — referencia de la especificación. El proyecto Villa Olivar **no usa este SDK**: implementa el transporte A2A con `aiohttp` (véase `doc/guia_base_agente_a2a.md` §4).
 - **Tutorial Python (8 partes):** https://a2a-protocol.org/latest/tutorials/python/1-introduction/
 - **ADK con A2A:** https://google.github.io/adk-docs/a2a/quickstart-exposing/
 

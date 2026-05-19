@@ -41,11 +41,11 @@
 | Carpeta / fichero | Para qué sirve |
 |-------------------|---------------|
 | [`doc/`](doc/) | **Documentación de referencia** del proyecto (arquitectura, protocolo A2A, fichas de los cinco agentes, ontología). Materia prima para implementar — **no editar**, sólo consultar. |
-| [`config.yaml`](config.yaml) | Configuración centralizada del sistema: perfiles A2A, agentes con visibilidad pública/privada, perfiles del LLM (Ollama / Gemini) y conexión al registro REST. |
-| [`requirements.txt`](requirements.txt) | Dependencias del Nivel 3 (`a2a-sdk`, `google-adk`, `litellm`, `google-generativeai`, `pytest`, …). |
-| [`main.py`](main.py) | Lanzador. **El esqueleto actual es del Nivel 1**: el grupo debe reescribirlo siguiendo el patrón descrito en `doc/ARQUITECTURA.md` §5 y §6.1. |
-| [`agentes/`](agentes/) | Implementaciones de los cinco agentes A2A. Incluye [`base_agente_a2a.py`](agentes/base_agente_a2a.py) como esqueleto de la composición `LlmAgent` + `AgentExecutor` + `A2AStarletteApplication`. |
-| [`agent_cards/`](agent_cards/) | Tarjetas de agente JSON. Sólo se generan **3 tarjetas** por grupo: una para la Centralita (obligatoria) y dos para los especialistas elegidos como públicos. La plantilla [`PLANTILLA_card_especialista.json`](agent_cards/PLANTILLA_card_especialista.json) sirve de punto de partida. |
+| [`config.yaml`](config.yaml) | Configuración centralizada de **conexiones**: perfil de red y registro REST, parámetros del transporte A2A y perfiles del LLM (Ollama / Gemini). |
+| [`agents.yaml`](agents.yaml) | Definición de los cinco agentes del sistema: rol, visibilidad pública/privada, puerto, módulo y clase. |
+| [`requirements.txt`](requirements.txt) | Dependencias del Nivel 3 (`aiohttp`, `google-adk`, `litellm`, `google-generativeai`, `pytest`, …). |
+| [`main.py`](main.py) | Lanzador del sistema A2A: lee `config.yaml` y `agents.yaml`, instancia los agentes y los arranca como servidores HTTP. |
+| [`agentes/`](agentes/) | Los cinco agentes A2A. Incluye [`base_agente_a2a.py`](agentes/base_agente_a2a.py), la clase base que aporta el transporte HTTP (servidor `aiohttp`) y el despacho del protocolo A2A. |
 | [`herramientas/`](herramientas/) | `FunctionTool` ADK que envuelven las funciones puras de `logica/`. Heredadas del Nivel 2. |
 | [`logica/`](logica/) | Funciones Python puras de dominio. **Preservadas intactas** desde el Nivel 1 — no deben modificarse en el Nivel 3. |
 | [`prompts/`](prompts/) | Instrucciones de sistema (uno por agente, en `prompts/{rol}.txt`). Heredadas del Nivel 2. |
@@ -70,19 +70,20 @@ La carpeta `doc/` se ha sincronizado desde la rama `documentacion-nivel3`. Es la
 
 ---
 
-## 3. Artefactos a implementar (resumen)
+## 3. Artefactos del proyecto (resumen)
 
-Los siete elementos que el grupo debe construir, con sus referencias documentales:
+Los elementos del sistema y su documentación de referencia. Los marcados
+como *provisto* ya están en la rama: el grupo los personaliza pero no los
+reescribe.
 
 | # | Elemento | Documento de referencia |
 |---|----------|--------------------------|
-| 1 | **`config.yaml` extendido.** Visibilidad pública/privada por agente, perfiles A2A/LLM y bloque `centralita.privados`. *Ya esqueletado en la raíz, sólo hay que personalizar.* | [`doc/AGENTES_A2A.md` §7](doc/AGENTES_A2A.md), [`doc/ARQUITECTURA.md` §5.3](doc/ARQUITECTURA.md) |
-| 2 | **Tarjetas de agente** (`agent_cards/`). Tres ficheros JSON: la Centralita (obligatoria) + los dos especialistas elegidos como públicos. La plantilla [`PLANTILLA_card_especialista.json`](agent_cards/PLANTILLA_card_especialista.json) sirve de partida. | [`doc/AGENTES_A2A.md` §2-§6](doc/AGENTES_A2A.md) |
-| 3 | **Clase base `agentes/base_agente_a2a.py`.** Composición `LlmAgent` + `AgentExecutor` + `A2AStarletteApplication`. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §4.2](doc/ARQUITECTURA.md) |
-| 4 | **Migración de los cinco agentes** (`agentes/agente_*.py`). Reescribir cada agente sobre la nueva clase base. | [`doc/ARQUITECTURA.md` §6.2](doc/ARQUITECTURA.md), [`doc/guia_actualizacion_nivel3.md`](doc/guia_actualizacion_nivel3.md) |
-| 5 | **Lanzador `main.py`.** Lee `config.yaml`, monta los cinco agentes y arranca cada uno como servidor HTTP independiente con `uvicorn`. | [`doc/guia_actualizacion_nivel3.md`](doc/guia_actualizacion_nivel3.md) |
-| 6 | **Cliente del registro** (`descubrimiento/descubrimiento_a2a.py`). HTTP REST contra `sinbad2.ujaen.es`: alta, señal de vida (*heartbeat*), descubrimiento, baja. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §5.4](doc/ARQUITECTURA.md), [`doc/PROTOCOLO_A2A.md` §4](doc/PROTOCOLO_A2A.md) |
-| 7 | **Pruebas automatizadas** (`tests/`). Suites por hito: tarjetas de agente, ciclo de vida, integración A2A intra-grupo, Contract Net, interoperabilidad cruzada. | [`doc/HITOS_EVALUACION.md`](doc/HITOS_EVALUACION.md) |
+| 1 | **`config.yaml` y `agents.yaml`.** Conexiones (red, A2A, LLM) y definición de los cinco agentes. *Provistos; el grupo personaliza la visibilidad, los puertos y el perfil activo.* | [`doc/AGENTES_A2A.md` §7](doc/AGENTES_A2A.md), [`doc/ARQUITECTURA.md` §5.3](doc/ARQUITECTURA.md) |
+| 2 | **Clase base `agentes/base_agente_a2a.py`.** Transporte HTTP (`aiohttp`) y despacho del protocolo A2A. *Provista y completa; no se modifica.* | [`doc/guia_base_agente_a2a.md`](doc/guia_base_agente_a2a.md) |
+| 3 | **Los cinco agentes** (`agentes/agente_*.py`). Cada uno hereda de `BaseAgenteA2A`, construye su `LlmAgent` e implementa `manejar_alerta`; la tarjeta de agente se compone por código en `construir_agent_card`. | [`doc/guia_base_agente_a2a.md` §6-§7](doc/guia_base_agente_a2a.md), [`doc/AGENTES_A2A.md` §2-§6](doc/AGENTES_A2A.md) |
+| 4 | **Lanzador `main.py`.** Lee `config.yaml` y `agents.yaml` y arranca los agentes. *Provisto.* | [`doc/guia_base_agente_a2a.md` §11](doc/guia_base_agente_a2a.md) |
+| 5 | **Cliente del registro** (`descubrimiento/`). HTTP REST contra `sinbad2.ujaen.es`: alta, señal de vida (*heartbeat*), descubrimiento, baja. *Esqueleto provisto.* | [`doc/ARQUITECTURA.md` §5.4](doc/ARQUITECTURA.md), [`doc/PROTOCOLO_A2A.md` §4](doc/PROTOCOLO_A2A.md) |
+| 6 | **Pruebas automatizadas** (`tests/`). Suites por hito: ciclo de vida, integración A2A intra-grupo, Contract Net, interoperabilidad cruzada. | [`doc/HITOS_EVALUACION.md`](doc/HITOS_EVALUACION.md) |
 
 ---
 
@@ -121,12 +122,12 @@ export GOOGLE_API_KEY="<tu_clave_de_Gemini>"
 
 Para usar Ollama local en el aula o `sinbad2ia.ujaen.es`, cambiar `perfil_llm_activo` en `config.yaml` a `ollama_local` o `ollama_servidor` respectivamente.
 
-### 5.3. Personalizar `config.yaml`
+### 5.3. Personalizar `config.yaml` y `agents.yaml`
 
-- Sustituir la IP `192.168.1.11` del perfil `laboratorio` por la IP real del PC del alumno en la red del aula.
-- Ajustar `puerto_base` al bloque de 10 puertos asignado al grupo (G1 → 8110, G2 → 8120, …).
-- Decidir y reflejar la **elección de los dos especialistas públicos** en el bloque `agentes_a2a` (la Centralita es siempre pública). Justificarlo en la memoria.
-- Mantener el bloque `centralita.privados` coherente con los agentes marcados `visibilidad: "privada"`.
+- En `config.yaml`, ajustar `a2a.host_por_defecto` a la IP real del PC del alumno en la red del aula (en desarrollo basta con `127.0.0.1`).
+- En `config.yaml`, elegir `red.perfil_activo` y `llm.perfil_activo` según el entorno de ejecución.
+- En `agents.yaml`, decidir y reflejar la **elección de los dos especialistas públicos** (la Centralita es siempre pública). Justificarlo en la memoria.
+- En `agents.yaml`, mantener el bloque `parametros.privados` de la Centralita coherente con los agentes marcados `visibilidad: "privado"`.
 
 ### 5.4. Arranque del sistema
 
@@ -176,8 +177,8 @@ git checkout -b nombre-apellido
 git push -u grupo nombre-apellido
 
 # 2. Desarrollar en la rama personal
-git add agentes/agente_bomberos.py agent_cards/card_bomberos.json
-git commit -m "Implementar agente Bomberos como servidor A2A con tarjeta de agente"
+git add agentes/agente_bomberos.py
+git commit -m "Implementar el agente Bomberos como subclase de BaseAgenteA2A"
 git push grupo nombre-apellido
 
 # 3. Integrar en la rama de la actividad cuando esté listo

@@ -372,45 +372,43 @@ El agente de Servicios Municipales es el especialista en **infraestructuras, ser
 
 ---
 
-## 7. Configuración de la visibilidad en `config.yaml`
+## 7. Definición de los agentes en `agents.yaml`
 
-La elección de qué dos especialistas son públicos se materializa en la sección de agentes del `config.yaml` del proyecto. Cada agente declara explícitamente su `visibilidad`, y la Centralita lee el bloque `privados` para conocer la URL local de los agentes que orquesta directamente:
+La elección de qué dos especialistas son públicos se materializa en el fichero `agents.yaml` del proyecto. Cada agente declara su `rol`, su `visibilidad` y su `puerto`; la Centralita recibe en `parametros.privados` la URL local de los especialistas privados que orquesta directamente:
 
 ```yaml
-agentes_a2a:
-  centralita:
-    visibilidad: "publica"     # OBLIGATORIO en todos los grupos
+agentes:
+  - identificador: "centralita"
+    rol: "centralita"
+    visibilidad: "publico"        # OBLIGATORIO en todos los grupos
     puerto: 8110
-    card: "agent_cards/card_centralita.json"
-  bomberos:
-    visibilidad: "publica"     # decisión del grupo
-    puerto: 8111
-    card: "agent_cards/card_bomberos.json"
-  sanitario:
-    visibilidad: "publica"     # decisión del grupo
-    puerto: 8112
-    card: "agent_cards/card_sanitario.json"
-  policia:
-    visibilidad: "privada"     # decisión del grupo
-    puerto: 8113
-  municipal:
-    visibilidad: "privada"     # decisión del grupo
-    puerto: 8114
+    modulo: "agentes.agente_centralita"
+    clase: "AgenteCentralita"
+    activo: true
+    parametros:
+      privados:
+        policia: "http://127.0.0.1:8140"
+        municipal: "http://127.0.0.1:8150"
 
-centralita:
-  privados:
-    - rol: "policia"
-      url: "http://localhost:8113"
-    - rol: "municipal"
-      url: "http://localhost:8114"
+  - identificador: "bomberos"
+    rol: "bomberos"
+    visibilidad: "publico"        # decisión del grupo
+    puerto: 8120
+    modulo: "agentes.agente_bomberos"
+    clase: "AgenteBomberos"
+    activo: true
+
+  # ... sanitario (publico), policia (privado), municipal (privado) ...
 ```
 
-**Reglas que el lanzador debe verificar al arrancar:**
+**Reglas que el grupo debe respetar:**
 
-- `centralita.visibilidad` debe ser exactamente `"publica"`.
-- Exactamente **dos** especialistas con `visibilidad: "publica"` (además de la Centralita).
-- Exactamente **dos** especialistas con `visibilidad: "privada"`.
-- El bloque `centralita.privados` debe enumerar precisamente los dos privados con su URL en `localhost`.
+- La Centralita declara siempre `visibilidad: "publico"`.
+- Exactamente **dos** especialistas con `visibilidad: "publico"`.
+- Exactamente **dos** especialistas con `visibilidad: "privado"`.
+- El bloque `parametros.privados` de la Centralita enumera precisamente los dos privados con su URL en `127.0.0.1`.
+
+El host de cada agente lo resuelve `main.py` a partir de la visibilidad y de la sección `a2a` de `config.yaml`; no se declara en `agents.yaml`. La tarjeta de agente no es un fichero JSON: se compone por código en el método `construir_agent_card` (ver `doc/guia_base_agente_a2a.md`).
 
 ---
 
@@ -420,7 +418,7 @@ centralita:
 
 | Aspecto | Nivel 1 | Nivel 2 | Nivel 3 |
 |---------|---------|---------|---------|
-| **Clase base** | `spade.agent.Agent` | `AgenteVillaOlivarLLM` (→ `LLMAgent`) | `LlmAgent` ADK + `AgentExecutor` |
+| **Clase base** | `spade.agent.Agent` | `AgenteVillaOlivarLLM` (→ `LLMAgent`) | `BaseAgenteA2A` (servidor `aiohttp`) + `LlmAgent` ADK |
 | **Identidad** | JID XMPP | JID XMPP | URL HTTP + tarjeta de agente |
 | **Razonamiento** | `if/elif` determinista | `llm_chat()` con LLM | `LlmAgent` con `instruction` |
 | **Herramientas** | Behaviours SPADE | `FunctionTool` ADK | `FunctionTool` ADK (preservadas) |

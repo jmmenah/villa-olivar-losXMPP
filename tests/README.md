@@ -9,7 +9,7 @@ anteriores para verificar que la base de codigo sigue funcionando:
 |-------|---------|--------------|
 | 1 | Logica pura, ontologia, conexion XMPP | Ninguna (funciones puras) / SPADE + XMPP |
 | 2 | Herramientas ADK | ADK + Ollama |
-| 3 | Agent Cards, agentes A2A, integracion, negociacion, interoperabilidad | A2A SDK + ADK + Ollama |
+| 3 | Agent Cards, agentes A2A, integracion, negociacion, interoperabilidad | aiohttp + ADK + Ollama |
 
 ---
 
@@ -29,7 +29,7 @@ Se pueden ejecutar en cualquier momento:
 | `test_logica_sanitario.py` | Funciones puras de `logica/logica_sanitario.py`. |
 | `test_logica_policia.py` | Funciones puras de `logica/logica_policia.py`. |
 | `test_logica_municipal.py` | Funciones puras de `logica/logica_municipal.py`. |
-| `test_agent_cards.py` | Las Agent Cards de `agent_cards/` son JSON valido con los campos obligatorios (`name`, `description`, `url`, `version`, `capabilities`, `skills`). |
+| `test_agent_cards.py` | La tarjeta de agente que compone `construir_agent_card` es valida y trae los campos obligatorios (`name`, `description`, `url`, `version`, `capabilities`, `skills`). |
 
 ```bash
 # Ejecutar solo pruebas offline
@@ -122,10 +122,10 @@ pytest tests/ -v > resultado_tests_nivel3.txt 2>&1
 
 | Problema | Causa probable | Solucion |
 |----------|---------------|----------|
-| `ModuleNotFoundError: a2a` | SDK A2A no instalado | `pip install "a2a-sdk[http-server]"` |
+| `ModuleNotFoundError` (aiohttp, contrato) | Dependencias o paquete del contrato sin instalar | `pip install -r requirements.txt` e integrar el paquete `contrato/` |
 | Timeout en pruebas A2A | Ollama lento o no arrancado | Verificar con `curl http://localhost:11434` |
 | `Connection refused` en integracion | Agentes no arrancados | Ejecutar `python main.py` en otra terminal |
-| Agent Card no valida | JSON malformado | Validar con `python -m json.tool < agent_cards/card_X.json` |
+| Agent Card no valida | `construir_agent_card` incompleta | Revisar que devuelve un `AgentCard` con todos los campos del contrato |
 | Tests de interoperabilidad fallan | No hay agentes de otros grupos | Solo ejecutar en el laboratorio |
 
 ---

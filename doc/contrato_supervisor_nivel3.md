@@ -134,7 +134,7 @@ siguiente.
   o no exponer la Centralita invalida la inscripción del grupo para
   esa sesión.
 - **Despliegue HTTP en la IP del PC del aula.** Cada uno de los tres
-  públicos se ejecuta como un servidor HTTP con `uvicorn` (o
+  públicos se ejecuta como un servidor HTTP con `aiohttp` (o
   equivalente) escuchando en la **IP del PC del aula**, **no en
   `localhost`**, para que sea alcanzable desde otros equipos del
   laboratorio (Hito 1, escenario 1 *en condiciones reales*). La

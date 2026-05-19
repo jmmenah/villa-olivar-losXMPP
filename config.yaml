@@ -1,167 +1,114 @@
 # =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 3)
+# config.yaml — Configuración centralizada del Sistema de Emergencias
+# Villa Olivar (Nivel 3 — A2A sobre HTTP)
 # =============================================================================
-# Este fichero centraliza toda la configuración del proyecto.
-# NUNCA se deben escribir directamente en el código URLs, puertos,
-# credenciales ni nombres de servidor: siempre leer de aquí.
+# Este fichero es la ÚNICA fuente de verdad para los datos de conexión.
+# Ningún módulo del proyecto debe fijar literalmente en el código una URL,
+# un puerto, un host ni una ruta del registro REST: todo se lee de aquí.
 #
-# Estructura del fichero:
-#   1. perfiles_a2a       — perfiles de despliegue (rangos de IP/puerto)
-#   2. agentes_a2a        — los cinco agentes con su visibilidad pública/privada
-#   3. centralita         — configuración interna (privados que orquesta)
-#   4. perfiles_llm       — proveedores de modelo de lenguaje (Ollama / Gemini)
-#   5. registro           — servicio REST de registro en sinbad2.ujaen.es
+# El lanzador `main.py` lee este fichero junto con `agents.yaml` (que
+# define QUÉ agentes se crean) y construye una `EspecificacionAgente` por
+# agente.
+#
+# Estructura:
+#   1. red          — registro REST del aula y perfil de despliegue
+#   2. a2a          — parámetros comunes del transporte HTTP
+#   3. llm          — perfiles de modelo de lenguaje (Ollama / Gemini)
+#   4. lanzamiento  — comportamiento del lanzador main.py
+#   5. sistema      — parámetros generales
+#
+# Para alternar entre el entorno de ensayo (Docker local) y el aula real
+# basta con cambiar `red.perfil_activo`; no hay que tocar ningún fichero
+# de código fuente.
 #
 # Documentación de referencia:
-#   - doc/ARQUITECTURA.md  §5.2 (topología) · §5.3 (LLM) · §5.4 (registro)
-#   - doc/AGENTES_A2A.md   §1.1 (visibilidad) · §7 (config.yaml)
+#   - doc/ARQUITECTURA.md §5.2 (topología) · §5.3 (LLM) · §5.4 (registro)
+#   - doc/guia_base_agente_a2a.md §9 (ciclo de vida y registro REST)
 
 
-# ─── 1. Perfiles A2A ─────────────────────────────────────────────────────────
-# Los puertos asignados a cada grupo viven dentro del rango 8100-8200.
-# El profesor asigna a cada grupo un bloque de 10 puertos (G1 → 8110-8119,
-# G2 → 8120-8129, ..., G9 → 8190-8199). El puerto 8100 queda reservado para
-# el coordinador del profesor.
+# ─── 1. Perfiles de red — registro REST ──────────────────────────────────────
+# El registro REST del aula se documenta en doc/registro_rest_para_clientes.md.
+# Cada agente público se inscribe al arrancar (POST /agentes), mantiene una
+# señal de vida periódica y se da de baja al apagarse. La Centralita consulta
+# el registro para descubrir agentes públicos de otros grupos (Hito 5).
 #
-# Cada grupo personaliza "host" y "puerto_base" según el PC del aula y el
-# bloque que le haya asignado el profesor.
-perfiles_a2a:
-  local:
-    # Ejecución en el PC del propio alumno; la Centralita escucha en localhost
-    # y los públicos también (útil para depurar antes de salir al aula).
-    host: "127.0.0.1"
-    puerto_base: 8110
-  laboratorio:
-    # Ejecución en el aula: los agentes públicos escuchan en la IP del PC.
-    # Cada alumno sustituye "192.168.1.11" por la IP real de su ordenador.
-    host: "192.168.1.11"
-    puerto_base: 8110
+# Perfiles disponibles:
+#   - local:    despliegue Docker local; permite probar en casa antes del
+#               examen sin acceso al aula (recomendado durante el desarrollo).
+#   - servidor: aula real; el registro y la IP de publicación se ajustan a la
+#               red del aula.
+red:
+  perfil_activo: "local"             # "local" | "servidor"
 
-# Perfil A2A activo (cambiar según el entorno de ejecución)
-perfil_a2a_activo: "local"
-
-
-# ─── 2. Agentes A2A del sistema ──────────────────────────────────────────────
-# Regla de visibilidad (ver doc/AGENTES_A2A.md §1.1):
-#   • La Centralita 112 es SIEMPRE pública (obligatoria).
-#   • De los cuatro especialistas (Bomberos, Sanitario, Policía, Servicios
-#     Municipales), el grupo elige DOS como públicos y los otros DOS quedan
-#     privados. Total por grupo: 3 públicos + 2 privados.
-#   • La elección debe justificarse en la memoria.
-#
-# Los públicos escuchan en host=<perfiles_a2a.*.host> (alcanzables desde
-# otros PC del aula y registrados en sinbad2.ujaen.es).
-# Los privados escuchan en host=localhost (sólo procesos del propio PC).
-#
-# El ejemplo siguiente muestra la combinación {Bomberos, Sanitario} pública
-# y {Policía, Municipal} privada. Cada grupo cambia los valores de
-# "visibilidad" según su decisión.
-agentes_a2a:
-  centralita:
-    visibilidad: "publica"           # OBLIGATORIA — no editar
-    puerto_offset: 0                 # puerto = puerto_base + 0 = 8110
-    card: "agent_cards/card_centralita.json"
-    modulo: "agentes.agente_centralita"
-    clase: "AgenteCentralita"
-    activo: true
-
-  bomberos:
-    visibilidad: "publica"           # decisión del grupo (ejemplo)
-    puerto_offset: 1                 # 8111
-    card: "agent_cards/card_bomberos.json"
-    modulo: "agentes.agente_bomberos"
-    clase: "AgenteBomberos"
-    activo: true
-
-  sanitario:
-    visibilidad: "publica"           # decisión del grupo (ejemplo)
-    puerto_offset: 2                 # 8112
-    card: "agent_cards/card_sanitario.json"
-    modulo: "agentes.agente_sanitario"
-    clase: "AgenteSanitario"
-    activo: true
-
-  policia:
-    visibilidad: "privada"           # decisión del grupo (ejemplo)
-    puerto_offset: 3                 # 8113
-    card: null                       # los privados no publican tarjeta
-    modulo: "agentes.agente_policia"
-    clase: "AgentePolicia"
-    activo: true
-
-  municipal:
-    visibilidad: "privada"           # decisión del grupo (ejemplo)
-    puerto_offset: 4                 # 8114
-    card: null                       # los privados no publican tarjeta
-    modulo: "agentes.agente_municipal"
-    clase: "AgenteMunicipal"
-    activo: true
-
-
-# ─── 3. Configuración interna de la Centralita ───────────────────────────────
-# La Centralita es el único agente del grupo que conoce las URL de los
-# privados (que no se publican en el registro). Aquí se enumeran los
-# privados con su URL local. El lanzador main.py puede generar este bloque
-# automáticamente a partir de "agentes_a2a", pero se mantiene explícito
-# para que el alumno sepa qué información necesita la Centralita.
-centralita:
-  privados:
-    - rol: "policia"
-      url: "http://127.0.0.1:8113"
-    - rol: "municipal"
-      url: "http://127.0.0.1:8114"
-
-
-# ─── 4. Perfiles del modelo de lenguaje (LLM) ────────────────────────────────
-# Tres opciones (ver doc/ARQUITECTURA.md §5.3):
-#   • ollama_local      — Ollama en Docker en un PC del aula (baja latencia).
-#   • ollama_servidor   — Ollama en sinbad2ia.ujaen.es (compartido por la
-#                          asignatura; modelos grandes; riesgo de saturación).
-#   • gemini            — API de Gemini en la nube; opción por defecto en la
-#                          prueba evaluativa para garantizar EQUIDAD: todos
-#                          los grupos consumen exactamente el mismo modelo.
-#
-# IMPORTANTE: para usar Gemini hay que exportar previamente la variable de
-# entorno indicada en api_key_env. Sin esa variable, la conexión fallará.
-perfiles_llm:
-  ollama_local:
-    base_url: "http://localhost:11434"
-    modelo: "ollama/llama3.2:3b"
-  ollama_servidor:
-    base_url: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "ollama/llama3:8b"
-  gemini:
-    api_key_env: "GOOGLE_API_KEY"    # variable de entorno con la clave
-    modelo: "gemini/gemini-2.5-flash"
-
-# Perfil LLM activo (cambiar según el entorno; "gemini" es el por defecto
-# en la prueba evaluativa).
-perfil_llm_activo: "gemini"
-
-
-# ─── 5. Servicio REST de registro de agentes ─────────────────────────────────
-# Hospedado por el profesor DENTRO del mismo contenedor Docker que el
-# servidor XMPP (Prosody), tanto en sinbad2.ujaen.es como en el
-# docker-compose que se entrega con el proyecto. Cada agente público se da
-# de alta al arrancar (POST /agentes), mantiene un heartbeat periódico y se
-# da de baja al apagarse (DELETE /agentes/id/{id}). El descubrimiento se
-# hace siempre por categoría con GET /agentes/{rol}.
-#
-# Cambiar perfil_activo para alternar entre el registro local (desarrollo,
-# arrancado por docker-compose) y el del aula (sinbad2.ujaen.es) sin tocar
-# código. Misma imagen Docker en ambos entornos, sólo cambia la URL.
-#
-# Ver doc/ARQUITECTURA.md §5.4 y doc/discusion_servicio_registro_rest.md.
-registro:
-  perfil_activo: "servidor"          # "local" | "servidor"
-  proyecto: "villa-olivar"           # namespace del servidor multi-proyecto:
-                                     # debe coincidir con una clave declarada
-                                     # en proyectos.yaml del servidor.
   perfiles:
     local:
-      base_url: "http://localhost:8020"
+      registro_central: "http://localhost:8020"
+      tiempo_espera_segundos: 30
     servidor:
-      base_url: "http://sinbad2.ujaen.es:8020"
-  heartbeat_segundos: 30             # frecuencia de los heartbeats
-  ttl_segundos: 90                   # TTL antes de baja automática (3 × heartbeat)
-  timeout_segundos: 5                # timeout HTTP de las llamadas al registro
+      registro_central: "http://sinbad2.ujaen.es:8020"
+      tiempo_espera_segundos: 60
+
+  proyecto: "villa-olivar"           # espacio de nombres del registro
+                                     # multiproyecto; debe coincidir con una
+                                     # clave declarada en el servidor.
+  heartbeat_segundos: 30             # frecuencia de la señal de vida
+  ttl_segundos: 90                   # margen antes de la baja automática
+
+
+# ─── 2. Capa A2A — transporte HTTP ───────────────────────────────────────────
+# `host_por_defecto` es la interfaz en la que escuchan los agentes PÚBLICOS y
+# la dirección que publican en su tarjeta de agente. En desarrollo basta con
+# `127.0.0.1`; el día del examen se sustituye por la IP privada del PC del
+# aula para que otros grupos puedan alcanzarlos.
+#
+# Los agentes PRIVADOS escuchan siempre en `host_privados` (`127.0.0.1`):
+# solo son alcanzables por procesos del propio PC, nunca desde el aula.
+a2a:
+  host_por_defecto: "127.0.0.1"      # IP del PC del aula el día del examen
+  host_privados: "127.0.0.1"         # los privados nunca salen del PC
+  ruta_agent_card: "/.well-known/agent.json"
+
+
+# ─── 3. Perfiles del modelo de lenguaje (LLM) ────────────────────────────────
+# El razonamiento de cada agente reutiliza el LLM del Nivel 2 a través de ADK.
+# El lanzador inyecta el perfil activo en cada agente; la subclase construye
+# con él su `LlmAgent`.
+#
+# Perfiles disponibles (ver doc/ARQUITECTURA.md §5.3):
+#   - ollama_local:    Ollama en Docker local (baja latencia).
+#   - ollama_servidor: Ollama en sinbad2ia.ujaen.es (modelos grandes).
+#   - gemini:          API de Gemini en la nube; opción por defecto en la
+#                      prueba evaluativa para garantizar EQUIDAD entre grupos.
+#
+# IMPORTANTE: para usar Gemini hay que exportar previamente la variable de
+# entorno indicada en `api_key_env`. Sin esa variable, la conexión fallará.
+llm:
+  perfil_activo: "gemini"            # "ollama_local" | "ollama_servidor" | "gemini"
+
+  perfiles:
+    ollama_local:
+      base_url: "http://localhost:11434"
+      modelo: "ollama/llama3.2:3b"
+      timeout_segundos: 120
+    ollama_servidor:
+      base_url: "http://sinbad2ia.ujaen.es:8050"
+      modelo: "ollama/llama3:8b"
+      timeout_segundos: 180
+    gemini:
+      api_key_env: "GOOGLE_API_KEY"  # variable de entorno con la clave de API
+      modelo: "gemini/gemini-2.5-flash"
+      timeout_segundos: 120
+
+
+# ─── 4. Lanzamiento — comportamiento de main.py ──────────────────────────────
+lanzamiento:
+  archivo_agentes: "agents.yaml"     # fichero con la definición de los agentes
+  orden_aleatorio: true              # barajar el orden de arranque (deliberado:
+                                     # un SMA bien diseñado no depende del orden
+                                     # de arranque de los agentes).
+  pausa_entre_agentes: 0.5           # segundos de pausa entre arranques
+
+
+# ─── 5. Parámetros generales del sistema ─────────────────────────────────────
+sistema:
+  nivel_log: "INFO"                  # DEBUG | INFO | WARNING | ERROR

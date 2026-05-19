@@ -16,10 +16,11 @@ aiohttp
 litellm
 pydantic>=2.0
 
-# ─── Nivel 3 (nuevas) ────────────────────────────────────────────────────────
-a2a-sdk[http-server]              # SDK del protocolo A2A con servidor HTTP
-uvicorn                           # Servidor ASGI para A2A
-starlette                         # Framework web (dependencia de a2a-sdk)
+# ─── Nivel 3 (A2A sobre HTTP) ─────────────────────────────────────────────────
+# El transporte A2A (servidor HTTP y despacho JSON-RPC) se construye con
+# aiohttp, ya listado en el Nivel 2. No se usa a2a-sdk: su servidor solo
+# reconoce el método "message/send", mientras que el supervisor del Nivel 3
+# emplea "tasks/send" (véase doc/guia_base_agente_a2a.md §4).
 google-generativeai               # Cliente de la API de Gemini (perfil LLM "gemini")
 
 # ─── Pruebas ──────────────────────────────────────────────────────────────────

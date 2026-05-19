@@ -1,84 +1,105 @@
 # Guía de uso de `agentes/base_agente_a2a.py`
 
-## Cómo construir los cinco agentes A2A del Nivel 3 sobre el esqueleto común
+## Cómo construir los cinco agentes A2A del Nivel 3 sobre la clase base común
 
-Esta guía describe cómo el alumno debe **completar el esqueleto
-`agentes/base_agente_a2a.py`** de la rama `desarrollo-nivel3` y
-cómo **derivar de él los cinco agentes** del sistema Villa Olivar
-(Centralita, Bomberos, Sanitario, Policía y Servicios
-Municipales) para que **procesen correctamente las tareas A2A**
-que les llegan del supervisor del profesor y de otras Centralitas.
+Esta guía describe cómo **derivar los cinco agentes** del sistema
+Villa Olivar (Centralita, Bomberos, Sanitario, Policía y Servicios
+Municipales) de la clase base `BaseAgenteA2A` de la rama
+`desarrollo-nivel3`, de modo que **procesen correctamente las
+tareas A2A** que les envía el supervisor del profesor y otras
+Centralitas.
 
-La guía también fija **convenciones de nombres y firmas** que
-hacen que, llegado el examen, la adaptación al esqueleto
-alternativo `factoria.AgenteA2A` de la rama `examen-alumno` sea
-**mecánica** (cambiar la clase base y poco más). Ese camino corto
-está descrito en
-[`doc/GUIA_FACTORIA_NIVEL3.md`](GUIA_FACTORIA_NIVEL3.md) de la
-rama `examen-alumno`.
+La clase base ya está completa: aporta el transporte HTTP y el
+despacho del protocolo. El trabajo del grupo es **escribir las
+cinco subclases**, una por agente. La guía también fija las
+convenciones de nombres y firmas que hacen que, llegado el examen,
+la adaptación al esqueleto alternativo `factoria.AgenteA2A` de la
+rama `examen-alumno` sea **mecánica**: cambiar la clase base y poco
+más. Ese camino corto está descrito en
+[`doc/GUIA_FACTORIA_NIVEL3.md`](GUIA_FACTORIA_NIVEL3.md) de la rama
+`examen-alumno`.
 
 ---
 
-## 1. Papel del esqueleto en la arquitectura
+## 1. Papel de la clase base en la arquitectura
 
 `BaseAgenteA2A` ocupa el lugar marcado en el §4.2 de
-[`ARQUITECTURA.md`](ARQUITECTURA.md): la **composición ADK + A2A**
-que es común a los cinco agentes. Sobre la pila documentada allí:
+[`ARQUITECTURA.md`](ARQUITECTURA.md): la **composición de
+transporte y despacho** común a los cinco agentes.
 
-![Arquitectura interna de un agente del Nivel 3 — cuatro capas (Transporte, Ejecución, Razonamiento, Dominio)](img/arquitectura_nivel3_capas.svg)
+![Arquitectura interna de un agente del Nivel 3](img/arquitectura_nivel3_capas.svg)
 
-`BaseAgenteA2A` cubre las **dos capas superiores** (Transporte y
-Ejecución) y deja a cada subclase la responsabilidad de **aportar
-su Razonamiento**: el `LlmAgent`, sus `FunctionTool`, su prompt y
-el método de entrada que orquesta la respuesta a una alerta.
+La frontera de responsabilidades es estricta:
+
+- `BaseAgenteA2A` cubre las **dos capas superiores** —Transporte y
+  Despacho—: arranca el servidor HTTP, interpreta la envoltura
+  JSON-RPC, encamina los métodos del protocolo, valida la entrada
+  contra el contrato y compone la `Task` de respuesta.
+- Cada **subclase concreta** aporta las **dos capas inferiores**
+  —Razonamiento y Dominio—: construye su `LlmAgent` de ADK con sus
+  `FunctionTool` y su instrucción de sistema, e implementa el
+  método que resuelve la alerta.
 
 Esta separación es la razón por la que la migración a la factoría
-es trivial: si el alumno respeta la frontera (Transporte/Ejecución
-en la base, Razonamiento/Dominio en la subclase), basta sustituir
-la clase base para cambiar de infraestructura sin tocar la
-lógica.
+del examen es trivial: si el grupo respeta la frontera
+(Transporte/Despacho en la base, Razonamiento/Dominio en la
+subclase), basta sustituir la clase base para cambiar de
+infraestructura sin tocar la lógica del agente.
+
+> **Aviso importante sobre el transporte.** A diferencia de lo que
+> se hizo en el Guión 9, la clase base **no usa la clase
+> `A2AStarletteApplication` de `a2a-sdk`**. El motivo se explica en
+> el §4.1 y es la causa de que el agente del Guión 9, tal cual, no
+> aceptaría las tareas del supervisor del Nivel 3. La base monta el
+> servidor con `aiohttp` y despacha el protocolo con código propio,
+> igual que la factoría `factoria.AgenteA2A` del examen.
 
 ---
 
-## 2. Qué hace el esqueleto y qué tienes que escribir tú
+## 2. Qué te da la base y qué escribes tú
 
-### 2.1. Lo que asume la base (rellenando los `TODO`)
+### 2.1. Lo que la base ya resuelve (no hay que tocarlo)
 
-Cuando termines de implementar `agentes/base_agente_a2a.py`, la
-clase `BaseAgenteA2A` deberá ocuparse de:
+La clase `BaseAgenteA2A` se ocupa, sin que el grupo escriba nada,
+de:
 
-- Construir el `LlmAgent` de ADK con la instrucción de
-  `prompts/{rol}.txt` y las `FunctionTool` de
-  `herramientas/{rol}.py`.
-- Construir el `AgentExecutor` que traduce `Task` A2A a sesiones
-  ADK y viceversa.
-- Construir el `A2AStarletteApplication` que expone el extremo
-  HTTP (`POST /a2a`) y la Agent Card en
+- Arrancar un servidor `aiohttp` en el `host:puerto` declarado en
+  `agents.yaml` y apagarlo ordenadamente.
+- Publicar la tarjeta de agente (Agent Card) en
   `GET /.well-known/agent.json`.
-- Cargar la Agent Card desde la `EspecificacionAgente` (no desde
-  un JSON suelto: ver §6).
-- Configurar el modelo LLM a partir del perfil activo de
-  `config.yaml` (Ollama local, Ollama servidor o Gemini).
-- Arrancar `uvicorn` sobre `host:puerto` cuando se invoca
-  `arrancar()` y apagarlo limpiamente en `detener()`.
-- Si el agente es público, dar de alta en el registro REST,
-  mantener el *heartbeat* y dar de baja al cerrar (§9).
+- Atender `POST /` y **despachar** entre `tasks/send`,
+  `tasks/get`, `tasks/sendSubscribe` y los manejadores adicionales
+  que registre la subclase.
+- Interpretar la envoltura JSON-RPC y devolver los códigos de
+  error `-32700`, `-32600` y `-32601` cuando proceda.
+- Localizar la `AlertaEmergencia` en la `Part` de datos del
+  mensaje y **validarla** contra
+  `contrato.alerta_emergencia.AlertaEmergencia`.
+- Invocar `manejar_alerta(alerta)` con la alerta ya validada.
+- Envolver el `InformeResolucion` devuelto en una `Task` con
+  estado `completed` y su artefacto de datos.
+- Traducir **cualquier excepción no controlada** de la subclase a
+  una `Task` con estado `failed` y un mensaje descriptivo.
 
 ### 2.2. Lo que aporta cada subclase
 
 Cada agente concreto (Centralita, Bomberos, …) escribe:
 
-1. Su `__init__`, que invoca al de la base y construye el
-   `LlmAgent` específico del rol (tools + prompt).
-2. El método `manejar_alerta(self, alerta: AlertaEmergencia)
-   -> InformeResolucion`, que es **el único punto de entrada
-   funcional** del agente.
-3. Opcionalmente, *handlers* para métodos JSON-RPC ajenos al
-   núcleo A2A (Contract Net en el Hito 4 — ver §8).
-4. Opcionalmente, una sobreescritura de `construir_agent_card`
+1. Su `__init__`, que invoca al de la base con
+   `super().__init__(especificacion)` y construye el `LlmAgent`
+   específico del rol (sus `FunctionTool` y su prompt).
+2. El método
+   `async def manejar_alerta(self, alerta: AlertaEmergencia) -> InformeResolucion`,
+   que es **el único punto de entrada funcional** del agente.
+3. Opcionalmente, una sobreescritura de `construir_agent_card`
    para enriquecer las habilidades publicadas.
+4. Opcionalmente, manejadores para métodos JSON-RPC ajenos al
+   núcleo A2A (Contract Net, Hito 4 — véase §8).
+5. Opcionalmente, una sobreescritura de `arrancar` / `detener`
+   para inscribirse en el registro REST si el agente es público
+   (§9).
 
-Todo lo demás (servidor, dispatcher, traducción de la `Task`,
+Todo lo demás (servidor, despacho, traducción de la `Task`,
 respuesta JSON-RPC) lo pone la base.
 
 ---
@@ -86,198 +107,243 @@ respuesta JSON-RPC) lo pone la base.
 ## 3. Convenciones que preservan la migración futura
 
 La rama `examen-alumno` impone unos nombres y firmas en su
-factoría. Si tu esqueleto del Nivel 3 los respeta, **el día del
-examen solo cambiarás la línea de la clase base**. Las
-convenciones obligatorias son:
+factoría. Si tus subclases los respetan, **el día del examen solo
+cambiarás la línea de la clase base**. Las convenciones
+obligatorias son:
 
 | Pieza                            | Convención obligatoria                                                           |
 |----------------------------------|----------------------------------------------------------------------------------|
+| Clase base                       | `BaseAgenteA2A` (esta rama) o `factoria.AgenteA2A` (rama del examen)            |
 | Método de entrada del agente     | `async def manejar_alerta(self, alerta: AlertaEmergencia) -> InformeResolucion` |
-| Tipo de la entrada               | Instancia validada de `contrato.alerta_emergencia.AlertaEmergencia`              |
-| Tipo de la salida                | Instancia validada de `contrato.informe_resolucion.InformeResolucion`            |
-| Registro de handlers extra       | `self.registrar_handler("contract_net/cfp", self._handler_cfp)`                  |
-| Ciclo de vida                    | `async def arrancar(self)` y `async def detener(self)`, con `await super().…`    |
-| Composición de la Agent Card     | `def construir_agent_card(self) -> AgentCard` (subclase la sobrescribe)          |
-| Configuración por agente         | Se inyecta como `EspecificacionAgente` leída de `config/agents.yaml`             |
+| Tipo de la entrada               | Instancia validada de `contrato.alerta_emergencia.AlertaEmergencia`             |
+| Tipo de la salida                | Instancia validada de `contrato.informe_resolucion.InformeResolucion`          |
+| Configuración por agente         | Se inyecta como `EspecificacionAgente` leída de `agents.yaml`                   |
+| Registro de manejadores extra    | `self.registrar_handler("contract_net/cfp", self._handler_cfp)`                 |
+| Composición de la Agent Card     | `def construir_agent_card(self) -> AgentCard` (la subclase la sobrescribe)      |
+| Ciclo de vida                    | `async def arrancar(self)` y `async def detener(self)`, con `await super().…`   |
 
 > **Importante.** Dentro de la subclase, **nunca devuelvas un
 > `dict`** desde `manejar_alerta`: devuelve una instancia del
-> modelo Pydantic `InformeResolucion`. La validación impide que
-> un campo mal escrito viaje al supervisor y se contabilice como
-> tarea fallida.
+> modelo Pydantic `InformeResolucion`. La validación impide que un
+> campo mal escrito viaje al supervisor y se contabilice como
+> tarea inválida.
+
+`BaseAgenteA2A` y `factoria.AgenteA2A` ofrecen a la subclase
+**exactamente la misma interfaz** (`manejar_alerta`,
+`construir_agent_card`, `registrar_handler`, `arrancar`,
+`detener`, atributo `especificacion`). Esa es la garantía de que
+el cuerpo de tus cinco agentes no cambia al migrar.
 
 ---
 
-## 4. Implementar el esqueleto: del `TODO` al método operativo
+## 4. La arquitectura del transporte: aiohttp y despacho propio
 
-El fichero `agentes/base_agente_a2a.py` ya contiene la
-**estructura** del `__init__` con los pasos marcados como `TODO`.
-Esta sección guía la implementación de cada uno **manteniendo
-visible la frontera entre lo común y lo específico del rol**.
+Aunque la subclase no necesita tocar el transporte, conviene
+comprenderlo: es lo que distingue a este proyecto del Guión 9 y la
+causa de la duda más frecuente del Nivel 3.
 
-### 4.1. `__init__` — composición de la pila ADK + A2A
+### 4.1. Por qué la base no usa `A2AStarletteApplication`
 
-```python
-def __init__(self, especificacion: EspecificacionAgente) -> None:
-    self.especificacion = especificacion
-    self.rol = especificacion.rol
-    self.host = especificacion.host
-    self.puerto = especificacion.puerto
+El protocolo A2A ha tenido dos generaciones de nombres de método
+para una misma operación —enviar una tarea a un agente—:
 
-    self.instruction = self._cargar_instruccion()
-    self.tools = self._cargar_herramientas()
-    self.llm_agent = LlmAgent(
-        name=f"{self.rol}_villa_olivar",
-        instruction=self.instruction,
-        tools=self.tools,
-        model=self._configurar_modelo(),
-    )
-    self.executor = AgentExecutor(self.llm_agent)
-    self.agent_card = self.construir_agent_card()
-    self.app = A2AStarletteApplication(
-        executor=self.executor,
-        agent_card=self.agent_card,
-    )
-    self._handlers_extra: dict[str, Callable] = {}
-```
+| Generación del protocolo | Enviar una tarea | Enviar con transmisión continua (*streaming*) |
+|--------------------------|------------------|-----------------------------------------------|
+| A2A inicial (heredada)   | `tasks/send`     | `tasks/sendSubscribe`                         |
+| A2A vigente              | `message/send`   | `message/stream`                              |
 
-Conviene **separar en métodos privados** las cuatro
-operaciones de carga (`_cargar_instruccion`,
-`_cargar_herramientas`, `_configurar_modelo`,
-`construir_agent_card`). Así una subclase puede sobrescribir
-cualquiera de ellas sin tocar el `__init__`.
+El **supervisor del profesor** y el contrato del Nivel 3
+([`contrato_supervisor_nivel3.md`](contrato_supervisor_nivel3.md)
+§3 y §5) emplean la generación heredada: envían `tasks/send`. En
+cambio, la clase `A2AStarletteApplication` de `a2a-sdk` 0.3.x
+—la que se usó en el Guión 9— implementa la generación vigente y
+**solo reconoce `message/send`**.
 
-### 4.2. `_cargar_instruccion` y `_cargar_herramientas`
+La consecuencia es decisiva. `A2AStarletteApplication` examina el
+campo `method` de la envoltura JSON-RPC y, si no lo encuentra en
+su tabla interna, responde con el error `-32601` («método no
+encontrado») **antes de invocar ningún manejador**. Es decir: un
+agente montado sobre `A2AStarletteApplication` rechazaría todas
+las tareas del supervisor, por muy bien escrito que estuviese el
+resto del código. Personalizar el manejador no lo arregla: el
+rechazo ocurre una capa más arriba.
 
-Estas dos cargas son **idénticas para los cinco agentes** y
-deben vivir en la base:
+Por eso `BaseAgenteA2A` **construye el servidor con `aiohttp` y
+despacha el protocolo con código propio**. Es la misma decisión
+que toma la factoría `factoria.AgenteA2A` del examen. El catálogo
+de causas por las que un agente «no acepta tareas» está en
+[`doc/resolucion_a2a_porque_no_acepta_tareas.md`](resolucion_a2a_porque_no_acepta_tareas.md)
+de la rama `examen-alumno`.
 
-```python
-def _cargar_instruccion(self) -> str:
-    ruta = Path(f"prompts/{self.rol}.txt")
-    if not ruta.is_file():
-        raise FileNotFoundError(
-            f"Falta el prompt del rol '{self.rol}' en {ruta}."
-        )
-    return ruta.read_text(encoding="utf-8")
+### 4.2. Las dos rutas del agente
 
+El método `_construir_aplicacion` de la base declara una
+`web.Application` de `aiohttp` con exactamente dos rutas:
 
-def _cargar_herramientas(self) -> list[FunctionTool]:
-    # Convención: cada rol expone una función `herramientas_<rol>()`
-    # en herramientas/{rol}.py que devuelve la lista de FunctionTool.
-    modulo = importlib.import_module(f"herramientas.{self.rol}")
-    constructor = getattr(modulo, f"herramientas_{self.rol}")
-    return constructor()
-```
+- `GET /.well-known/agent.json` → sirve la tarjeta de agente.
+- `POST /` → extremo (*endpoint*) JSON-RPC del protocolo A2A.
 
-### 4.3. `_configurar_modelo` — perfiles Ollama y Gemini
+El extremo JSON-RPC es la raíz (`/`). La tarjeta de agente
+publica esa misma URL en su campo `url`, de modo que cualquier
+cliente que descubra al agente sepa adónde enviar las tareas.
 
-Selecciona el modelo según `self.config_llm` (perfil activo de
-`config/config.yaml`). Si el perfil exige una clave de API, se
-valida la variable de entorno **antes** de arrancar el agente:
+### 4.3. El despacho de métodos JSON-RPC
 
-```python
-def _configurar_modelo(self) -> Any:
-    if "api_key_env" in self.config_llm:
-        nombre_var = self.config_llm["api_key_env"]
-        if not os.environ.get(nombre_var):
-            raise RuntimeError(
-                f"Variable de entorno '{nombre_var}' no definida. "
-                f"Configura la clave de API antes de arrancar el agente."
-            )
-        return Gemini(model=self.config_llm["modelo"])
-    # Ollama (local o servidor): se diferencia por base_url.
-    return LiteLlm(
-        model=self.config_llm["modelo"],
-        base_url=self.config_llm["base_url"],
-    )
-```
+El corazón del transporte es `_manejar_post_jsonrpc`. Su trabajo
+es el que en el Guión 9 hacía `A2AStarletteApplication`:
 
-### 4.4. `construir_agent_card` — Agent Card por código
+1. Interpreta el cuerpo de la petición como JSON. Si no es JSON
+   válido → error `-32700`.
+2. Lee el campo `method`. Si falta → error `-32600`.
+3. Encamina el método hacia su procesador:
+   - `tasks/send` → `_procesar_tasks_send`.
+   - `tasks/get` → `_procesar_tasks_get`.
+   - `tasks/sendSubscribe` → `_procesar_tasks_send_subscribe`.
+   - un método registrado con `registrar_handler` → su manejador.
+   - cualquier otro → error `-32601`.
 
-La Agent Card **no se mantiene como JSON suelto** en
-`agent_cards/`. Se construye en código a partir de la
-`EspecificacionAgente` para que cambiar el host o el puerto en
-`config/agents.yaml` baste sin tocar nada más:
+Los **códigos de error normalizados** de JSON-RPC 2.0 que el
+agente puede devolver son:
 
-```python
-def construir_agent_card(self) -> AgentCard:
-    return AgentCard(
-        name=f"{self.rol}_villa_olivar",
-        description=self.especificacion.descripcion,
-        url=f"http://{self.host}:{self.puerto}",
-        version="1.0.0",
-        capabilities=Capacidades(streaming=True, pushNotifications=False),
-        skills=self._habilidades_por_defecto(),
-    )
-```
+| Código   | Significado            | Cuándo lo emite la base                                  |
+|----------|------------------------|----------------------------------------------------------|
+| `-32700` | JSON mal formado       | El cuerpo de la petición no es JSON válido               |
+| `-32600` | Petición inválida      | Falta el campo `method` en la envoltura                  |
+| `-32601` | Método no encontrado   | El `method` no es ninguno de los reconocidos             |
+| `-32000` | Error del servidor     | Excepción no controlada de un manejador registrado       |
 
-Una subclase que quiera publicar habilidades específicas
-sobrescribe `construir_agent_card` y añade su propia lista de
-`Habilidad`. La base no impone una lista mínima más allá de los
-campos del contrato (§2 de [`PROTOCOLO_A2A.md`](PROTOCOLO_A2A.md)).
+Un `tasks/send` que llega bien pero cuya alerta no valida, o cuyo
+`manejar_alerta` lanza una excepción, **no produce un objeto
+`error`**: produce una `Task` con estado `failed` dentro de
+`result` (la petición se atendió; lo que falló es la tarea).
 
-### 4.5. Despacho de métodos: el extremo `POST /a2a`
+### 4.4. El viaje de un `tasks/send` hasta `manejar_alerta`
 
-El `AgentExecutor` que construye la base recibe la `Task`,
-extrae el `DataPart`, lo valida contra
-`contrato.alerta_emergencia.AlertaEmergencia` y delega en
-`self.manejar_alerta(alerta)`. La forma estándar del despacho
-en el `execute()` del executor es:
+Este es el recorrido completo del mensaje del supervisor, que la
+base implementa íntegramente:
 
-```python
-async def execute(self, context: RequestContext, queue: EventQueue) -> None:
-    # 1. Extraer el payload del primer mensaje de la Task.
-    payload = context.message.parts[0].root.data
-    # 2. Validar con Pydantic — punto único de fallo controlado.
-    alerta = AlertaEmergencia.model_validate(payload)
-    # 3. Delegar en la subclase: la única línea específica del rol.
-    informe = await self._agente.manejar_alerta(alerta)
-    # 4. Empaquetar el InformeResolucion como artefacto `data`
-    #    y cerrar la Task con estado `completed`.
-    await self._emitir_completado(queue, informe)
-```
+1. El supervisor envía `POST /` con la envoltura JSON-RPC
+   (`method: "tasks/send"`, `params.message.parts[0].type:
+   "data"`).
+2. `_manejar_post_jsonrpc` valida la envoltura y encamina el
+   método hacia `_procesar_tasks_send`.
+3. `_extraer_datos_alerta` localiza la `Part` de tipo `data` del
+   mensaje y devuelve su contenido.
+4. La base valida ese contenido contra `AlertaEmergencia`. Si no
+   valida → `Task` con estado `failed`.
+5. La base invoca `await self.manejar_alerta(alerta)`.
+6. La respuesta se empaqueta:
+   - Éxito → `Task` con `status: completed` y un artefacto de
+     datos con el `InformeResolucion` serializado.
+   - Excepción no controlada → `Task` con `status: failed` y el
+     mensaje de la excepción.
+7. El supervisor recibe la `Task` final como respuesta JSON-RPC.
 
-Mantener el `try/except` que traduce **cualquier excepción no
-controlada** a una `Task` con estado `failed` y `error.message`
-descriptivo es responsabilidad de la base: la subclase no debe
-tener que envolver su `manejar_alerta` en *try/except* defensivos.
+Lo único que la subclase aporta a este flujo es el **paso 5**;
+todo lo demás vive en la base.
+
+### 4.5. La tarjeta de agente por código
+
+La tarjeta de agente **no se mantiene como un fichero JSON
+suelto**. El método `construir_agent_card` de la base la compone
+en código a partir de la `EspecificacionAgente`, de modo que
+cambiar el host o el puerto en `agents.yaml` baste sin tocar nada
+más. La implementación por defecto publica una habilidad mínima;
+una subclase la sobrescribe para declarar las habilidades reales
+de su rol (§6).
 
 ---
 
-## 5. Crear un agente especialista — ejemplo Bomberos
+## 5. Adaptación desde el Guión 9
+
+El Guión 9 (`Lecturas/nivel 3/guion9-a2a-adk-ollama`) construyó un
+agente A2A + ADK + Ollama completo y en funcionamiento. El Nivel 3
+**reutiliza casi todo lo que allí se aprendió**; lo que cambia es
+solo la envoltura de transporte. Esta sección hace explícita la
+correspondencia para que el grupo entienda qué adapta y qué
+conserva.
+
+### 5.1. Correspondencia pieza a pieza
+
+| En el Guión 9                                                        | En este proyecto (Nivel 3)                                                |
+|----------------------------------------------------------------------|---------------------------------------------------------------------------|
+| `construir_aplicacion()` ensambla `A2AStarletteApplication` + `DefaultRequestHandler` (`src/agente_inteligente/a2a_server.py`) | `BaseAgenteA2A` monta el servidor con `aiohttp` y despacho propio; ya está hecho |
+| Método JSON-RPC `message/send`                                       | Método JSON-RPC `tasks/send`                                              |
+| `AgenteInteligenteExecutor(AgentExecutor)` con `execute()` y `cancel()` (`src/agente_inteligente/executor.py`) | `manejar_alerta(alerta)` en cada subclase                                 |
+| `execute()` extrae el texto de `context.message.parts` (un `TextPart`) | La base extrae la `AlertaEmergencia` de la `Part` de datos                |
+| `event_queue.enqueue_event(mensaje)` para devolver la respuesta      | `return InformeResolucion(...)` desde `manejar_alerta`                    |
+| `crear_agent_card()` (`src/agente_inteligente/agent_card.py`)        | `construir_agent_card()` en la base, sobrescribible por la subclase        |
+| `Runner` de ADK, `LlmAgent`, `InMemorySessionService`               | **Se conservan intactos**, dentro de `manejar_alerta`                     |
+
+### 5.2. Lo que cambia y lo que NO cambia
+
+**Cambia** solo la capa de transporte:
+
+- En el Guión 9, ensamblabas el servidor con `a2a-sdk`. Aquí el
+  servidor ya viene montado en `BaseAgenteA2A`; no escribes
+  `A2AStarletteApplication` ni `DefaultRequestHandler` ni
+  `AgentExecutor` ni arrancas `uvicorn`.
+- En el Guión 9, el cliente hablaba `message/send`. El supervisor
+  del Nivel 3 habla `tasks/send`; la base ya lo despacha.
+
+**No cambia** la capa de razonamiento:
+
+- El `LlmAgent` de ADK, sus `FunctionTool`, la instrucción de
+  sistema y el `Runner` que recorre los eventos del modelo son
+  **el mismo código** que escribiste en el Guión 9 y en el
+  Nivel 2. Ese código se traslada, sin modificar, al interior de
+  `manejar_alerta`.
+
+En resumen: del Guión 9 **se tira el andamiaje de `a2a-sdk` y se
+conserva todo el razonamiento de ADK**. La adaptación consiste en
+mover la llamada al `Runner` de ADK desde el `execute()` del
+`AgentExecutor` hasta el `manejar_alerta` de la subclase.
+
+---
+
+## 6. Crear un especialista — ejemplo Bomberos
 
 Con la base ya operativa, **cada especialista cabe en una clase
-corta**. La separación de responsabilidades es estricta: el
-agente concreto **no toca el servidor, el dispatcher ni la
-Agent Card**; solo aporta su `LlmAgent` y su `manejar_alerta`.
+corta**. El agente concreto no toca el servidor ni el despacho:
+solo aporta su `LlmAgent` y su `manejar_alerta`.
 
 ```python
 # agentes/agente_bomberos.py
-from agentes.base_agente_a2a import BaseAgenteA2A
+from agentes.base_agente_a2a import BaseAgenteA2A, EspecificacionAgente
 from contrato.alerta_emergencia import AlertaEmergencia
 from contrato.informe_actuacion import InformeActuacion
 from contrato.informe_resolucion import InformeResolucion
+
+from google.adk.agents import LlmAgent
+from herramientas.herramientas_bomberos import herramientas_bomberos
 
 
 class AgenteBomberos(BaseAgenteA2A):
     """Especialista de extinción y rescate."""
 
+    def __init__(self, especificacion: EspecificacionAgente) -> None:
+        # La base prepara el transporte.
+        super().__init__(especificacion)
+        # La subclase prepara el razonamiento. Este LlmAgent es,
+        # salvo el rol, el mismo que se montó en el Guión 9.
+        self._llm = LlmAgent(
+            name="bomberos_villa_olivar",
+            instruction=self._leer_prompt("bomberos"),
+            tools=herramientas_bomberos(),
+            model=self._configurar_modelo(),
+        )
+
     async def manejar_alerta(
         self,
         alerta: AlertaEmergencia,
     ) -> InformeResolucion:
-        # 1. El LlmAgent (ya construido por la base) decide la
-        #    actuación a partir de la alerta y de sus FunctionTool.
-        respuesta = await self.llm_agent.run_async(
-            alerta.model_dump_json(),
-        )
-        # 2. Validar la salida del LLM en el modelo del contrato.
-        #    Si el LLM ha devuelto algo no conforme, Pydantic lo
-        #    detecta aquí: la base traducirá la excepción a
-        #    `failed` con un mensaje claro.
-        actuacion = InformeActuacion.model_validate_json(respuesta.text)
-        # 3. Devolver siempre un InformeResolucion validado.
+        # 1. El LlmAgent decide la actuación a partir de la alerta
+        #    y de sus FunctionTool. La invocación al Runner de ADK
+        #    es la misma que se aprendió en el Guión 9.
+        actuacion: InformeActuacion = await self._razonar(alerta)
+        # 2. Devolver SIEMPRE un InformeResolucion validado: nunca
+        #    un dict. Si la salida del LLM no es conforme, Pydantic
+        #    lo detecta aquí y la base lo traducirá a `failed`.
         return InformeResolucion(
             id_emergencia=alerta.id_emergencia,
             estado_final="resuelta",
@@ -285,30 +351,33 @@ class AgenteBomberos(BaseAgenteA2A):
         )
 ```
 
-Tres observaciones importantes para que la migración al esquema
-de la factoría sea trivial:
+Observaciones para que la migración al examen sea trivial:
 
-- **No hay** `if __name__ == "__main__":` ni `uvicorn.run(...)`
-  dentro del módulo del agente. El arranque lo orquesta
-  `main.py` a partir de `config/agents.yaml`.
-- **No hay** `A2AStarletteApplication` ni `AgentExecutor` en
-  esta clase: pertenecen a la base.
+- **No hay** `if __name__ == "__main__":` ni `uvicorn.run(...)` ni
+  `A2AStarletteApplication` en esta clase. El arranque lo orquesta
+  `main.py` a partir de `agents.yaml`.
+- La capa de razonamiento (`_razonar`, `_configurar_modelo`,
+  `_leer_prompt`) es **código propio del grupo, reutilizado del
+  Nivel 2 y del Guión 9**. No pertenece a la base de transporte;
+  vive en la subclase o en un módulo auxiliar que la subclase
+  importe. Para el detalle de cómo se invoca el `Runner` de ADK,
+  consulta `src/agente_inteligente/executor.py` del Guión 9.
 - La salida es **una instancia** de `InformeResolucion`, no un
-  `dict`. Devolver un diccionario "que parece" un informe es la
+  `dict`. Devolver un diccionario «que parece» un informe es la
   primera causa de fallos en los tests del profesor.
 
 ---
 
-## 6. Crear la Centralita — orquestación de especialistas
+## 7. Crear la Centralita — orquestación de especialistas
 
-La Centralita es **ligeramente distinta** porque su
-`manejar_alerta` no resuelve la emergencia por sí sola: clasifica
-la alerta y reparte subtareas entre los especialistas
-correspondientes (propios y, en los Hitos 5-6, de otros grupos).
+La Centralita es **ligeramente distinta**: su `manejar_alerta` no
+resuelve la emergencia por sí sola; clasifica la alerta y reparte
+subtareas entre los especialistas correspondientes (propios y, en
+los Hitos 5-6, de otros grupos).
 
 ```python
 # agentes/agente_centralita.py
-from agentes.base_agente_a2a import BaseAgenteA2A
+from agentes.base_agente_a2a import BaseAgenteA2A, EspecificacionAgente
 from contrato.alerta_emergencia import AlertaEmergencia
 from contrato.informe_resolucion import InformeResolucion
 from cliente_pruebas.cliente_a2a import ClienteA2A
@@ -317,27 +386,26 @@ from cliente_pruebas.cliente_a2a import ClienteA2A
 class AgenteCentralita(BaseAgenteA2A):
     """Coordinador del grupo: recibe alertas y distribuye subtareas."""
 
-    def __init__(self, especificacion):
+    def __init__(self, especificacion: EspecificacionAgente) -> None:
         super().__init__(especificacion)
-        # Las URL de los especialistas privados se declaran en
-        # config/agents.yaml dentro del bloque parametros.privados,
-        # de modo que cambiar de perfil de red (local → aula) no
-        # obliga a tocar el código del agente.
+        # Las URL de los especialistas privados se declaran en el
+        # bloque `parametros` del agente en agents.yaml, de modo
+        # que cambiar de perfil de red no obligue a tocar código.
         self._privados: dict[str, str] = especificacion.parametros.get(
             "privados", {},
         )
+        self._clasificador = self._construir_clasificador()
 
     async def manejar_alerta(
         self,
         alerta: AlertaEmergencia,
     ) -> InformeResolucion:
-        # 1. Clasificar con el LlmAgent (ya construido por la base).
-        clasificacion = await self.llm_agent.run_async(
-            alerta.model_dump_json(),
-        )
-        especialistas = self._extraer_especialistas(clasificacion.text)
+        # 1. Clasificar con el LlmAgent (mismo código del Nivel 2).
+        especialistas = await self._clasificar(alerta)
 
-        # 2. Convocar a cada especialista por A2A.
+        # 2. Convocar a cada especialista por A2A. ClienteA2A envía
+        #    un `tasks/send` a la URL del especialista: es el mismo
+        #    protocolo que el supervisor usa contra esta Centralita.
         informes = []
         for rol in especialistas:
             url = self._url_para_rol(rol)
@@ -353,61 +421,32 @@ class AgenteCentralita(BaseAgenteA2A):
         )
 
     def _url_para_rol(self, rol: str) -> str:
-        if rol in self._privados:
-            return self._privados[rol]
-        # Públicos del grupo o de otros grupos: descubrir en el
-        # registro REST (Hitos 5-6, ver §9).
-        return self._descubrir_publico(rol)
+        # Privados: URL inyectada por agents.yaml. Públicos del
+        # grupo o de otros grupos: descubrir en el registro REST.
+        url = self._privados.get(rol, "")
+        if not url:
+            url = self._descubrir_publico(rol)
+        return url
 ```
 
-El bloque correspondiente en `config/agents.yaml` declara
-las URL privadas en `parametros`:
+El bloque correspondiente en `agents.yaml` declara las URL
+privadas en `parametros`:
 
 ```yaml
-- identificador: "centralita"
-  rol: "centralita"
-  visibilidad: "publico"
-  modulo: "agentes.agente_centralita"
-  clase: "AgenteCentralita"
-  host: "0.0.0.0"
-  puerto: 8110
-  activo: true
-  parametros:
-    privados:
-      policia:   "http://localhost:8140"
-      municipal: "http://localhost:8150"
+agentes:
+  - identificador: "centralita"
+    rol: "centralita"
+    visibilidad: "publico"
+    modulo: "agentes.agente_centralita"
+    clase: "AgenteCentralita"
+    host: "0.0.0.0"
+    puerto: 8110
+    activo: true
+    parametros:
+      privados:
+        policia:   "http://localhost:8140"
+        municipal: "http://localhost:8150"
 ```
-
----
-
-## 7. Procesar la `Task` A2A: del JSON-RPC al `manejar_alerta`
-
-Aunque la subclase no ve el detalle del transporte, conviene
-tener claro **el viaje completo** del primer mensaje del
-supervisor hasta `manejar_alerta`. El siguiente flujo lo asume y
-lo implementa la base (§4.5):
-
-1. El supervisor envía `POST /a2a` con cuerpo JSON-RPC
-   (`method: "tasks/send"`, `params.task.id: <uuid>`,
-   `params.message.parts[0].kind: "data"`).
-2. El `A2AStarletteApplication` valida la envoltura JSON-RPC:
-   - JSON mal formado → `-32700`.
-   - Falta `method` o `params` → `-32600`.
-   - `method` desconocido y sin handler registrado → `-32601`.
-3. El executor extrae el `DataPart` del primer mensaje y lo
-   valida contra el modelo `AlertaEmergencia` del contrato.
-4. La base invoca `await self.manejar_alerta(alerta)`.
-5. La respuesta se empaqueta:
-   - Éxito → `Task` con `status: completed`, artefacto `data`
-     conteniendo el `InformeResolucion` serializado.
-   - Excepción no controlada → `Task` con `status: failed`,
-     `error.code: -32000` y `error.message` con la excepción.
-6. El supervisor recibe la `Task` final como respuesta JSON-RPC
-   (modo síncrono `tasks/send`) o como stream SSE (modo
-   `tasks/sendSubscribe`, ver §10).
-
-Lo único que la subclase aporta a este flujo es el **paso 4**;
-todo lo demás vive en la base.
 
 ---
 
@@ -415,27 +454,16 @@ todo lo demás vive en la base.
 
 Contract Net añade `contract_net/cfp` (*Call For Proposal*) y
 `contract_net/award` (adjudicación). En lugar de modificar el
-dispatcher, la base ofrece un **registro de handlers**:
-
-```python
-# En la base
-def registrar_handler(
-    self,
-    metodo: str,
-    funcion: Callable[[dict], Awaitable[dict]],
-) -> None:
-    self._handlers_extra[metodo] = funcion
-```
-
-El dispatcher comprueba `self._handlers_extra` antes de
-devolver `-32601` para un método desconocido. Una subclase
-registra sus handlers en su `__init__`:
+despacho de la base, se usa el **registro de manejadores** que la
+base ofrece. Una subclase registra sus manejadores en el
+`__init__`:
 
 ```python
 class AgenteBomberos(BaseAgenteA2A):
 
-    def __init__(self, especificacion):
+    def __init__(self, especificacion: EspecificacionAgente) -> None:
         super().__init__(especificacion)
+        # ... construcción del LlmAgent ...
         self.registrar_handler("contract_net/cfp", self._handler_cfp)
         self.registrar_handler("contract_net/award", self._handler_award)
 
@@ -448,142 +476,120 @@ class AgenteBomberos(BaseAgenteA2A):
         return {"aceptado": True}
 ```
 
-La base se encarga de:
-
-- Parsear el JSON-RPC y extraer `params`.
-- Invocar al handler con `params` deserializado.
-- Envolver el `result` en la respuesta JSON-RPC del cliente.
-- Traducir cualquier excepción del handler a `-32000` con el
-  mensaje del fallo (HTTP 500).
-
-Esta misma firma (`registrar_handler(metodo, funcion)`) es la
-que expone la factoría del examen, así que los handlers de
-Contract Net se migran sin cambios.
+La base se encarga de interpretar el JSON-RPC, extraer `params`,
+invocar al manejador, envolver el `result` en la respuesta y
+traducir cualquier excepción del manejador a un error `-32000`.
+Esta misma firma (`registrar_handler(metodo, manejador)`) es la
+que expone la factoría del examen: los manejadores de Contract Net
+se migran sin cambios.
 
 ---
 
-## 9. Ciclo de vida: inscripción REST y *heartbeat*
+## 9. Ciclo de vida: inscripción REST y señal de vida
 
 Los métodos `arrancar` y `detener` de la base ejecutan el ciclo
-HTTP. La inscripción del agente público en el registro REST de
-Villa Olivar **no es automática**: se incorpora sobrescribiendo
-estos métodos en la subclase con la regla del `super()` al
-principio (alta tras arrancar HTTP) y al final (baja tras parar
-HTTP):
+HTTP (levantar y apagar el servidor `aiohttp`). La inscripción de
+un agente público en el registro REST de Villa Olivar **no es
+automática**: se incorpora sobrescribiendo estos métodos en la
+subclase, con la regla del `super()` al principio (alta tras
+arrancar el HTTP) y al final (baja tras parar el HTTP):
 
 ```python
-class AgenteBomberos(BaseAgenteA2A):
+class AgenteCentralita(BaseAgenteA2A):
 
     async def arrancar(self) -> None:
         await super().arrancar()
         if self.especificacion.visibilidad == "publico":
             await self._registrar_en_directorio()
-            self._tarea_heartbeat = asyncio.create_task(self._latir())
+            self._tarea_latido = asyncio.create_task(self._latir())
 
     async def detener(self) -> None:
         if self.especificacion.visibilidad == "publico":
-            self._tarea_heartbeat.cancel()
+            self._tarea_latido.cancel()
             await self._darse_de_baja()
         await super().detener()
 ```
 
-Los métodos `_registrar_en_directorio`, `_latir` y
-`_darse_de_baja` viven en
-[`descubrimiento/descubrimiento_a2a.py`](../descubrimiento) y
-encapsulan los `POST`, `PUT` y `DELETE` del registro REST
-descritos en
+Los métodos `_registrar_en_directorio`, `_latir` (la *señal de
+vida*, en inglés *heartbeat*) y `_darse_de_baja` se apoyan en el
+cliente del registro de [`descubrimiento/`](../descubrimiento) y
+encapsulan las peticiones REST descritas en
 [`registro_rest_para_clientes.md`](registro_rest_para_clientes.md).
-
-> Esta misma estructura (`super()` + alta condicionada a
-> visibilidad pública) es la que prescribe la factoría del
-> examen, así que las dos sobreescrituras viajan sin cambios al
-> esqueleto `factoria.AgenteA2A`.
 
 ---
 
 ## 10. Streaming SSE (Hito 6)
 
 El método `tasks/sendSubscribe` exige una respuesta **Server-Sent
-Events** con eventos parciales (`TaskStatusUpdateEvent`,
-`TaskArtifactUpdateEvent`) y un evento final con
-`final: true`. El esqueleto resuelve el caso síncrono
-(`tasks/send`) en el §4.5; la variante con streaming es **una
-sobreescritura** en la base que la subclase no necesita tocar:
+Events (SSE)** con eventos parciales de progreso y un evento
+final. La base deja `_procesar_tasks_send_subscribe` como **punto
+de extensión**: por defecto responde `-32601`. El grupo que aspire
+al Hito 6 sobrescribe ese método en su subclase para emitir SSE
+(las cabeceras están en la constante `CABECERAS_SSE` de la base).
 
-```python
-# En la base
-async def _procesar_tasks_send_subscribe(
-    self,
-    request: Request,
-) -> StreamingResponse:
-    # Genera eventos SSE conforme el LlmAgent emite outputs.
-    ...
-```
-
-La subclase sigue exponiendo **el mismo** `manejar_alerta`. Esto
-preserva el contrato: el día del examen, el supervisor decide si
-invoca `tasks/send` o `tasks/sendSubscribe` y el agente responde
-igual de bien con el mismo cuerpo de método de la subclase.
+La subclase sigue exponiendo **el mismo** `manejar_alerta`: el
+contrato no cambia. El día del examen, el supervisor decide si
+invoca `tasks/send` o `tasks/sendSubscribe`, y el agente responde
+igual de bien con el mismo cuerpo de método de dominio.
 
 ---
 
 ## 11. Convenciones que garantizan la migración trivial al examen
 
-Resumen accionable. Si tu código del Nivel 3 cumple estos siete
+Resumen accionable. Si tus cinco subclases cumplen estos siete
 puntos, **la rama del examen solo te pedirá cambiar la clase
 base**:
 
 1. La subclase **deriva de `BaseAgenteA2A`** (esta rama) o de
-   `factoria.AgenteA2A` (rama del examen). El resto del cuerpo
-   es idéntico.
+   `factoria.AgenteA2A` (rama del examen). El resto del cuerpo es
+   idéntico.
 2. El método de entrada se llama **siempre**
-   `async def manejar_alerta(self, alerta: AlertaEmergencia)
-   -> InformeResolucion`.
-3. La entrada es una instancia validada de `AlertaEmergencia` y
-   la salida una instancia validada de `InformeResolucion`.
-   **Nunca** un `dict`.
-4. Los métodos JSON-RPC extra (Contract Net) se registran con
-   `self.registrar_handler(metodo, funcion)` desde el `__init__`.
-5. El ciclo de vida usa `arrancar` / `detener` con `super()` y
+   `async def manejar_alerta(self, alerta: AlertaEmergencia) -> InformeResolucion`.
+3. La entrada es una instancia validada de `AlertaEmergencia` y la
+   salida una instancia validada de `InformeResolucion`. **Nunca**
+   un `dict`.
+4. El `__init__` recibe una `EspecificacionAgente` y llama a
+   `super().__init__(especificacion)` antes de construir su
+   `LlmAgent`.
+5. Los métodos JSON-RPC extra (Contract Net) se registran con
+   `self.registrar_handler(metodo, manejador)` desde el `__init__`.
+6. El ciclo de vida usa `arrancar` / `detener` con `super()` y
    condiciona la inscripción REST a
    `self.especificacion.visibilidad == "publico"`.
-6. La Agent Card se construye en código sobrescribiendo
-   `construir_agent_card`. **No** se mantienen JSON sueltos en
-   `agent_cards/`.
 7. El arranque del agente está en `main.py` a partir de
-   `config/agents.yaml`. **Ningún** módulo de `agentes/`
-   contiene `if __name__ == "__main__":` ni `uvicorn.run(...)`.
+   `agents.yaml`. **Ningún** módulo de `agentes/` contiene
+   `if __name__ == "__main__":`, `uvicorn.run(...)` ni
+   `A2AStarletteApplication`.
 
 ---
 
 ## 12. Errores frecuentes
 
+- **Reintroducir `A2AStarletteApplication`.** Si una subclase
+  vuelve a montar el servidor con `a2a-sdk` «como en el Guión 9»,
+  el agente dejará de reconocer `tasks/send` y rechazará todas las
+  tareas del supervisor con `-32601`. El transporte ya lo pone la
+  base; la subclase no monta servidores.
 - **Devolver un `dict` desde `manejar_alerta`.** La validación
   Pydantic es lo único que separa al agente de generar un
-  `InformeResolucion` malformado. Si vuelves un `dict`, el
+  `InformeResolucion` malformado. Si devuelves un `dict`, el
   supervisor lo marcará como tarea inválida.
 - **Construir la Agent Card cargando un JSON suelto.** Cualquier
-  cambio en `config/agents.yaml` (puerto, host, descripción)
-  obliga a editar también el JSON, y `url` en la tarjeta acaba
-  difiriendo de la `url_a2a` del registro. El contrato exige
-  coincidencia literal (§2 de
-  [`contrato_supervisor_nivel3.md`](contrato_supervisor_nivel3.md)).
-- **Arrancar `uvicorn` dentro del módulo del agente.** Esto
-  invalida la orquestación de `main.py` y, más adelante, impide
-  cambiar la clase base por la del examen sin reescribir el
-  agente.
+  cambio en `agents.yaml` (puerto, host, descripción) obligaría a
+  editar también el JSON, y la `url` de la tarjeta acabaría
+  difiriendo de la registrada. Sobrescribe `construir_agent_card`
+  y compón la tarjeta en código.
+- **Arrancar `uvicorn` dentro del módulo del agente.** Invalida
+  la orquestación de `main.py` e impide cambiar la clase base por
+  la del examen sin reescribir el agente.
 - **Omitir la inscripción REST en agentes públicos.** Si la
   sobreescritura de `arrancar` prescinde de
-  `_registrar_en_directorio`, el supervisor no descubre al
-  agente y los Hitos 5-6 fallan sistemáticamente.
-- **Tocar el dispatcher de la base para soportar Contract Net.**
-  La extensibilidad está pensada para hacerse desde la subclase
-  con `registrar_handler`. Modificar el dispatcher invalida la
-  conformidad con la base de la factoría del examen.
-- **Mezclar el contrato de `ontologia/modelos_compartidos.py`
-  del Nivel 2** con los modelos de `contrato/`. El Nivel 3 usa
-  exclusivamente `contrato/`; lo otro pertenece al transporte
-  XMPP/FIPA-ACL y es incompatible con A2A.
+  `_registrar_en_directorio`, el supervisor no descubre al agente
+  y los Hitos 5-6 fallan sistemáticamente.
+- **Construir el `LlmAgent` en la base.** El razonamiento es
+  responsabilidad de la subclase. Si lo metes en `BaseAgenteA2A`,
+  rompes la simetría con la factoría del examen y la migración
+  deja de ser mecánica.
 
 ---
 
@@ -592,25 +598,31 @@ base**:
 - [`AGENTES_A2A.md`](AGENTES_A2A.md) — Fichas funcionales de los
   cinco agentes (responsabilidades, herramientas, instrucciones,
   flujos).
-- [`ARQUITECTURA.md`](ARQUITECTURA.md) — Composición ADK + A2A
-  por capas (§4.2), perfiles LLM (§5.3) y modelo de despliegue.
+- [`ARQUITECTURA.md`](ARQUITECTURA.md) — Composición por capas
+  (§4.2), perfiles de modelo de lenguaje (§5.3) y modelo de
+  despliegue.
 - [`PROTOCOLO_A2A.md`](PROTOCOLO_A2A.md) — Ciclo de vida de la
-  `Task`, JSON-RPC, Agent Card y SSE.
+  `Task`, operaciones JSON-RPC, Agent Card y SSE.
 - [`contrato_supervisor_nivel3.md`](contrato_supervisor_nivel3.md)
   — Modelos Pydantic vinculantes (`AlertaEmergencia`,
   `InformeResolucion`, `InformeActuacion`, `AgentCard`).
 - [`registro_rest_para_clientes.md`](registro_rest_para_clientes.md)
-  — Endpoints del registro REST, *autotoken* y perfiles
+  — Extremos del registro REST, *autotoken* y perfiles
   `local` / `servidor`.
 - [`HITOS_EVALUACION.md`](HITOS_EVALUACION.md) — Criterios
-  observables por hito (qué se exige en cada uno).
+  observables por hito.
+- **Guión 9** (`Lecturas/nivel 3/guion9-a2a-adk-ollama`) — La
+  implementación de referencia del agente A2A + ADK: el ensamblaje
+  con `a2a-sdk` (`src/agente_inteligente/a2a_server.py`), el
+  ejecutor (`src/agente_inteligente/executor.py`) y la nota de
+  versión del SDK (`docs/version_a2a_sdk.md`). Su capa de
+  razonamiento de ADK se reutiliza intacta en el Nivel 3 (§5).
 
-En la rama `examen-alumno`, la guía complementaria que cierra el
-círculo es
+En la rama `examen-alumno`, la guía complementaria es
 [`GUIA_FACTORIA_NIVEL3.md`](GUIA_FACTORIA_NIVEL3.md): describe
-cómo el mismo agente, escrito según las convenciones de esta
-guía, se migra al esqueleto `factoria.AgenteA2A` con el cambio
-de una sola línea por agente.
+cómo el mismo agente, escrito según las convenciones de esta guía,
+se migra al esqueleto `factoria.AgenteA2A` con el cambio de una
+sola línea por agente.
 
 ---
 

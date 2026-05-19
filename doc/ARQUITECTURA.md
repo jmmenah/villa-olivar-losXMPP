@@ -100,7 +100,7 @@ A diferencia de los niveles anteriores donde todos los agentes corrían en un mi
 
 1. El coordinador del profesor envía un Task A2A (`tasks/send`) a la Centralita.
 2. La Centralita actualiza el Task a `working`.
-3. El `AgentExecutor` traduce el Task en una sesión del Runner de ADK.
+3. El despacho JSON-RPC de la clase base valida la `AlertaEmergencia` y la entrega al método `manejar_alerta` de la Centralita.
 4. El `LlmAgent` razona sobre la emergencia y decide qué especialistas contactar.
 5. La Centralita descubre las Agent Cards de los especialistas relevantes.
 6. La Centralita envía Tasks A2A a cada especialista.
@@ -243,7 +243,7 @@ Todos los proyectos de los grupos comparten **la misma estructura de `config.yam
 
 | Aspecto | Nivel 1 | Nivel 2 | Nivel 3 |
 |---------|---------|---------|---------|
-| **Framework** | SPADE 4.1.2 | SPADE-LLM + ADK | ADK + a2a-sdk |
+| **Framework** | SPADE 4.1.2 | SPADE-LLM + ADK | ADK + aiohttp |
 | **Transporte** | XMPP (puerto 5222/8022) | XMPP (puerto 5222/8022) | HTTP (puertos 8000-8100) |
 | **Protocolo** | FIPA-ACL | FIPA-ACL | A2A (JSON-RPC 2.0) |
 | **Descubrimiento** | DF + MUC | DF + MUC | Agent Cards |
@@ -259,7 +259,7 @@ Todos los proyectos de los grupos comparten **la misma estructura de `config.yam
 | Transición | Se preserva | Se modifica | Se añade |
 |------------|-------------|-------------|----------|
 | **Nivel 1 → 2** | `logica/*.py`, ontología JSON, behaviours, templates FIPA, descubrimiento | Herencia de agentes (`Agent` → `LLMAgent`), procesamiento de mensajes | `prompts/`, `herramientas/`, `LLMProvider`, Ollama, Docker |
-| **Nivel 2 → 3** | `logica/*.py`, `herramientas/*.py`, `prompts/*.txt`, ontología Pydantic | Agentes (SPADE-LLM → ADK), comunicación (FIPA → A2A), descubrimiento (DF → Cards) | `agent_cards/`, `AgentExecutor`, `A2AStarletteApplication`, `uvicorn` |
+| **Nivel 2 → 3** | `logica/*.py`, `herramientas/*.py`, `prompts/*.txt`, ontología Pydantic | Agentes (SPADE-LLM → ADK), comunicación (FIPA → A2A), descubrimiento (DF → Cards) | servidor `aiohttp`, despacho JSON-RPC propio, tarjeta de agente por código |
 
 ---
 

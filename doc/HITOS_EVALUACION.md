@@ -335,8 +335,8 @@ de pruebas complementarias**:
   por un doble de prueba (*mock*). Son rápidas, deterministas y permiten
   ejecutar la batería completa en segundos.
 - **Pruebas de integración.** Verifican la interacción entre componentes
-  del mismo grupo: la Centralita con sus especialistas, `AgentExecutor`
-  con `LlmAgent` y `FunctionTool`, la serialización A2A con modelos
+  del mismo grupo: la Centralita con sus especialistas, el despacho A2A
+  con el `LlmAgent` y las `FunctionTool`, la serialización A2A con modelos
   Pydantic, etc. Pueden arrancar varios procesos locales y consumir un
   LLM real, pero **no exigen las condiciones de red del aula**.
 - **Pruebas de despliegue.** Validan el sistema en las condiciones reales
@@ -401,11 +401,11 @@ sobre el agente público obligatorio del grupo, la **Centralita 112**.
   de las `FunctionTool` de Nivel 2 con doble de prueba del LLM,
   verificación del cálculo determinista de prioridad y clasificación
   (escenarios 1, 3 parcial, 5).
-- **Integración** — flujo completo `tasks/send` → `AgentExecutor` →
-  `LlmAgent` → `FunctionTool` → respuesta `completed`; persistencia y
+- **Integración** — flujo completo `tasks/send` → despacho →
+  `manejar_alerta` → `LlmAgent` → `FunctionTool` → respuesta `completed`; persistencia y
   consulta vía `tasks/get`; tratamiento de entradas degeneradas
   (escenarios 2, 3, 4, 6).
-- **Despliegue** — servidor `uvicorn` levantado en la IP del PC del
+- **Despliegue** — servidor `aiohttp` levantado en la IP del PC del
   aula; `GET /.well-known/agent.json` accesible desde otro PC del
   laboratorio; lote prolongado de peticiones sin degradación; cambio
   de configuración y reinicio (escenarios 1 *en condiciones reales*, 7,
@@ -414,11 +414,11 @@ sobre el agente público obligatorio del grupo, la **Centralita 112**.
 **Lista de comprobación:**
 
 - [ ] Rama `desarrollo-nivel3` existe con `config.yaml` extendido.
-- [ ] SDK A2A instalado y verificable.
-- [ ] La **Centralita** desplegada como servidor HTTP con `uvicorn` en la
+- [ ] Dependencias del Nivel 3 instaladas y verificables (`aiohttp`, `google-adk`).
+- [ ] La **Centralita** desplegada como servidor HTTP con `aiohttp` en la
   IP del PC del aula (no solo `localhost`).
 - [ ] Agent Card de la Centralita publicada en `/.well-known/agent.json`.
-- [ ] `AgentExecutor` conectado a `LlmAgent` de ADK, parametrizado por el
+- [ ] El `LlmAgent` de ADK conectado al despacho A2A de la base, parametrizado por el
   perfil LLM activo en `config.yaml` (Gemini para la prueba evaluativa;
   Ollama local o en `sinbad2ia.ujaen.es` para desarrollo).
 - [ ] `FunctionTool` del Nivel 2 integradas.
