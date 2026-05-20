@@ -137,7 +137,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
             try:
                 # Limpieza de la respuesta de que alucine y añada comillas, causado porque intente crear un json en markdown en un bloque json
                 texto_limpio = respuesta_llm.texto_limpio.strip().removeprefix("```json").removesuffix("```").strip()
-                # Valido el json con la ontología
+                # Válido el json con la ontología
                 informe = InformeResolucion.model_validate_json(texto_limpio)
                 # Extraigo la prioridad que ha determinado el LLM
                 self.agent.prioridad_operativa = informe.prioridad.value
@@ -159,7 +159,23 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
                 self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
                 return
 
-            destinatarios = self.agent.resolver_destinatarios()
+            # Consulta al LLM, para que este decida que hacer
+            consulta = (
+                f"Tenemos una emergencia de tipo '{self.agent.alerta.tipo_emergencia}'."
+                f"Basado en tus competencias, dime a qué servicios (bomberos, policía, sanitario, municipal) debo despachar."
+                f"Responde únicamente con los nombres separados por comas."
+            )
+            logger.info("[CENTRALITA][DESPACHO] Consultando al LLM para saber a quién despachar...")
+
+            respuesta_llm = await self.agent.llm_chat(consulta)
+
+            # Obtener resultado determinado por el LLM
+            servicios_sugeridos = tuple(
+                servicio.strip().lower() for servicio in respuesta_llm.replace('"','').replace('[','').replace(']','').split(',')
+            )
+
+            servicios_disponibles = self.agent.descubridor.agentes_por_servicio if self.agent.descubridor else []
+            destinatarios = determinar_destinatarios_disponibles(servicios_disponibles, servicios_sugeridos)
 
             if not destinatarios:
                 logger.warning(
@@ -167,6 +183,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
                 )
                 self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                 return
+
 
             self.agent.destinatarios_emergencia = []
             self.agent.estados_agentes = {}
