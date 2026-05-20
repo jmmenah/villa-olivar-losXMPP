@@ -10,7 +10,6 @@ import logging
 from typing import Any
 
 from aiohttp import web
-from spade.agent import Agent
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
 
@@ -22,7 +21,7 @@ from logica.logica_centralita import (
     determinar_destinatarios_disponibles,
     todos_agentes_finalizados,
 )
-from ontologia.modelos_compartidos import InformeResolucion
+from ontologia.modelos_compartidos import InformeResolucion, RespuestaAgente
 from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
 
@@ -212,29 +211,38 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             msg = await self.receive(timeout=4)
             if msg:
-                contenido = self.agent.gestor_ontologia.extract_content(msg)
-                if isinstance(contenido, InformeActuacion):
+                try:
+                    contenido = RespuestaAgente.model_validate_json(msg.body)
                     agente = str(contenido.agente_origen)
-                    self.agent.estados_agentes[agente] = contenido.estado
-                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado}")
+                    self.agent.estados_agentes[agente] = contenido.estado.value
 
-            if self.agent.todos_finalizados():
+                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado.value} - {contenido.detalle}")
+
+                    if not hasattr(self.agent, "historial_acciones"):
+                        self.agent.historial_acciones = []
+                    self.agent.historial_acciones.append(f"[{agente}] reportó: {contenido.detalle}")
+                except Exception as e:
+                    logger.warning(f"[CENTRALITA][SEGUIMIENTO] Mensaje ignorado (no es RespuestaAgente válido):{e}")
+
+            # Si todos los destinatarios estan en estado finalizado
+            if todos_agentes_finalizados(self.agent.estados_agentes, self.agent.destinatarios_emergencia):
+                logger.info("[CENTRALITA][SEGUIMIENTO] Todos los agentes han finalizado.")
                 self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                 return
 
-            # Evita seguimientos indefinidos si algún informe no llega.
             if self.agent.inicio_seguimiento is not None:
                 ahora = asyncio.get_running_loop().time()
                 if debe_forzar_cierre_por_timeout(
-                    self.agent.inicio_seguimiento,
-                    ahora,
-                    self.agent.timeout_cierre_segundos,
+                        self.agent.inicio_seguimiento,
+                        ahora,
+                        self.agent.timeout_cierre_segundos,
                 ):
                     logger.warning(
                         "[CENTRALITA][SEGUIMIENTO] Timeout de seguimiento alcanzado. Forzando cierre."
                     )
                     self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                     return
+
 
             self.set_next_state(AgenteCentralita.ESTADO_SEGUIMIENTO)
 
