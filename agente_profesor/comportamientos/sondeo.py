@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 
 # Cadencia por defecto del sondeo (segundos). Coincide con la
 # propuesta del plan §6.3 y se sobrescribe desde
-# ``config_profesor.yaml`` mediante ``cadencias.sondeo_grupo``.
+# ``config/config.yaml`` mediante ``cadencias.sondeo_grupo``.
 CADENCIA_SONDEO_SEGUNDOS_DEFECTO: float = 15.0
 
 # Tiempo máximo de espera por sondeo individual (segundos).
@@ -136,7 +136,7 @@ class ClienteSondeoPublicos:
         Args:
             timeout_segundos: Cota de espera por consulta. Coincide
                 con ``cadencias.timeout_consulta_estado`` del
-                ``config_profesor.yaml``.
+                ``config/config.yaml``.
             cliente_http: Cliente HTTP inyectable. Si es ``None``,
                 la clase crea uno propio.
         """

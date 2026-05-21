@@ -7,7 +7,7 @@ precedencia que se documenta también en la ayuda del flag
 
 Las pruebas fijan el contrato para que un cambio futuro no rompa
 silenciosamente esa precedencia: el usuario espera que un puerto
-escrito en ``config_profesor.yaml`` se respete cuando lanza el
+escrito en ``config/config.yaml`` se respete cuando lanza el
 supervisor sin argumentos, y que ``--puerto`` lo sobrescriba sin
 tener que tocar el fichero.
 """
@@ -187,8 +187,8 @@ class TestLiberarPuertoSiOcupado:
 
         import profesor_main as mod
 
-        # Argumentos mínimos: modo consulta para no necesitar
-        # config general.
+        # Argumentos mínimos: modo consulta, suficiente para ejercitar
+        # la decisión de puerto sin arrancar el servidor.
         monkeypatch.setattr(
             _sys, "argv",
             ["profesor_main.py", "--modo", "consulta",
@@ -196,7 +196,7 @@ class TestLiberarPuertoSiOcupado:
         )
         # No cargamos config real; devolvemos un stub.
         monkeypatch.setattr(
-            mod, "cargar_config_profesor",
+            mod, "cargar_config",
             lambda _ruta: {"web": {"puerto": 8000}},
         )
         # Simulamos que la liberación automática NO consigue liberar

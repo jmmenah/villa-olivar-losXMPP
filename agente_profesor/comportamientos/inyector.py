@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
 
 # Tiempo máximo (segundos) por inyección individual. Coincide con
-# ``cadencias.timeout_inyeccion`` del ``config_profesor.yaml``.
+# ``cadencias.timeout_inyeccion`` del ``config/config.yaml``.
 TIMEOUT_INYECCION_SEGUNDOS_DEFECTO: float = 180.0
 
 # Tiempo máximo (segundos) por inyección colaborativa (un poco

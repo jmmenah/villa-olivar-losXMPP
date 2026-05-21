@@ -351,7 +351,8 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
             "raíz del proyecto.",
             "Reinstalar dependencias: pip install -r requirements.txt",
             "Comprobar que pytest se lanza desde el directorio que "
-            "contiene agente_profesor/, profesor_main.py y config.yaml.",
+            "contiene agente_profesor/, profesor_main.py y "
+            "config/config.yaml.",
             "Si el test importa de `contrato/`, asegurarse de que la "
             "rama `evaluacion-profesor` está fusionada en tu árbol.",
         ]
@@ -364,7 +365,7 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
             "perfil activo no respondió, así que se ha omitido.",
             "Perfil 'docker': levantar la pila Docker del repositorio "
             "ssmmaa-infraestructura (registro REST en el puerto "
-            "declarado por config.yaml).",
+            "declarado por config/config.yaml).",
             "Perfil 'servidor': comprobar conectividad con la red "
             "del laboratorio o VPN.",
             "Si no se necesita ejecutar integración, esta omisión "
@@ -398,8 +399,8 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
         pasos = [
             "No se pudo conectar con un servicio HTTP (registro REST, "
             "Centralita o panel del supervisor).",
-            "Verificar el perfil activo en config_profesor.yaml "
-            "(registro.perfil_activo) y la disponibilidad real del "
+            "Verificar el perfil activo en config/config.yaml "
+            "(perfil_registro_activo) y la disponibilidad real del "
             "servicio en la URL declarada por ese perfil.",
         ]
     elif "timeout" in texto or "timed out" in texto:
@@ -415,8 +416,7 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
             "El fallo se produjo en la fase de preparación "
             "(accesorio), no en el cuerpo del test.",
             "Revisar el accesorio implicado y los ficheros que "
-            "carga (config.yaml, config_profesor.yaml, ficheros "
-            "del catálogo).",
+            "carga (config/config.yaml, ficheros del catálogo).",
             "Relanzar el bloque aislado con traza completa: "
             "pytest --tb=long <ruta_del_fichero>",
         ]
@@ -427,7 +427,7 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
             "Relanzar este test aislado con traza completa para ver "
             "el punto exacto del fallo: "
             "pytest --tb=long <ruta>::<Clase>::<test>",
-            "Comprobar que la configuración de config_profesor.yaml "
+            "Comprobar que la configuración de config/config.yaml "
             "es coherente con el entorno (perfil activo del registro "
             "REST).",
         ]
@@ -452,10 +452,9 @@ def _pasos_recuperacion_omitido(motivo: str) -> list:
     if "no se pudo cargar la configuración" in texto:
         pasos = [
             "El YAML de configuración no se ha podido cargar: "
-            "revisar 'registro.perfil_activo' en "
-            "agente_profesor/config_profesor.yaml.",
+            "revisar 'perfil_registro_activo' en config/config.yaml.",
             "El perfil activo debe coincidir exactamente con uno de "
-            "los nombres definidos en 'registro.perfiles' "
+            "los nombres definidos en 'perfiles_registro' "
             "(típicamente 'docker' o 'servidor'); cualquier "
             "otro valor aborta la carga.",
             "Tras corregir el fichero, volver a lanzar la batería de "

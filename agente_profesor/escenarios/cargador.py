@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 
 # Subcarpetas estables del catálogo dentro de
 # ``agente_profesor/escenarios/``. La estructura es fija por
-# convención del plan §8.1 (no se externaliza a config_profesor.yaml
+# convención del plan §8.1 (no se externaliza a config/config.yaml
 # para no multiplicar configuraciones operativas).
 NOMBRE_DIRECTORIO_PUBLICOS: str = "publicos"
 NOMBRE_DIRECTORIO_EXAMEN: str = "examen"

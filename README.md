@@ -31,9 +31,12 @@ el Nivel 3 del proyecto Villa Olivar. Reúne:
   el Supervisor los use en las dos fronteras A2A (inyector y
   sondeo).
 - Una **base heredada del Nivel 2** (`agentes/`, `logica/`,
-  `herramientas/`, `prompts/`, `descubrimiento/`, `config.yaml`,
-  `main.py`) que se conserva como referencia durante la
-  migración y como apoyo para reproducir escenarios mixtos.
+  `herramientas/`, `prompts/`, `descubrimiento/`) que se conserva
+  como referencia durante la migración. El lanzador y la
+  configuración propios del Nivel 1/2 (`main.py` y `config.yaml`)
+  se han retirado: el supervisor del Nivel 3 funciona íntegramente
+  sobre HTTP/A2A y toda su configuración vive en un único fichero,
+  `config/config.yaml`.
 
 No es una rama operativa para los alumnos. Los dos artefactos
 operativos del bloque de evaluación del Nivel 3 viven en ramas
@@ -70,12 +73,12 @@ internas, modelo de datos, flujos) vive en
 .
 ├── README.md                              # Este documento
 ├── profesor_main.py                       # Lanzador del Supervisor
-├── main.py                                # Lanzador del SMA Nivel 2 (heredado)
-├── config.yaml                            # Configuración Nivel 2 (perfiles XMPP + LLM)
+│
+├── config/                                # ◆ Configuración unificada del proyecto ◆
+│   └── config.yaml                        # Único fichero de configuración
 │
 ├── agente_profesor/                       # ◆ Supervisor del profesor (Nivel 3) ◆
 │   ├── README.md
-│   ├── config_profesor.yaml               # Configuración del Supervisor
 │   ├── agente_supervisor.py               # SupervisorEmergencias (modo activo)
 │   ├── agente_consulta.py                 # AgenteConsulta (modo consulta)
 │   ├── comportamientos/                   # descubrimiento, inyector, sondeo, vigilante
@@ -151,8 +154,8 @@ python profesor_main.py --modo activo
 python profesor_main.py --puerto 10100 --no-abrir-navegador
 ```
 
-La configuración del Supervisor vive en
-`agente_profesor/config_profesor.yaml`. Para más detalle, ver
+Toda la configuración del Supervisor vive en el fichero unificado
+`config/config.yaml`. Para más detalle, ver
 [`agente_profesor/README.md`](agente_profesor/README.md).
 
 ### 4.3. Verificación

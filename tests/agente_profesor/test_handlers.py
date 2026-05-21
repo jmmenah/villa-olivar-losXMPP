@@ -357,7 +357,7 @@ class TestLimitesPanelConfigurables:
     """H14 · Los topes del panel se leen del agente con valor de respaldo.
 
     El profesor puede ajustar tres topes desde
-    ``config_profesor.yaml`` (sección ``panel.limites``): cuántos
+    ``config/config.yaml`` (sección ``panel.limites``): cuántos
     eventos guarda en memoria, cuántos envía al panel y el tamaño
     máximo de la cola por suscriptor SSE. La función auxiliar
     ``_limite_panel`` decide de dónde sacar cada valor: del propio

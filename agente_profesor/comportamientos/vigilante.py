@@ -21,7 +21,7 @@ seguimientos, que se reescribe en la **fase F3** del plan §12
 contiene:
 
 - Las **constantes simbólicas** de los nuevos plazos (alineadas
-  con el ``config_profesor.yaml``).
+  con el ``config/config.yaml``).
 - :func:`debe_caducar_seguimiento`: función pura que decide si un
   seguimiento ha superado su plazo, fácilmente probable.
 - Un esqueleto :class:`TareaVigilanciaSeguimientos` con la
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 # Tiempo máximo (segundos) que el supervisor espera por el
 # `InformeResolucion` de un escenario individual antes de marcar el
 # seguimiento como `TIMEOUT`. Coincide con
-# ``cadencias.timeout_inyeccion`` del ``config_profesor.yaml``.
+# ``cadencias.timeout_inyeccion`` del ``config/config.yaml``.
 TIMEOUT_INYECCION_SEGUNDOS_DEFECTO: float = 180.0
 
 # Tiempo máximo (segundos) para escenarios colaborativos. Mayor que

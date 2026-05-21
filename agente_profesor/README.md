@@ -165,7 +165,6 @@ agente_profesor/
 ├── __init__.py
 ├── agente_supervisor.py                     Cliente A2A asíncrono (httpx) 🔄 F2/F3
 ├── seguimientos.py                          Dataclass Seguimiento + autómata (con hito_evaluado 🔄 F3)
-├── config_profesor.yaml                     Perfiles del registro REST 🔄 F1
 ├── dominio/                                 🔄 F1 (paquete nuevo)
 │   ├── __init__.py
 │   ├── grupo_evaluado.py                    GrupoEvaluado, AgentePublico, roles_privados_esperados
@@ -198,6 +197,7 @@ agente_profesor/
         └── supervisor.js                    SSE + pestañas + vista general/por grupo 🔄 F4
 
 profesor_main.py                             Lanzador del cliente A2A (raíz) 🔄 F1
+config/config.yaml                           Configuración unificada del proyecto
 data/supervisor.db                           BD SQLite (creada al arrancar)
 ```
 
@@ -211,11 +211,11 @@ periódicas asíncronas del propio cliente A2A
 
 ## 4. Configuración
 
-Toda la configuración del supervisor vive en
-`agente_profesor/config_profesor.yaml`. A diferencia del Nivel 2,
-**ya no se reutiliza** `config.yaml` raíz: el supervisor del Nivel 3
-no necesita perfil XMPP ni perfil LLM (no invoca al LLM por sí
-mismo; solo consulta APIs A2A).
+Toda la configuración del proyecto vive en un **único fichero
+unificado**, `config/config.yaml`. El supervisor del Nivel 3 no
+necesita perfil XMPP ni perfil LLM (no invoca al LLM por sí mismo;
+solo consulta las API A2A de los grupos), de modo que ese fichero
+no incluye esos bloques.
 
 ```yaml
 identidad:
@@ -275,7 +275,7 @@ segundos).
 
 El registro central REST puede vivir en tres ubicaciones distintas
 (§5 del plan de adaptación). La elección se hace cambiando una
-sola línea en `config_profesor.yaml`:
+sola línea en `config/config.yaml`:
 
 | Perfil     | Cuándo se usa                                                                                                        | URL base por defecto              |
 |------------|----------------------------------------------------------------------------------------------------------------------|-----------------------------------|
@@ -378,7 +378,7 @@ python profesor_main.py --modo consulta
 python profesor_main.py --modo activo
 ```
 
-- Lee `perfil_registro_activo` del `config_profesor.yaml` y consulta
+- Lee `perfil_registro_activo` del `config/config.yaml` y consulta
   el registro REST del perfil correspondiente (§4.1).
 - Crea una **nueva ejecución** en la base de datos; cada `tasks/send`
   enviado o `InformeResolucion` recibido se persiste automáticamente.
@@ -396,13 +396,15 @@ python profesor_main.py --modo activo
 | Argumento                  | Valor por defecto                      | Descripción                                              |
 |----------------------------|----------------------------------------|----------------------------------------------------------|
 | `--modo`                   | `consulta`                             | `consulta` o `activo`                                    |
-| `--config-profesor`        | `agente_profesor/config_profesor.yaml` | Ruta al fichero de configuración del supervisor          |
+| `--config`                 | `config/config.yaml`                   | Ruta al fichero de configuración unificado del proyecto  |
 | `--perfil-registro`        | (el del YAML)                          | Sobrescribe `perfil_registro_activo` para esa ejecución  |
-| `--puerto`                 | `8000`                                | Puerto del panel                                         |
+| `--puerto`                 | `8000`                                 | Puerto del panel                                         |
 | `--no-abrir-navegador`     | `false`                                | No abrir el navegador                                    |
 
-El argumento `--config` del Nivel 2 (que apuntaba al `config.yaml`
-raíz con la conexión XMPP) deja de tener sentido y se ha retirado.
+La unificación de la configuración retiró el doble fichero del
+Nivel 2 —`config.yaml` raíz (perfiles XMPP/LLM) y
+`config_profesor.yaml` específico del supervisor—: ahora `--config`
+apunta a un único `config/config.yaml`.
 
 ---
 
@@ -711,7 +713,7 @@ cabecera de cada una.
 ### 8.6. Validar la conmutación entre perfiles del registro
 
 Repetir §8.5 cambiando `perfil_registro_activo` en
-`config_profesor.yaml` (`docker` → `servidor`) o usando
+`config/config.yaml` (`docker` → `servidor`) o usando
 el sobrescritor de línea de órdenes `--perfil-registro`. La
 cabecera del panel debe reflejar el perfil activo; la barra lateral
 debe listar los grupos del registro nuevo, sin arrastrar los del
@@ -926,7 +928,7 @@ Dos modos, ambos sin XMPP:
 ```bash
 # Modo activo: arranca el servidor web del panel y la tarea
 # periódica de descubrimiento contra el registro REST del perfil
-# `perfil_registro_activo` de `agente_profesor/config_profesor.yaml`.
+# `perfil_registro_activo` de `config/config.yaml`.
 python profesor_main.py --modo activo
 
 # Modo consulta: el panel apunta a una BD SQLite preexistente para
@@ -935,10 +937,9 @@ python profesor_main.py --modo consulta
 ```
 
 Cambiar entre los perfiles `docker` y `servidor` del registro REST
-se hace editando `perfil_registro_activo` en
-`agente_profesor/config_profesor.yaml` o pasando
-`--perfil-registro <perfil>` en la línea de órdenes para una
-ejecución concreta sin tocar el fichero.
+se hace editando `perfil_registro_activo` en `config/config.yaml`
+o pasando `--perfil-registro <perfil>` en la línea de órdenes para
+una ejecución concreta sin tocar el fichero.
 
 ### 11.2. Interpretación de la barra lateral
 

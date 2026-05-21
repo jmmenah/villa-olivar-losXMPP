@@ -1,11 +1,18 @@
 # =============================================================================
-# Configuración del agente supervisor del profesor — Villa Olivar (Nivel 3)
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 3)
 # =============================================================================
-# Este fichero contiene la configuración específica del banco de pruebas que
-# el profesor usa para evaluar las entregas de los grupos. A diferencia del
-# Nivel 2, no reaprovecha config.yaml raíz: el supervisor del Nivel 3 no
-# necesita perfil XMPP (todo el transporte es HTTP/A2A) ni perfil LLM (no
-# invoca al modelo por sí mismo; solo consulta APIs A2A).
+# Fichero de configuración unificado del proyecto. Centraliza todos los
+# parámetros del supervisor del profesor —el banco de pruebas que evalúa las
+# entregas de los grupos—: identidad, servidor web del panel, persistencia
+# SQLite, perfiles del registro central REST, cadencias de las tareas
+# periódicas y límites del panel.
+#
+# El supervisor del Nivel 3 no necesita perfil XMPP (todo el transporte es
+# HTTP/A2A) ni perfil LLM (no invoca al modelo por sí mismo; solo consulta
+# las API A2A de los grupos); por eso este fichero no incluye esos bloques.
+#
+# NUNCA se deben escribir directamente en el código URLs, puertos,
+# credenciales ni nombres de servidor: siempre leer de aquí.
 
 # ─── Identidad del supervisor ────────────────────────────────────────────────
 # Solo afecta a la cabecera del panel; no hay credenciales que validar

@@ -108,7 +108,7 @@ def coordinacion_colaborativa(
         ventana_segundos: Ventana temporal entre los ``tasks/send``
             del lote colaborativo. Si es ``None``, el supervisor
             aplicará el valor por defecto del
-            ``config_profesor.yaml`` (``cadencias.ventana_colaborativa``,
+            ``config/config.yaml`` (``cadencias.ventana_colaborativa``,
             10 s por defecto; plan §11 D7).
     """
     return CoordinacionRequerida(

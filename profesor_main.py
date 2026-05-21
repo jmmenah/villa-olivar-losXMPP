@@ -3,17 +3,14 @@
 Permite arrancar el banco de pruebas en dos modos:
 
 - ``consulta``: solo dashboard web sobre la BD SQLite del supervisor.
-  No conecta a XMPP. Si la BD está vacía, se siembra automáticamente
-  con una "ejecución demo" que reproduce el catálogo de muestra
-  para que el profesor pueda explorar la interfaz desde el primer
-  arranque. Bajo el capó arranca un servidor aiohttp directamente.
+  Si la BD está vacía, se siembra automáticamente con una "ejecución
+  demo" que reproduce el catálogo de muestra para que el profesor
+  pueda explorar la interfaz desde el primer arranque.
 
-- ``activo``: arranca el agente SPADE completo, conecta a XMPP con el
-  perfil indicado en ``config.yaml`` del proyecto, crea una nueva
-  ejecución en la BD y queda preparado para que los behaviours
-  futuros inyecten incidentes a los grupos. En esta primera etapa
-  el agente sigue mostrando el dashboard, pero todavía no incorpora
-  behaviours de inyección.
+- ``activo``: arranca el supervisor completo sobre HTTP/A2A —panel
+  web, descubrimiento periódico contra el registro central REST,
+  sondeo e inyección de escenarios—, crea una nueva ejecución en la
+  BD y queda preparado para evaluar a los grupos descubiertos.
 
 Uso::
 
@@ -21,9 +18,8 @@ Uso::
     python profesor_main.py --modo activo
     python profesor_main.py --puerto 8000 --no-abrir-navegador
 
-El fichero de configuración del supervisor se lee de
-``agente_profesor/config_profesor.yaml``. Los datos de conexión XMPP
-se reaprovechan del ``config.yaml`` raíz del proyecto.
+Toda la configuración se lee del fichero unificado del proyecto,
+``config/config.yaml``.
 """
 import argparse
 import asyncio
@@ -54,11 +50,9 @@ from agente_profesor.web.handlers import (
     registrar_rutas,
 )
 
-# Importaciones de SPADE/XMPP (modo activo del Nivel 2). Se aplazan al
-# momento de usarse para que el modo consulta funcione tras la limpieza
-# del Bloque A del plan de adaptación al Nivel 3, que retira utils.py y
-# la pila XMPP de esta rama. El modo activo se reescribirá sobre HTTP/A2A
-# durante las fases F1-F3.
+# La importación del supervisor (modo activo) se aplaza hasta
+# ``ejecutar_modo_activo`` para que el modo consulta no cargue las
+# dependencias del transporte HTTP/A2A si no se van a usar.
 
 # ─── Configuración global del logging ────────────────────────────────────────
 logging.basicConfig(
@@ -71,8 +65,7 @@ logger = logging.getLogger("profesor_main")
 
 # ─── Constantes simbólicas ──────────────────────────────────────────────────
 
-RUTA_CONFIG_GENERAL_DEFECTO = "config.yaml"
-RUTA_CONFIG_PROFESOR_DEFECTO = "agente_profesor/config_profesor.yaml"
+RUTA_CONFIG_DEFECTO = "config/config.yaml"
 PUERTO_WEB_DEFECTO = 8000
 URL_DASHBOARD_PATRON = "http://localhost:{puerto}/supervisor"
 TIMEOUT_SHUTDOWN_SEGUNDOS = 3.0
@@ -81,36 +74,23 @@ MODO_CONSULTA = "consulta"
 MODO_ACTIVO = "activo"
 
 
-# ─── Carga de configuraciones ───────────────────────────────────────────────
+# ─── Carga de la configuración ──────────────────────────────────────────────
 
-def _cargar_yaml(ruta: str, etiqueta: str) -> dict[str, Any]:
-    """Carga un fichero YAML con manejo uniforme de errores.
+def cargar_config(ruta: str) -> dict[str, Any]:
+    """Carga el fichero de configuración unificado del proyecto.
 
-    Centraliza la lectura para que tanto el config del supervisor
-    (``config_profesor.yaml``) como el del proyecto (``config.yaml``,
-    perfiles XMPP/registro del modo activo) usen el mismo patrón:
-    si el fichero falta, abortamos con un mensaje claro en lugar de
+    Si el fichero falta, se aborta con un mensaje claro en lugar de
     propagar un ``FileNotFoundError`` sin contexto.
     """
     ruta_path = Path(ruta)
     resultado: dict[str, Any] = {}
     if not ruta_path.exists():
-        logger.error("No se encontró el config %s: %s", etiqueta, ruta)
+        logger.error("No se encontró el fichero de configuración: %s", ruta)
         sys.exit(1)
     with open(ruta_path, "r", encoding="utf-8") as fichero:
         resultado = yaml.safe_load(fichero) or {}
-    logger.info("Config %s cargada desde %s", etiqueta, ruta)
+    logger.info("Configuración cargada desde %s", ruta)
     return resultado
-
-
-def cargar_config_profesor(ruta: str) -> dict[str, Any]:
-    """Carga el fichero ``config_profesor.yaml``."""
-    return _cargar_yaml(ruta, "del supervisor")
-
-
-def cargar_config_general(ruta: str) -> dict[str, Any]:
-    """Carga el fichero ``config.yaml`` del proyecto (perfiles XMPP, etc.)."""
-    return _cargar_yaml(ruta, "del proyecto")
 
 
 # ─── Gestión de señales y apertura del navegador ────────────────────────────
@@ -188,16 +168,16 @@ async def cerrar_runner_con_timeout(runner: web.AppRunner) -> None:
 # ─── Modo consulta (sin XMPP, sobre la BD SQLite) ───────────────────────────
 
 async def ejecutar_modo_consulta(
-    config_profesor: dict[str, Any],
+    config: dict[str, Any],
     puerto: int,
     abrir_navegador: bool,
 ) -> None:
-    """Arranca el dashboard sobre la BD SQLite, sin XMPP.
+    """Arranca el dashboard sobre la BD SQLite, sin descubrimiento A2A.
 
     Si la BD está vacía, se siembra una ejecución demo para que el
     profesor pueda explorar la interfaz desde el primer arranque.
     """
-    ruta_db = config_profesor.get("persistencia", {}).get(
+    ruta_db = config.get("persistencia", {}).get(
         "ruta_db", "data/supervisor.db",
     )
     almacen = AlmacenSupervisor(ruta_db)
@@ -217,10 +197,10 @@ async def ejecutar_modo_consulta(
     agente_simulado = AgenteConsulta(
         almacen=almacen,
         grupos=grupos_iniciales,
-        timeouts=config_profesor.get("timeouts", {}),
+        timeouts=config.get("timeouts", {}),
     )
 
-    config_web = config_profesor.get("web", {})
+    config_web = config.get("web", {})
     auth_usuario = config_web.get("auth_usuario", "")
     auth_contrasena = config_web.get("auth_contrasena", "")
 
@@ -271,8 +251,7 @@ async def ejecutar_modo_consulta(
 # ─── Modo activo (con XMPP) ─────────────────────────────────────────────────
 
 async def ejecutar_modo_activo(
-    config_general: dict[str, Any],
-    config_profesor: dict[str, Any],
+    config: dict[str, Any],
     puerto: int,
     abrir_navegador: bool,
 ) -> None:
@@ -286,9 +265,9 @@ async def ejecutar_modo_activo(
     acumulativa con los grupos descubiertos.
     """
     # Forzamos puerto del CLI sobre el del YAML para facilitar pruebas.
-    config_web = dict(config_profesor.get("web", {}))
+    config_web = dict(config.get("web", {}))
     config_web["puerto"] = puerto
-    config_supervisor = dict(config_profesor)
+    config_supervisor = dict(config)
     config_supervisor["web"] = config_web
     config_supervisor["modo_arranque"] = MODO_ACTIVO
 
@@ -343,8 +322,8 @@ def parsear_argumentos() -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Modos disponibles:\n"
-            "  consulta  Dashboard sobre BD SQLite (sin XMPP)\n"
-            "  activo    Agente SPADE completo conectado a XMPP\n"
+            "  consulta  Dashboard sobre la BD SQLite (sin descubrimiento)\n"
+            "  activo    Supervisor completo sobre HTTP/A2A\n"
         ),
     )
     parser.add_argument(
@@ -355,18 +334,10 @@ def parsear_argumentos() -> argparse.Namespace:
     )
     parser.add_argument(
         "--config",
-        default=RUTA_CONFIG_GENERAL_DEFECTO,
+        default=RUTA_CONFIG_DEFECTO,
         help=(
-            "Ruta al config.yaml del proyecto "
-            f"(default: {RUTA_CONFIG_GENERAL_DEFECTO})"
-        ),
-    )
-    parser.add_argument(
-        "--config-profesor",
-        default=RUTA_CONFIG_PROFESOR_DEFECTO,
-        help=(
-            "Ruta al config_profesor.yaml "
-            f"(default: {RUTA_CONFIG_PROFESOR_DEFECTO})"
+            "Ruta al fichero de configuración unificado del proyecto "
+            f"(default: {RUTA_CONFIG_DEFECTO})"
         ),
     )
     parser.add_argument(
@@ -375,7 +346,7 @@ def parsear_argumentos() -> argparse.Namespace:
         default=None,
         help=(
             "Puerto del dashboard. Si se omite, se toma de "
-            "config_profesor.yaml (web.puerto). Si tampoco está, "
+            "config/config.yaml (web.puerto). Si tampoco está, "
             f"se usa {PUERTO_WEB_DEFECTO}."
         ),
     )
@@ -389,13 +360,13 @@ def parsear_argumentos() -> argparse.Namespace:
 
 
 def decidir_puerto(
-    config_profesor: dict[str, Any],
+    config: dict[str, Any],
     puerto_cli: Optional[int],
 ) -> int:
     """Combina el puerto del CLI con el del YAML.
 
     Precedencia (mayor a menor): ``--puerto`` explícito en la línea
-    de comandos, ``web.puerto`` del ``config_profesor.yaml``, valor
+    de comandos, ``web.puerto`` del ``config/config.yaml``, valor
     por defecto del módulo. Hacerlo en este orden permite que la
     configuración del proyecto fije el puerto canónico sin tocar
     código, y al mismo tiempo deja al usuario sobrescribirlo de
@@ -405,7 +376,7 @@ def decidir_puerto(
     if puerto_cli is not None:
         resultado = puerto_cli
     else:
-        puerto_yaml = config_profesor.get("web", {}).get("puerto", None)
+        puerto_yaml = config.get("web", {}).get("puerto", None)
         if isinstance(puerto_yaml, int) and puerto_yaml > 0:
             resultado = puerto_yaml
         else:
@@ -414,7 +385,7 @@ def decidir_puerto(
 
 
 def decidir_apertura_navegador(
-    config_profesor: dict[str, Any],
+    config: dict[str, Any],
     flag_cli_no_abrir: bool,
 ) -> bool:
     """Combina la preferencia del YAML con el flag CLI.
@@ -422,7 +393,7 @@ def decidir_apertura_navegador(
     Apertura por defecto: ``true``. El flag ``--no-abrir-navegador``
     siempre tiene prioridad sobre la preferencia del YAML.
     """
-    preferencia_yaml = config_profesor.get("web", {}).get(
+    preferencia_yaml = config.get("web", {}).get(
         "abrir_navegador", True,
     )
     resultado = preferencia_yaml and not flag_cli_no_abrir
@@ -620,10 +591,10 @@ def _diagnosticar_puerto_ocupado(puerto: int) -> None:
 def main() -> None:
     """Punto de entrada principal del lanzador."""
     argumentos = parsear_argumentos()
-    config_profesor = cargar_config_profesor(argumentos.config_profesor)
-    puerto = decidir_puerto(config_profesor, argumentos.puerto)
+    config = cargar_config(argumentos.config)
+    puerto = decidir_puerto(config, argumentos.puerto)
     abrir_navegador = decidir_apertura_navegador(
-        config_profesor, argumentos.no_abrir_navegador,
+        config, argumentos.no_abrir_navegador,
     )
 
     # Liberación automática del puerto antes del arranque: cubre el
@@ -639,17 +610,15 @@ def main() -> None:
         if argumentos.modo == MODO_CONSULTA:
             asyncio.run(
                 ejecutar_modo_consulta(
-                    config_profesor,
+                    config,
                     puerto,
                     abrir_navegador,
                 ),
             )
         else:
-            config_general = cargar_config_general(argumentos.config)
             asyncio.run(
                 ejecutar_modo_activo(
-                    config_general,
-                    config_profesor,
+                    config,
                     puerto,
                     abrir_navegador,
                 ),

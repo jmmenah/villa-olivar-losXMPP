@@ -72,13 +72,13 @@ ROLES_A_DESCUBRIR: tuple[str, ...] = (
 
 # Cadencia por defecto del re-descubrimiento (segundos). Coincide
 # con la propuesta del plan §5.3 y se sobrescribe desde
-# config_profesor.yaml mediante ``cadencias.redescubrimiento``.
+# config/config.yaml mediante ``cadencias.redescubrimiento``.
 CADENCIA_REDESCUBRIMIENTO_SEGUNDOS_DEFECTO: float = 60.0
 
 # Cota máxima de espera por defecto al consultar el registro
 # (segundos). Coincide con
 # ``perfiles_registro.<perfil>.timeout_descubrimiento`` del
-# config_profesor.yaml.
+# config/config.yaml.
 TIMEOUT_DESCUBRIMIENTO_SEGUNDOS_DEFECTO: float = 5.0
 
 
@@ -113,7 +113,7 @@ class ClienteRegistroSupervisor:
         Args:
             url_base: URL raíz del servicio REST (p. ej.
                 ``"http://localhost:8020"``). Se obtiene del perfil
-                activo de ``config_profesor.yaml`` (
+                activo de ``config/config.yaml`` (
                 ``perfiles_registro.<perfil>.url_base``).
             proyecto: Nombre del proyecto/namespace en el registro
                 (siempre ``"villa-olivar"`` para esta asignatura).
