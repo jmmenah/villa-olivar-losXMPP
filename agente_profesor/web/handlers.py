@@ -34,6 +34,7 @@ import io
 import json
 import logging
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -406,6 +407,19 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
         agente, seguimientos,
     )
 
+    # Tiempo de ejecución activo del supervisor, en segundos. Solo el
+    # agente vivo del modo activo registra `inicio_monotonic` al
+    # arrancar el panel; el agente simulado del modo consulta carece
+    # de ese atributo y el contador queda en `None`. El frontend
+    # interpreta ese `None` como "sin cronómetro" y muestra "--:--:--"
+    # (en modo consulta, además, la cabecera oculta la caja entera).
+    inicio_monotonic = getattr(agente, "inicio_monotonic", None)
+    uptime_segundos = (
+        int(time.monotonic() - inicio_monotonic)
+        if inicio_monotonic is not None
+        else None
+    )
+
     ahora = _ahora_aware()
     resultado = {
         "supervisor": {
@@ -413,6 +427,10 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
             "modo": modo_supervisor,
             "es_vivo": not es_consulta,
         },
+        # Cronómetro de tiempo activo. El cliente lo sincroniza con
+        # este valor en cada snapshot y lo avanza localmente entre
+        # snapshots para que la cabecera no se quede congelada.
+        "uptime_segundos": uptime_segundos,
         "grupos": grupos,
         "seguimientos": seguimientos,
         "resumen": _resumen_metricas(seguimientos),
@@ -579,6 +597,13 @@ async def handler_index(request: web.Request) -> web.Response:
     por cada GET. Si la plantilla no se encuentra ni en cache ni en
     disco, devuelve una página de recuperación con instrucciones
     (status 503) en lugar de un texto plano 404 inutilizable.
+
+    Antes de servir la plantilla se sustituye el marcador ``{{MODO}}``
+    del ``<body>`` por el modo real del lanzador (``"activo"`` o
+    ``"consulta"``). El frontend lee ese atributo ``data-modo`` para
+    decidir, mediante CSS, qué controles muestra la cabecera: en modo
+    activo el cronómetro de tiempo activo, en modo consulta el
+    selector de archivo de persistencia.
     """
     global _html_principal_cache
 
@@ -597,8 +622,16 @@ async def handler_index(request: web.Request) -> web.Response:
             )
             return respuesta
 
+    # Cualquier valor distinto de "activo" se trata como "consulta",
+    # el modo más conservador (muestra el histórico, oculta el
+    # cronómetro). La sustitución es por petición porque es trivial;
+    # el cache solo evita la lectura de disco.
+    modo_app = request.app.get("modo", "")
+    modo_efectivo = "activo" if modo_app == "activo" else "consulta"
+    contenido = _html_principal_cache.replace("{{MODO}}", modo_efectivo)
+
     respuesta = web.Response(
-        text=_html_principal_cache,
+        text=contenido,
         status=200,
         content_type="text/html",
         charset="utf-8",

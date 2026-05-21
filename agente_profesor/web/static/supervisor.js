@@ -67,6 +67,15 @@
     let ejecucionSeleccionada = VALOR_EN_VIVO;
     let fuenteSSE = null;
     let supervisorFinalizado = false;
+    // Cronómetro de tiempo activo del supervisor. ``uptimeSegundos``
+    // se inicializa con el valor que envía el backend en cada snapshot
+    // de estado (``uptime_segundos``) y se incrementa localmente cada
+    // segundo mientras la conexión siga viva. ``conexionViva`` refleja
+    // el estado de la conexión panel ↔ agente: cuando es ``false`` el
+    // cronómetro se congela en el último valor conocido para no
+    // sugerir que el supervisor sigue sumando tiempo sin responder.
+    let uptimeSegundos = null;
+    let conexionViva = true;
     // Modo del lanzador (``"consulta"`` o ``"activo"``). Se fija una
     // vez al cargar el primer estado y NO cambia durante la sesión.
     // No usar ``estado.supervisor.modo`` para decisiones que dependan
@@ -88,6 +97,7 @@
     document.addEventListener("DOMContentLoaded", async () => {
         inicializarTema();
         inicializarReloj();
+        inicializarUptime();
         inicializarBotonInyectar();
         inicializarBotonFinalizar();
         inicializarBotonRecargar();
@@ -164,6 +174,68 @@
         };
         tick();
         setInterval(tick, 1000);
+    }
+
+    // ── Cronómetro de tiempo activo y estado de conexión ─────────
+    //
+    // En modo activo la cabecera muestra, en lugar del selector de
+    // ejecuciones, el tiempo que lleva en marcha el supervisor. El
+    // backend envía el valor base en ``uptime_segundos``; aquí se
+    // avanza un segundo cada vez, de modo que el cronómetro corra de
+    // forma fluida entre snapshots. Si la conexión panel ↔ agente se
+    // pierde, el contador se congela y la caja vira a rojo.
+
+    function inicializarUptime() {
+        // Tic local del cronómetro: solo avanza si hay un valor base
+        // recibido del backend y la conexión sigue viva.
+        setInterval(() => {
+            if (conexionViva && typeof uptimeSegundos === "number") {
+                uptimeSegundos += 1;
+                renderizarUptime();
+            }
+        }, 1000);
+        renderizarUptime();
+        renderizarEstadoConexion();
+    }
+
+    // Repinta el cronómetro en formato HH:MM:SS. Sin un valor base
+    // (modo consulta o backend que aún no lo expone) muestra
+    // "--:--:--"; en modo consulta, además, el CSS oculta la caja.
+    function renderizarUptime() {
+        const el = document.getElementById("sv-uptime");
+        if (el === null) return;
+        if (typeof uptimeSegundos !== "number" || uptimeSegundos < 0) {
+            el.textContent = "--:--:--";
+            return;
+        }
+        const horas = Math.floor(uptimeSegundos / 3600);
+        const minutos = Math.floor((uptimeSegundos % 3600) / 60);
+        const segundos = uptimeSegundos % 60;
+        el.textContent =
+            String(horas).padStart(2, "0") + ":"
+            + String(minutos).padStart(2, "0") + ":"
+            + String(segundos).padStart(2, "0");
+    }
+
+    // Propaga el estado binario conectado/desconectado al atributo
+    // ``data-conexion`` del punto luminoso y de la caja del
+    // cronómetro (de él dependen los estilos rojos), y al texto de
+    // la etiqueta de conexión de la cabecera.
+    function renderizarEstadoConexion() {
+        const valor = conexionViva ? "conectado" : "desconectado";
+        const texto = document.getElementById("sv-connection-state");
+        if (texto !== null) {
+            texto.textContent = conexionViva
+                ? "Conectado" : "Desconectado";
+        }
+        const caja = document.getElementById("sv-uptime-box");
+        if (caja !== null) {
+            caja.dataset.conexion = valor;
+        }
+        const dot = document.getElementById("sv-online-dot");
+        if (dot !== null) {
+            dot.dataset.conexion = valor;
+        }
     }
 
     // ── Diálogo "Probar escenario" (§7.5, §8.2, §8.3) ─────────────
@@ -599,6 +671,12 @@
         document.getElementById("sv-online-dot").style.background
             = "var(--ko)";
 
+        // El supervisor ya no está vivo: congelamos el cronómetro de
+        // tiempo activo y marcamos la conexión como caída para que la
+        // cabecera lo refleje (caja roja, etiqueta "Desconectado").
+        conexionViva = false;
+        renderizarEstadoConexion();
+
         // Si el servidor ha guardado los CSV automáticos, mostramos
         // la ruta al usuario para que sepa dónde encontrarlos sin
         // tener que ir al terminal.
@@ -874,11 +952,19 @@
         };
     }
 
-    // Actualiza color, ``title`` y ``aria-label`` del dot del
-    // header en una sola operación. Centralizar evita que el
-    // color y el texto explicativo se desincronicen y permite a
-    // lectores de pantalla anunciar el estado de la conexión.
+    // Actualiza el indicador de conexión de la cabecera en una sola
+    // operación: color, ``title`` y ``aria-label`` del punto, y
+    // —vía ``conexionViva``— la etiqueta textual y la caja del
+    // cronómetro. Centralizar evita que el color y el texto se
+    // desincronicen y permite a los lectores de pantalla anunciar
+    // el estado de la conexión.
     function actualizarIndicadorConexion(estadoConexion) {
+        // Estado binario: solo ``"ok"`` cuenta como conexión viva.
+        // Cualquier otro valor congela el cronómetro y enrojece la
+        // cabecera, igual que el supervisor en vivo de TicTacToe.
+        conexionViva = (estadoConexion === "ok");
+        renderizarEstadoConexion();
+
         const dot = document.getElementById("sv-online-dot");
         if (dot === null) return;
         const config = {
@@ -889,14 +975,16 @@
                     + "recibe eventos del supervisor según ocurren.",
             },
             warn: {
-                color: "var(--warn)",
+                color: "var(--ko)",
                 texto:
-                    "Conexión en tiempo real interrumpida. El "
-                    + "navegador está intentando reconectar.",
+                    "Conexión con el supervisor perdida. El "
+                    + "navegador está intentando reconectar; el "
+                    + "cronómetro de tiempo activo está congelado.",
             },
         };
         const elegido = config[estadoConexion] || config.warn;
         dot.style.background = elegido.color;
+        dot.style.boxShadow = `0 0 6px ${elegido.color}`;
         dot.setAttribute("title", elegido.texto);
         dot.setAttribute("aria-label", elegido.texto);
     }
@@ -946,6 +1034,13 @@
             return;
         }
         Object.assign(estado, datos);
+        // El backend incluye el cronómetro de tiempo activo en cada
+        // snapshot completo de estado. Lo sincronizamos para corregir
+        // la posible deriva del tic local frente al reloj del agente.
+        if (typeof estado.uptime_segundos === "number") {
+            uptimeSegundos = estado.uptime_segundos;
+            renderizarUptime();
+        }
         if (!grupoActivo && estado.grupos.length > 0) {
             grupoActivo = estado.grupos[0].id;
         }

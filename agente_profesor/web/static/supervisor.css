@@ -210,6 +210,35 @@ code, pre {
     50%      { opacity: 0.45; }
 }
 
+/* Cuando la conexión panel ↔ agente se pierde, el punto deja de
+   latir: un punto fijo comunica "sin pulso" mejor que uno que
+   sigue parpadeando. El color de fondo lo fija el JS en línea. */
+.sv-online-dot[data-conexion="desconectado"] {
+    animation: none;
+}
+
+/* ── INDICADOR TEXTUAL DE CONEXIÓN ─────────────────────────────────── */
+/* Acompaña al punto luminoso con una etiqueta legible ("Conectado"
+   / "Desconectado"). El color sigue al estado del punto hermano. */
+.sv-connection-state {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ok);
+}
+
+#sv-online-dot[data-conexion="desconectado"] + .sv-connection-state {
+    color: var(--ko);
+}
+
+/* En modo consulta no hay un agente vivo cuya conexión monitorizar:
+   el panel se alimenta de una BD estática. Se oculta la etiqueta
+   para no inducir a confusión. */
+body:not([data-modo="activo"]) #sv-connection-state {
+    display: none;
+}
+
 .sv-header-jid {
     font-family: var(--mono);
     font-size: 0.78rem;
@@ -259,6 +288,57 @@ code, pre {
 
 .sv-ejecucion-select:hover {
     border-color: var(--border-hover);
+}
+
+/* ── CRONÓMETRO DE TIEMPO ACTIVO ───────────────────────────────────── */
+/* Caja del contador de tiempo activo del supervisor. En modo activo
+   ocupa el lugar del selector de ejecuciones; en modo consulta se
+   oculta porque no hay un agente vivo cuyo tiempo medir. */
+.sv-uptime-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--ok-bg);
+    border: 1px solid var(--ok);
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.sv-uptime {
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--ok);
+    letter-spacing: 0.04em;
+    min-width: 64px;
+    text-align: right;
+    transition: color 0.2s ease;
+}
+
+/* Estado «desconectado»: la caja vira a rojo y late para señalar
+   que el contador está congelado y los datos pueden estar
+   desactualizados. */
+.sv-uptime-box[data-conexion="desconectado"] {
+    background: var(--ko-bg);
+    border-color: var(--ko);
+    animation: latido 1.6s infinite;
+}
+
+.sv-uptime-box[data-conexion="desconectado"] .sv-uptime,
+.sv-uptime-box[data-conexion="desconectado"] .sv-ejecucion-label {
+    color: var(--ko);
+}
+
+/* ── VISIBILIDAD CRUZADA SEGÚN EL MODO DEL LANZADOR ────────────────── */
+/* El backend marca <body data-modo="activo|consulta">. En modo
+   activo la cabecera muestra el cronómetro y oculta el selector de
+   ejecuciones; en modo consulta hace lo contrario. */
+body:not([data-modo="activo"]) .sv-uptime-box {
+    display: none;
+}
+
+body[data-modo="activo"] #sv-ejecucion-selector-box {
+    display: none;
 }
 
 .sv-clock {

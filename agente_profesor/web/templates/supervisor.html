@@ -13,9 +13,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
           rel="stylesheet">
 
-    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=5">
+    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=7">
 </head>
-<body>
+<!-- El atributo data-modo lo fija el backend (handler_index) con el
+     modo del lanzador: "activo" o "consulta". El CSS lo usa para
+     decidir qué controles muestra la cabecera (cronómetro de tiempo
+     activo frente a selector de archivo de persistencia). -->
+<body data-modo="{{MODO}}">
 
     <!-- ─── HEADER STICKY ──────────────────────────────────────────── -->
     <header class="sv-header">
@@ -37,8 +41,15 @@
                 <div class="sv-header-status">
                     <div class="sv-online-dot" id="sv-online-dot"
                          role="status" aria-live="polite"
+                         data-conexion="conectado"
                          aria-label="Conexión en tiempo real: comprobando…"
                          title="Conexión en tiempo real: comprobando…"></div>
+                    <!-- Etiqueta textual de la conexión panel ↔ agente.
+                         Solo visible en modo activo: en consulta no hay
+                         un agente vivo cuya conexión monitorizar, y el
+                         CSS la oculta a partir de data-modo. -->
+                    <span class="sv-connection-state"
+                          id="sv-connection-state">Conectado</span>
                     <span class="sv-header-jid" id="sv-supervisor-jid">
                         profesor_emergencias@—
                     </span>
@@ -47,7 +58,22 @@
             </div>
         </div>
         <div class="sv-header-right">
-            <div class="sv-ejecucion-selector">
+            <!-- Cronómetro de tiempo activo del supervisor. Solo se
+                 muestra en modo activo (data-modo="activo"); ocupa el
+                 lugar del selector de ejecuciones, que en modo activo
+                 carece de sentido porque no hay histórico que navegar.
+                 La caja vira a rojo y congela el contador cuando se
+                 pierde la conexión con el agente. -->
+            <div class="sv-uptime-box" id="sv-uptime-box"
+                 data-conexion="conectado"
+                 title="Tiempo de ejecución activo del supervisor">
+                <span class="sv-ejecucion-label">Tiempo activo:</span>
+                <span class="sv-uptime" id="sv-uptime">--:--:--</span>
+            </div>
+            <!-- Selector de ejecuciones: solo aporta valor en modo
+                 consulta para navegar por el histórico de la BD. El
+                 CSS lo oculta en modo activo. -->
+            <div class="sv-ejecucion-selector" id="sv-ejecucion-selector-box">
                 <label for="sv-ejecucion-select"
                        class="sv-ejecucion-label">Ejecución:</label>
                 <select id="sv-ejecucion-select"
@@ -270,6 +296,6 @@
         </div>
     </div>
 
-    <script src="/supervisor/static/supervisor.js?v=5"></script>
+    <script src="/supervisor/static/supervisor.js?v=7"></script>
 </body>
 </html>

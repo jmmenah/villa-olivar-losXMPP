@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import deque
 from datetime import datetime
 from typing import Optional
@@ -255,6 +256,13 @@ class SupervisorEmergencias:
         resto de piezas quedan a ``None`` y los handlers degradan
         al estado neutro.
         """
+        # Marca temporal monotónica del arranque del panel. La
+        # cabecera del dashboard la usa para mostrar el cronómetro de
+        # tiempo activo del supervisor. Se usa `time.monotonic` (no
+        # `datetime.now`) porque no se ve afectado por ajustes del
+        # reloj del sistema durante la sesión.
+        self.inicio_monotonic: float = time.monotonic()
+
         self.registrar_evento(
             "info", "supervisor",
             f"Ejecución iniciada (modo {self.modo})",
