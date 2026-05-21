@@ -94,8 +94,8 @@ veredicto objetivo sobre el comportamiento del grupo frente al protocolo.
 ### 3.5. Configurable sin tocar código
 
 Siguiendo la regla de la asignatura, los JIDs objetivo, los tiempos de espera,
-el conjunto de escenarios a inyectar y el perfil XMPP se leen de `config.yaml` (o
-de un fichero separado `config_profesor.yaml` específico del supervisor). No hay
+el conjunto de escenarios a inyectar y el perfil XMPP se leen del fichero de
+configuración unificado del proyecto, `config/config.yaml`. No hay
 URLs, puertos ni JIDs literales en el código fuente.
 
 ---
@@ -280,7 +280,6 @@ agente_profesor/
 ├── agente_supervisor.py ············· Clase SupervisorEmergencias(Agent)
 ├── seguimientos.py ·················· dataclass Seguimiento + estados
 ├── escenarios.py ···················· Catálogo de DatosEmergencia de prueba
-├── config_profesor.yaml ············· Configuración específica del supervisor
 ├── comportamientos/
 │   ├── __init__.py
 │   ├── inyector.py ·················· InyectorIncidentesBehaviour
@@ -370,7 +369,7 @@ previsible cuyo contrato está publicado.
 
 1. Implementar `seguimientos.py` con el autómata de la figura 4 y
    sus pruebas puras. Es la pieza central y no depende de SPADE.
-2. Definir `config_profesor.yaml` con un único grupo de prueba y un escenario
+2. Definir `config/config.yaml` con un único grupo de prueba y un escenario
    inicial (`derrame_quimico`).
 3. Implementar `SupervisorEmergencias` con los comportamientos `Inyector`,
    `Receptor` y `Vigilante`. Dejar el `SondeoEstado` para una segunda iteración.

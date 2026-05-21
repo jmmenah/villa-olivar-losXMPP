@@ -621,7 +621,7 @@ que tolera el cierre del almacén principal.
   ruta declarada.
 
 **`TestMiddlewareAuth`** — autenticación HTTP Basic configurable
-desde `config_profesor.yaml`.
+desde `config/config.yaml`.
 
 - `test_sin_credenciales_devuelve_401`: el filtro intermedio
   rechaza peticiones sin `Authorization`.

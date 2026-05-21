@@ -86,12 +86,12 @@ documentación destinada al alumno y se actualiza este plan.
 |---|---|---|
 | Transporte | XMPP / FIPA-ACL | HTTP / A2A |
 | Identificador del agente | JID `<rol>_<grupo>@<dominio>` | URL `http://IP:puerto` |
-| Descubrimiento | `jid_centralita` declarado en `config_profesor.yaml` | `GET /agentes` al registro central REST del perfil activo (véase §5) |
+| Descubrimiento | `jid_centralita` declarado en `config/config.yaml` | `GET /agentes` al registro central REST del perfil activo (véase §5) |
 | Visibilidad | Todos los agentes accesibles | 3 públicos visibles desde fuera; 2 privados solo a través de la Centralita |
 | Sondeo de estado | `query-ref` FIPA cada 15 s a cada rol | Públicos: consulta directa A2A cada 15 s. Privados: no se sondean en esta iteración (§6.2) |
 | Inyección de incidentes | Mensaje XMPP `request` | Task A2A `tasks/send` con `AlertaEmergencia` |
 | Recepción de informes | FIPA `inform` con contenido JSON | Respuesta A2A con `InformeResolucion` en `DataPart` |
-| Configuración de grupos | Lista explícita en `config_profesor.yaml` | Auto-descubrimiento desde el registro central |
+| Configuración de grupos | Lista explícita en `config/config.yaml` | Auto-descubrimiento desde el registro central |
 | Frontera de seguridad | Inexistente | Privados aislados de la red exterior |
 
 ---
@@ -179,12 +179,12 @@ Reglas de derivación:
 
 El supervisor descubre los grupos consultando el **registro central
 REST** documentado en `doc/registro_rest_para_clientes.md`. Igual
-que ocurre con la conexión XMPP y con el servidor LLM del `config.yaml`
-raíz del proyecto (perfiles análogos a los del bloque XMPP/LLM del Nivel 2),
-el registro central puede vivir en **tres ubicaciones distintas**
-según el entorno en el que el profesor ejecute el supervisor. La
-elección se hace cambiando un único campo en
-`agente_profesor/config_profesor.yaml`, sin tocar el código.
+que el Nivel 2 mantenía perfiles de conexión para XMPP y para el
+servidor LLM, el registro central puede vivir en **distintas
+ubicaciones** según el entorno en el que el profesor ejecute el
+supervisor. La elección se hace cambiando un único campo en el
+fichero de configuración unificado del proyecto, `config/config.yaml`,
+sin tocar el código.
 
 ### 5.1. Perfiles de conexión
 
@@ -203,7 +203,7 @@ arrancado a mano fuera de Docker. La pila `ssmmaa-infraestructura`
 cubre tanto el laboratorio del profesor como cualquier portátil
 con Docker disponible, sin pasos manuales adicionales.
 
-### 5.2. Estructura propuesta en `config_profesor.yaml`
+### 5.2. Estructura propuesta en `config/config.yaml`
 
 ```yaml
 perfiles_registro:
@@ -239,7 +239,7 @@ perfil_registro_activo: "docker"
 ### 5.3. Reglas de uso
 
 - Cambiar de perfil se hace **únicamente** editando
-  `perfil_registro_activo` en `config_profesor.yaml`. El supervisor
+  `perfil_registro_activo` en `config/config.yaml`. El supervisor
   lee el valor una sola vez durante el arranque.
 - El supervisor **no asume** que el registro central esté disponible
   desde el primer instante: si la primera consulta falla, registra
@@ -248,8 +248,9 @@ perfil_registro_activo: "docker"
   (cada 60 s; véase §6.3).
 - Los perfiles **no incluyen credenciales**: el servicio REST es
   público en lectura dentro de su red. Si en el futuro se añade
-  autenticación, se incorpora un campo análogo a `api_key_env` del
-  perfil Gemini de `config.yaml` y se actualiza este documento.
+  autenticación, se incorpora un campo que nombre la variable de
+  entorno con la credencial —nunca la credencial en el propio
+  YAML— y se actualiza este documento.
 - El nombre del perfil activo aparece en la cabecera de la interfaz
   web del supervisor, junto al indicador de modo (activo/consulta),
   para que el profesor identifique de un vistazo contra qué
@@ -898,7 +899,7 @@ de validación.
 | `agente_profesor/web/templates/supervisor.html` | Sin cambios estructurales; ampliar la cabecera de cada grupo con la composición pública/privada. |
 | `agente_profesor/web/static/supervisor.js` | Conmutación de vista general/por grupo con el `grupoActivo` ya existente; renderizado por pestaña con el filtro aplicado. Diálogo del botón **"Probar escenario"** con sus dos pestañas (*Hitos públicos* y *Modo examen*); la pestaña *Modo examen* aparece o desaparece según la presencia de ficheros en `escenarios/examen/` (§7.5, §8.3), sin clave. Botón *"Recargar catálogos"* que invoca `POST /supervisor/api/recargar-catalogos`. |
 | `agente_profesor/web/static/supervisor.css` | Estilos para la cabecera de composición pública/privada por grupo y para el banner *"Modo examen activo"*. |
-| `agente_profesor/config_profesor.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (docker/servidor) y el campo `perfil_registro_activo` definidos en §5. **No** se añade ninguna ruta de catálogo ni clave de examen: ambos catálogos viven en `agente_profesor/escenarios/{publicos,examen}/` por convención fija (§8.4). |
+| `config/config.yaml` | Reemplazar la lista de grupos por el bloque `perfiles_registro` (docker/servidor) y el campo `perfil_registro_activo` definidos en §5. **No** se añade ninguna ruta de catálogo ni clave de examen: ambos catálogos viven en `agente_profesor/escenarios/{publicos,examen}/` por convención fija (§8.4). |
 
 ### 9.2. Archivos nuevos
 
@@ -1254,7 +1255,7 @@ migración.
 
 | Fase | Alcance | Comprobación |
 |---|---|---|
-| **F1** ✅ | Descubrimiento de grupos vía registro central, con los dos perfiles del §5 (`docker` y `servidor`) | Lista de grupos en la barra lateral coincide con `GET /agentes` del perfil activo; cambiar `perfil_registro_activo` y reiniciar produce la lista del perfil nuevo sin tocar código. **Completada**: `agente_profesor/config_profesor.yaml`, `agente_profesor/dominio/grupo_evaluado.py` y `agente_profesor/comportamientos/descubrimiento_a2a.py` materializados; 45 tests unitarios pasan (regla acumulativa, cliente HTTP con `MockTransport`, tarea periódica). |
+| **F1** ✅ | Descubrimiento de grupos vía registro central, con los dos perfiles del §5 (`docker` y `servidor`) | Lista de grupos en la barra lateral coincide con `GET /agentes` del perfil activo; cambiar `perfil_registro_activo` y reiniciar produce la lista del perfil nuevo sin tocar código. **Completada**: `config/config.yaml`, `agente_profesor/dominio/grupo_evaluado.py` y `agente_profesor/comportamientos/descubrimiento_a2a.py` materializados; 45 tests unitarios pasan (regla acumulativa, cliente HTTP con `MockTransport`, tarea periódica). |
 | **F2** ✅ | Sondeo A2A del estado de los públicos | Pestaña *Estados* muestra los públicos descubiertos con estado real. **Completada**: `agente_profesor/comportamientos/sondeo.py` (cliente JSON-RPC `tasks/send` con `ConsultaEstado`, función pura `aplicar_estado_observado`, bucle `TareaSondeoPeriodico`) y `agente_profesor/comportamientos/vigilante.py` (regla pura `debe_caducar_seguimiento` + esqueleto `TareaVigilanciaSeguimientos` listo para F3); `AgentePublico` ampliado con `EstadoObservado` (`operativo`/`degradado`/`no_responde`/`sin_sondear`); 32 tests unitarios nuevos con simuladores `httpx.MockTransport` (77 totales F1+F2). **Refactor posterior tras la fusión de `contrato/`** (commit `3c512f5`): `_construir_payload_consulta` instancia `contrato.consulta_estado.ConsultaEstado` y serializa con `model_dump(mode="json", exclude_none=True)`; `_interpretar_respuesta_jsonrpc` valida la respuesta del agente con `EstadoAgente.model_validate` y `ValidationError` se traduce a `DEGRADADO`. La comprobación adicional "rol declarado ≠ rol esperado" sigue aplicándose en cascada tras la validación estructural. |
 | **F3** ✅ | Inyección A2A de alertas (catálogo público) con `AlertaEmergencia` y trazabilidad al hito evaluado. Incluye la materialización de `agente_profesor/escenarios/publicos/*.yaml` y el cargador `escenarios/cargador.py` (§8.1, §8.4). | El diálogo *"Probar escenario"* presenta los hitos del catálogo público leídos del directorio; al inyectar a una Centralita pública, el seguimiento queda marcado con `hito_evaluado` y `procedencia_escenario = "publico"`. **Completada**: modelo `Escenario` con `CoordinacionRequerida` y `CriterioAceptacion` (`agente_profesor/dominio/escenario.py`); paquete `agente_profesor/escenarios/` con `validacion.py` (reglas del §8.5), `cargador.py` (público estricto + examen tolerante), directorios `publicos/` y `examen/` con `.gitignore`; `seguimientos.py` reescrito para N3 (sin fase `ACEPTADO`, con `escenario_id`, `hito_evaluado`, `procedencia_escenario`, `task_id`, `traza_participacion`); `comportamientos/inyector.py` reescrito sobre `httpx` con `ClienteInyectorAlertas`, `aplicar_resultado_a_seguimiento` y `OrquestadorInyeccion` (individual + colaborativo); 94 tests unitarios nuevos con simuladores `httpx.MockTransport` y stubs (171 totales F1+F2+F3). **Catálogo público materializado tras F6** (commit `44e8f4f`): 37 escenarios YAML versionados en `agente_profesor/escenarios/publicos/` cubriendo los seis hitos según el documento `doc/HITOS_EVALUACION.md` (9 H1 + 8 H2 + 5 H3 + 5 H4 + 5 H5 + 5 H6; 30 individuales + 7 colaborativos). El catálogo de examen (53 pruebas del §2) vive localmente en `escenarios/examen/` sin versionar. **Refactor posterior tras la fusión de `contrato/`** (commit `3c512f5`): `_construir_alerta` devuelve `contrato.alerta_emergencia.AlertaEmergencia` ya validada (errores de plantilla del catálogo se detectan antes de salir a la red); `inyectar_alerta` recibe la `AlertaEmergencia` y la serializa con `model_dump(mode="json", exclude_none=True)`; `_interpretar_respuesta` valida la respuesta con `InformeResolucion.model_validate` y distingue dos modos de fallo Pydantic: cuando todos los errores son sobre `traza_participacion` considerada como un todo (`loc == ("traza_participacion",)`), `INCOMPLETO` (regla §4.3); cualquier otro error de validación, incluidos los `EventoTraza` individuales con `loc` más largo, `FALLIDO`. `CriterioAceptacion` se tipifica con los enumerados del contrato (`tuple[EstadoFinal, ...]` y `tuple[RolAgente, ...]`); como los enums heredan de `str`, los serializadores del panel y la métrica de coherencia colaborativa siguen funcionando sin cambios. |
 | **F4** ✅ | Refactor del frontend para vista general + vista por grupo en las cuatro pestañas | Al cambiar de grupo en la barra lateral, las cuatro pestañas filtran correctamente; cabecera del grupo muestra la composición pública observada y los roles privados esperados (solo informativo). **Completada**: serializador puro `agente_profesor/web/serializacion_n3.py` que traduce `dict[str, GrupoEvaluado]` → JSON del panel (sidebar acumulativa, presencia §7.2 centrada en la Centralita con flag `inyectable`, composición pública observada, roles privados esperados informativos, contadores `seguimientos_total/ok/ko` y `publicos_operativos`); `_construir_estado` aplica el serializador si el agente expone `registro_grupos_evaluados` y cae al legacy en caso contrario; `_resumen_metricas` y `_csv_seguimientos` adaptados al autómata N3 (latencia única `latencia_total_ms`, columnas `escenario_id`/`hito_evaluado`/`procedencia_escenario`); frontend refactorizado en `supervisor.js`/`supervisor.css`: barra lateral con indicador de presencia (verde/ámbar/rojo + leyenda *"Centralita caída desde HH:MM:SS"*), cabecera por grupo con composición pública y privados esperados, pestaña *Estados de agentes* reservada a públicos con columnas `Rol`/`URL A2A`/`Estado observado`/`Detalle`/`Emergencia actual`/`Último sondeo`, selector del diálogo *"Probar escenario"* que deshabilita los grupos AUSENTES; 24 tests unitarios nuevos (serializador puro + integración del handler) sobre 195 totales F1+F2+F3+F4. |

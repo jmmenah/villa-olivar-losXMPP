@@ -377,7 +377,7 @@ detalle.
   descartan eventos a partir de 50 pendientes.
 - **Impacto:** En sesiones intensas se pierden eventos sin que el
   profesor pueda ajustarlo sin tocar código.
-- **Propuesta de arreglo:** Mover a `config_profesor.yaml` bajo una
+- **Propuesta de arreglo:** Mover a `config/config.yaml` bajo una
   clave `panel.limites:` y leerlos en `setup`.
 
 #### H15 · Frontend asume cinco roles y dos columnas de latencia
@@ -1004,7 +1004,7 @@ del DOM al abrir el panel.
 
 **Ficheros modificados:**
 
-- `agente_profesor/config_profesor.yaml`: nueva sección
+- `config/config.yaml`: nueva sección
   `panel.limites` con tres claves (`log_en_memoria`,
   `log_recientes_panel`, `cola_sse`) y valores por defecto
   documentados.
