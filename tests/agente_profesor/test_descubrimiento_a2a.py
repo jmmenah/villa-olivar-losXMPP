@@ -557,3 +557,34 @@ class TestTareaDescubrimiento:
             assert stub.llamadas == 2
         finally:
             await tarea.detener()
+
+    async def test_invoca_el_callback_de_fin_de_ronda(self) -> None:
+        """Si se inyecta `al_terminar_ronda`, la tarea lo llama tras cada ronda."""
+        stub = _ClienteSupervisorStub(
+            [_vista_de_un_grupo_completo("fenix")],
+        )
+        catalogo: dict[str, GrupoEvaluado] = {}
+        llamadas: list[int] = []
+        tarea = TareaDescubrimiento(
+            stub, catalogo, cadencia_segundos=3600,
+            al_terminar_ronda=lambda: llamadas.append(1),
+        )
+        await tarea.ronda_descubrimiento()
+        assert llamadas == [1]
+
+    async def test_un_callback_que_falla_no_aborta_la_ronda(self) -> None:
+        """Una excepción del callback se contiene: el catálogo se actualiza igual."""
+        stub = _ClienteSupervisorStub(
+            [_vista_de_un_grupo_completo("fenix")],
+        )
+        catalogo: dict[str, GrupoEvaluado] = {}
+
+        def _callback_que_falla() -> None:
+            raise RuntimeError("fallo simulado al refrescar el panel")
+
+        tarea = TareaDescubrimiento(
+            stub, catalogo, cadencia_segundos=3600,
+            al_terminar_ronda=_callback_que_falla,
+        )
+        await tarea.ronda_descubrimiento()
+        assert "fenix" in catalogo

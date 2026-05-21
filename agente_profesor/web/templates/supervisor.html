@@ -13,7 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
           rel="stylesheet">
 
-    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=7">
+    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=9">
 </head>
 <!-- El atributo data-modo lo fija el backend (handler_index) con el
      modo del lanzador: "activo" o "consulta". El CSS lo usa para
@@ -54,6 +54,12 @@
                         profesor_emergencias@—
                     </span>
                     <span class="sv-modo-pill" id="sv-modo">demo</span>
+                    <!-- Localización del registro REST que el
+                         supervisor está explorando. El JS la rellena
+                         y solo la muestra en modo activo; en modo
+                         consulta no se contacta con ningún registro. -->
+                    <span class="sv-registro-pill" id="sv-registro"
+                          hidden></span>
                 </div>
             </div>
         </div>
@@ -296,6 +302,6 @@
         </div>
     </div>
 
-    <script src="/supervisor/static/supervisor.js?v=7"></script>
+    <script src="/supervisor/static/supervisor.js?v=9"></script>
 </body>
 </html>

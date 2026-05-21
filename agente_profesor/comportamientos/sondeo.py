@@ -45,7 +45,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 from pydantic import ValidationError
@@ -403,10 +403,12 @@ class TareaSondeoPeriodico:
     :class:`ClienteSondeoPublicos`. El resultado se aplica al
     :class:`AgentePublico` con :func:`aplicar_estado_observado`.
 
-    La tarea **no notifica** al panel directamente: ese acoplamiento
-    llega en F4 (refactor del frontend). En F2 basta con mantener
-    el catálogo en memoria; los tests verifican que se actualiza
-    correctamente.
+    La tarea no conoce el panel: el acoplamiento con la capa de
+    aplicación es un **callback opcional** (``al_terminar_ronda``). Si
+    se inyecta, la tarea lo invoca al final de cada ronda; el
+    supervisor lo usa para anotar los cambios de estado en el log y
+    refrescar el panel por SSE. Sin callback (por defecto, como en los
+    tests) la tarea se limita a actualizar el catálogo en memoria.
     """
 
     def __init__(
@@ -415,6 +417,7 @@ class TareaSondeoPeriodico:
         catalogo_de_grupos: dict[str, GrupoEvaluado],
         *,
         cadencia_segundos: float = CADENCIA_SONDEO_SEGUNDOS_DEFECTO,
+        al_terminar_ronda: Optional[Callable[[], None]] = None,
     ) -> None:
         """Construye la tarea.
 
@@ -426,10 +429,18 @@ class TareaSondeoPeriodico:
             cadencia_segundos: Intervalo entre rondas. Por defecto
                 15 s (plan §6.3); los tests inyectan valores
                 pequeños para no esperar.
+            al_terminar_ronda: Callback opcional sin argumentos que la
+                tarea invoca al final de cada ronda (incluida la
+                inmediata del arranque). El supervisor lo usa para
+                refrescar el panel; si es ``None`` la tarea no
+                notifica a nadie.
         """
         self._cliente: ClienteSondeoPublicos = cliente
         self._catalogo: dict[str, GrupoEvaluado] = catalogo_de_grupos
         self._cadencia_segundos: float = cadencia_segundos
+        self._al_terminar_ronda: Optional[Callable[[], None]] = (
+            al_terminar_ronda
+        )
         self._tarea: Optional[asyncio.Task] = None
         self._evento_parada: asyncio.Event = asyncio.Event()
 
@@ -492,6 +503,25 @@ class TareaSondeoPeriodico:
                 aplicar_estado_observado(
                     agente, resultado, instante=instante,
                 )
+        self._notificar_fin_de_ronda()
+
+    def _notificar_fin_de_ronda(self) -> None:
+        """Invoca el callback de fin de ronda si se inyectó uno.
+
+        El callback es el único punto de acoplamiento con la capa de
+        aplicación. Se protege con ``try/except`` para que un fallo en
+        esa capa (por ejemplo, al refrescar el panel) no derribe el
+        bucle de sondeo.
+        """
+        if self._al_terminar_ronda is None:
+            return
+        try:
+            self._al_terminar_ronda()
+        except Exception:  # noqa: BLE001 — el bucle no debe morir por el callback
+            logger.exception(
+                "El callback de fin de ronda de sondeo falló; "
+                "el bucle continúa.",
+            )
 
     async def _bucle_periodico(self) -> None:
         """Bucle interno: espera la cadencia y vuelve a sondear."""

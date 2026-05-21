@@ -426,6 +426,11 @@ def _construir_estado(agente, modo_app: str = "") -> dict:
             "jid": str(getattr(agente, "jid", "profesor_emergencias@—")),
             "modo": modo_supervisor,
             "es_vivo": not es_consulta,
+            # Localización del registro REST en exploración (perfil,
+            # URL y proyecto). El supervisor vivo del modo activo la
+            # publica en ``info_registro``; en modo consulta no hay
+            # registro que contactar y el campo viaja como ``None``.
+            "registro": getattr(agente, "info_registro", None),
         },
         # Cronómetro de tiempo activo. El cliente lo sincroniza con
         # este valor en cada snapshot y lo avanza localmente entre

@@ -458,6 +458,48 @@ class TestTareaSondeoPeriodico:
         roles_sondeados = sorted(rol for rol, _ in stub.llamadas)
         assert roles_sondeados == ["bomberos", "centralita", "sanitario"]
 
+    async def test_invoca_el_callback_de_fin_de_ronda(self) -> None:
+        """Si se inyecta `al_terminar_ronda`, la tarea lo llama tras cada ronda."""
+        catalogo = _catalogo_con_un_grupo_de_tres_publicos()
+        stub = _ClienteSondeoStub(
+            por_defecto=ResultadoSondeo(
+                estado_observado=EstadoObservado.OPERATIVO,
+                detalle_estado="libre",
+            ),
+        )
+        llamadas: list[int] = []
+        tarea = TareaSondeoPeriodico(
+            stub, catalogo, cadencia_segundos=3600,
+            al_terminar_ronda=lambda: llamadas.append(1),
+        )
+        await tarea.ronda_sondeo()
+        assert llamadas == [1]
+
+    async def test_un_callback_que_falla_no_aborta_la_ronda(self) -> None:
+        """Una excepción del callback se contiene: el sondeo se aplica igual."""
+        catalogo = _catalogo_con_un_grupo_de_tres_publicos()
+        stub = _ClienteSondeoStub(
+            por_defecto=ResultadoSondeo(
+                estado_observado=EstadoObservado.OPERATIVO,
+                detalle_estado="libre",
+            ),
+        )
+
+        def _callback_que_falla() -> None:
+            raise RuntimeError("fallo simulado al refrescar el panel")
+
+        tarea = TareaSondeoPeriodico(
+            stub, catalogo, cadencia_segundos=3600,
+            al_terminar_ronda=_callback_que_falla,
+        )
+        await tarea.ronda_sondeo()
+        # El estado observado se aplicó a los públicos pese al fallo.
+        publicos = catalogo["fenix"].publicos
+        assert all(
+            p.estado_observado == EstadoObservado.OPERATIVO
+            for p in publicos
+        )
+
     async def test_ronda_actualiza_el_estado_de_cada_publico(self) -> None:
         """Tras una ronda, todos los públicos pasan de SIN_SONDEAR a OPERATIVO."""
         catalogo = _catalogo_con_un_grupo_de_tres_publicos()

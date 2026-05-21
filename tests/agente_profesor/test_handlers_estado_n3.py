@@ -136,6 +136,46 @@ class TestConstruirEstadoN3:
 
 
 @pytest.mark.hito_3
+class TestConstruirEstadoRegistro:
+    """`_construir_estado` expone la localización del registro REST.
+
+    La cabecera del panel necesita saber, en modo activo, contra qué
+    servicio REST está trabajando el supervisor. El handler reenvía el
+    atributo ``info_registro`` del agente dentro del bloque
+    ``supervisor``; en modo consulta el agente no lo publica y el campo
+    viaja como ``None``.
+    """
+
+    def test_incluye_perfil_url_y_proyecto_cuando_el_agente_los_publica(
+        self,
+    ) -> None:
+        """El bloque ``supervisor`` lleva la info del registro tal cual."""
+        agente = _AgenteN3Simulado(catalogo={}, seguimientos=[])
+        agente.info_registro = {
+            "perfil": "docker",
+            "url_base": "http://localhost:8020",
+            "proyecto": "villa-olivar",
+        }
+        estado = _construir_estado(agente, modo_app="activo")
+        assert estado["supervisor"]["registro"] == {
+            "perfil": "docker",
+            "url_base": "http://localhost:8020",
+            "proyecto": "villa-olivar",
+        }
+
+    def test_registro_es_none_cuando_el_agente_no_lo_publica(self) -> None:
+        """Modo consulta: sin ``info_registro`` el campo es ``None``.
+
+        El agente del modo consulta (``AgenteConsulta``) no contacta
+        con ningún registro, así que carece del atributo y el handler
+        debe degradar al valor neutro sin fallar.
+        """
+        agente = _AgenteN3Simulado(catalogo={}, seguimientos=[])
+        estado = _construir_estado(agente, modo_app="consulta")
+        assert estado["supervisor"]["registro"] is None
+
+
+@pytest.mark.hito_3
 class TestConstruirEstadoFallbackLegacy:
     """Cuando no hay catálogo N3, se conserva la forma del Nivel 2."""
 

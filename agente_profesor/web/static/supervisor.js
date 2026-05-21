@@ -1087,6 +1087,38 @@
             = estado.supervisor.jid || "profesor_emergencias@—";
         document.getElementById("sv-modo").textContent
             = estado.supervisor.modo || "consulta";
+
+        // Localización del registro REST en exploración. Solo se
+        // muestra en modo activo: en consulta `estado.supervisor.registro`
+        // llega como `null` porque el panel no contacta con ningún
+        // registro. Tener el perfil y la URL a la vista evita confundir
+        // los perfiles 'docker' y 'servidor' de config/config.yaml.
+        const registroPill = document.getElementById("sv-registro");
+        if (registroPill) {
+            const registro = estado.supervisor.registro;
+            if (registro && registro.url_base) {
+                registroPill.textContent =
+                    `📡 ${registro.perfil} · ${registro.url_base}`;
+                registroPill.title =
+                    "Registro REST que el supervisor está explorando\n"
+                    + `Perfil: ${registro.perfil}\n`
+                    + `URL: ${registro.url_base}\n`
+                    + `Proyecto: ${registro.proyecto}`;
+                registroPill.hidden = false;
+            } else if (registro) {
+                // Perfil mal configurado: el supervisor no resolvió
+                // ninguna URL para él. Se avisa en la propia cabecera.
+                registroPill.textContent =
+                    `📡 ${registro.perfil} · perfil no encontrado`;
+                registroPill.title =
+                    `El perfil '${registro.perfil}' no está definido `
+                    + "en perfiles_registro de config/config.yaml.";
+                registroPill.hidden = false;
+            } else {
+                registroPill.hidden = true;
+            }
+        }
+
         const stats = `${estado.grupos.length} grupos · `
             + `${estado.seguimientos.length} seguimientos`;
         document.getElementById("sv-global-stats").textContent = stats;

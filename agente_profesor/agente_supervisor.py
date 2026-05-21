@@ -56,7 +56,11 @@ from agente_profesor.comportamientos.sondeo import (
     ClienteSondeoPublicos,
     TareaSondeoPeriodico,
 )
-from agente_profesor.dominio import GrupoEvaluado
+from agente_profesor.dominio import (
+    EstadoObservado,
+    GrupoEvaluado,
+    PresenciaRegistro,
+)
 from agente_profesor.escenarios.cargador import (
     CargadorEscenarios,
     CatalogoPublicoInvalido,
@@ -64,6 +68,7 @@ from agente_profesor.escenarios.cargador import (
 from agente_profesor.persistencia import AlmacenSupervisor
 from agente_profesor.seguimientos import Seguimiento
 from agente_profesor.web.handlers import (
+    _construir_estado,
     cerrar_todas_las_suscripciones_sse,
     crear_middleware_auth,
     notificar_sse,
@@ -145,6 +150,24 @@ class SupervisorEmergencias:
         # arrancada. El serializador `web.serializacion_n3` lo traduce
         # al sidebar acumulativo del panel (§7.2 del plan).
         self.registro_grupos_evaluados: dict[str, GrupoEvaluado] = {}
+
+        # Localización del registro REST que el supervisor explora en
+        # modo activo. La fija :meth:`_arrancar_descubrimiento` con el
+        # perfil, la URL y el proyecto efectivos; la cabecera del panel
+        # la muestra para que el profesor vea de un vistazo contra qué
+        # servicio trabaja. Queda a ``None`` en modo consulta, donde no
+        # se contacta con ningún registro.
+        self.info_registro: Optional[dict] = None
+
+        # Instantáneas para detectar novedades entre rondas de las
+        # tareas periódicas: la presencia conocida de cada grupo y el
+        # estado observado de cada público. Permiten que los callbacks
+        # de fin de ronda anoten en el log solo los cambios reales, sin
+        # repetir una línea idéntica en cada ciclo.
+        self._presencia_conocida: dict[str, PresenciaRegistro] = {}
+        self._estado_publico_conocido: dict[
+            tuple[str, str], EstadoObservado
+        ] = {}
 
         # Cargador y orquestador del N3: se construyen en
         # :meth:`arrancar` cuando el modo es ``"activo"``. En modo
@@ -448,6 +471,12 @@ class SupervisorEmergencias:
             "perfiles_registro", {},
         )
         if perfil_activo not in perfiles:
+            # Dejamos constancia del perfil mal escrito para que la
+            # cabecera del panel lo muestre y el profesor localice la
+            # errata en config/config.yaml, en lugar de no ver nada.
+            self.info_registro = {
+                "perfil": perfil_activo, "url_base": "", "proyecto": "",
+            }
             logger.warning(
                 "Perfil de registro '%s' no encontrado; descubrimiento "
                 "desactivado para esta sesión.",
@@ -456,6 +485,13 @@ class SupervisorEmergencias:
             return
 
         perfil = perfiles[perfil_activo]
+        # Publicamos la localización del registro REST en exploración
+        # para que la cabecera del panel la muestre en modo activo.
+        self.info_registro = {
+            "perfil": perfil_activo,
+            "url_base": perfil["url_base"],
+            "proyecto": perfil["proyecto"],
+        }
         cadencia = float(
             self.config_supervisor.get("cadencias", {}).get(
                 "redescubrimiento",
@@ -479,6 +515,7 @@ class SupervisorEmergencias:
             cliente=self._cliente_registro,
             catalogo_de_grupos=self.registro_grupos_evaluados,
             cadencia_segundos=cadencia,
+            al_terminar_ronda=self._refrescar_panel_descubrimiento,
         )
         loop = asyncio.get_event_loop()
         loop.create_task(self._tarea_descubrimiento.arrancar())
@@ -595,6 +632,7 @@ class SupervisorEmergencias:
             cliente=self._cliente_sondeo,
             catalogo_de_grupos=self.registro_grupos_evaluados,
             cadencia_segundos=cadencia,
+            al_terminar_ronda=self._refrescar_panel_sondeo,
         )
         loop = asyncio.get_event_loop()
         loop.create_task(self._tarea_sondeo.arrancar())
@@ -603,3 +641,58 @@ class SupervisorEmergencias:
             "timeout por consulta %.0f s.",
             cadencia, timeout,
         )
+
+    # ── Refresco del panel desde las tareas periódicas ──────────────────
+
+    def _refrescar_panel_descubrimiento(self) -> None:
+        """Callback de fin de ronda de descubrimiento.
+
+        Anota en el log los grupos nuevos y los cambios de presencia, y
+        empuja el estado completo por SSE (evento ``state``) para que la
+        barra lateral del panel se actualice en vivo, sin que el
+        profesor tenga que recargar la página.
+        """
+        for id_grupo, grupo in self.registro_grupos_evaluados.items():
+            presencia = grupo.presencia_en_registro
+            presencia_anterior = self._presencia_conocida.get(id_grupo)
+            if presencia_anterior is None:
+                self.registrar_evento(
+                    "info", "descubrimiento",
+                    f"Grupo '{id_grupo}' descubierto: "
+                    f"{len(grupo.publicos)} agente(s) público(s).",
+                )
+            elif presencia_anterior != presencia:
+                self.registrar_evento(
+                    "info", "descubrimiento",
+                    f"Grupo '{id_grupo}': presencia "
+                    f"«{presencia_anterior.value}» → «{presencia.value}».",
+                )
+            self._presencia_conocida[id_grupo] = presencia
+        notificar_sse("state", _construir_estado(self))
+
+    def _refrescar_panel_sondeo(self) -> None:
+        """Callback de fin de ronda de sondeo.
+
+        Anota en el log las transiciones del ``estado_observado`` de
+        cada agente público y empuja el estado completo por SSE para que
+        la pestaña *Estados de agentes* se actualice en vivo.
+        """
+        for id_grupo, grupo in self.registro_grupos_evaluados.items():
+            for publico in grupo.publicos:
+                clave = (id_grupo, publico.rol)
+                estado = publico.estado_observado
+                estado_anterior = self._estado_publico_conocido.get(clave)
+                if estado_anterior is None:
+                    self.registrar_evento(
+                        "info", "sondeo",
+                        f"Público '{id_grupo}/{publico.rol}': estado "
+                        f"inicial observado «{estado.value}».",
+                    )
+                elif estado_anterior != estado:
+                    self.registrar_evento(
+                        "info", "sondeo",
+                        f"Público '{id_grupo}/{publico.rol}': estado "
+                        f"«{estado_anterior.value}» → «{estado.value}».",
+                    )
+                self._estado_publico_conocido[clave] = estado
+        notificar_sse("state", _construir_estado(self))

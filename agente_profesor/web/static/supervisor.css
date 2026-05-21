@@ -256,6 +256,31 @@ body:not([data-modo="activo"]) #sv-connection-state {
     letter-spacing: 0.06em;
 }
 
+/* Localización del registro REST en exploración. Se distingue del
+   resto de la cabecera con un borde propio para que el profesor vea
+   de un vistazo contra qué servicio trabaja y no confunda los
+   perfiles 'docker' y 'servidor' de config/config.yaml. El JS la
+   rellena solo en modo activo; en consulta queda con el atributo
+   `hidden` y la regla de abajo la mantiene oculta pese al
+   `display: inline-flex`. */
+.sv-registro-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 9px;
+    border-radius: 99px;
+    border: 1px solid var(--accent);
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.sv-registro-pill[hidden] {
+    display: none;
+}
+
 .sv-header-right {
     display: flex;
     align-items: center;
@@ -387,6 +412,17 @@ body[data-modo="activo"] #sv-ejecucion-selector-box {
 .sv-inyectar-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+}
+
+/* En modo nocturno, --ok es un verde menta claro: como relleno del
+   botón deja el icono ⚡ —un glifo de color, ajeno al `color` del
+   CSS— con muy poco contraste. Se le da un verde sólido más oscuro y
+   texto claro para que tanto el icono como el rótulo se lean con
+   holgura. */
+[data-theme="dark"] .sv-inyectar-btn {
+    background: #1f7a55;
+    border-color: #1f7a55;
+    color: #f4fbf8;
 }
 
 .sv-finalizar-btn {
