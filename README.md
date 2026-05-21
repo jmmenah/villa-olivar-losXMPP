@@ -30,12 +30,12 @@ el Nivel 3 del proyecto Villa Olivar. Reúne:
   importados desde la rama del coordinador del profesor para que
   el Supervisor los use en las dos fronteras A2A (inyector y
   sondeo).
-- Una **base heredada del Nivel 2** (`agentes/`, `logica/`,
-  `herramientas/`, `prompts/`, `descubrimiento/`) que se conserva
-  como referencia durante la migración. El lanzador y la
-  configuración propios del Nivel 1/2 (`main.py` y `config.yaml`)
-  se han retirado: el supervisor del Nivel 3 funciona íntegramente
-  sobre HTTP/A2A y toda su configuración vive en un único fichero,
+- El módulo `herramientas/`, **heredado del Nivel 2**, que se
+  conserva como referencia. El lanzador, la configuración y los
+  paquetes ya vacíos propios del Nivel 1/2 (`main.py`, `config.yaml`,
+  `agentes/`, `logica/`, `descubrimiento/`, `prompts/`) se han
+  retirado: el supervisor del Nivel 3 funciona íntegramente sobre
+  HTTP/A2A y toda su configuración vive en un único fichero,
   `config/config.yaml`.
 
 No es una rama operativa para los alumnos. Los dos artefactos
@@ -113,12 +113,7 @@ internas, modelo de datos, flujos) vive en
 │   ├── profesor/                          # Tests del contrato y del cliente A2A
 │   └── ...
 │
-└── (base heredada del Nivel 2)            # No se usa al evaluar; conservada como referencia
-    ├── agentes/                           # Agentes SPADE-LLM
-    ├── logica/                            # Lógica de dominio pura
-    ├── herramientas/                      # FunctionTool de ADK
-    ├── prompts/                           # Prompts de sistema de cada rol
-    └── descubrimiento/
+└── herramientas/                          # Utilidad de diagnóstico SSE (heredada del Nivel 2)
 ```
 
 ---
