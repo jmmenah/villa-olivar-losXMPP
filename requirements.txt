@@ -1,19 +1,16 @@
 # =============================================================================
-# Dependencias del Sistema de Emergencias — Villa Olivar
+# Dependencias del Sistema de Emergencias — Villa Olivar (Nivel 3)
 # =============================================================================
+# El supervisor del Nivel 3 funciona íntegramente sobre HTTP/A2A. No
+# necesita la pila XMPP (SPADE) ni los clientes de modelo de lenguaje
+# (Ollama, Google ADK, spade-llm) del Nivel 1/2, así que esas
+# dependencias se han retirado de esta rama.
 
-# ─── Nivel 1 (preservadas) ──────────────────────────────────────────────────
-spade>=4.1.2
-pyyaml
-jsonschema
-
-# ─── Nivel 2 (nuevas) ──────────────────────────────────────────────────────
-spade-llm
-google-adk
-ollama
-httpx
-aiohttp
-pydantic>=2.0
+# ─── Tiempo de ejecución ────────────────────────────────────────────────────
+pyyaml          # Lectura del fichero de configuración config/config.yaml
+httpx           # Cliente HTTP asíncrono del transporte A2A
+aiohttp         # Servidor web del panel del supervisor
+pydantic>=2.0   # Modelos del contrato A2A
 
 # ─── Pruebas ────────────────────────────────────────────────────────────────
 pytest

@@ -341,6 +341,15 @@ def parsear_argumentos() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--perfil-registro",
+        default=None,
+        help=(
+            "Perfil del registro REST (p. ej. 'docker' o 'servidor'). "
+            "Sobrescribe perfil_registro_activo de config/config.yaml "
+            "para esta ejecución; solo tiene efecto en modo activo."
+        ),
+    )
+    parser.add_argument(
         "--puerto",
         type=int,
         default=None,
@@ -398,6 +407,43 @@ def decidir_apertura_navegador(
     )
     resultado = preferencia_yaml and not flag_cli_no_abrir
     return resultado
+
+
+def decidir_perfil_registro(
+    config: dict[str, Any],
+    perfil_cli: Optional[str],
+) -> str:
+    """Combina el perfil del registro REST del CLI con el del YAML.
+
+    Precedencia (mayor a menor): ``--perfil-registro`` explícito en
+    la línea de órdenes y ``perfil_registro_activo`` del
+    ``config/config.yaml``. El perfil resultante debe estar definido
+    en el bloque ``perfiles_registro``; si no lo está, se aborta con
+    un mensaje que enumera los perfiles disponibles, en lugar de
+    arrancar el modo activo contra un registro inexistente.
+    """
+    perfiles_definidos = config.get("perfiles_registro", {})
+    perfil_yaml = config.get("perfil_registro_activo")
+    if perfil_cli is not None:
+        perfil_elegido = perfil_cli
+    else:
+        perfil_elegido = perfil_yaml
+    if perfil_elegido not in perfiles_definidos:
+        nombres = ", ".join(sorted(perfiles_definidos))
+        disponibles = nombres if nombres else "(ninguno)"
+        logger.error(
+            "Perfil de registro '%s' desconocido. Perfiles "
+            "disponibles en config/config.yaml: %s",
+            perfil_elegido, disponibles,
+        )
+        sys.exit(1)
+    if perfil_cli is not None and perfil_cli != perfil_yaml:
+        logger.info(
+            "Perfil de registro '%s' impuesto por --perfil-registro "
+            "(config/config.yaml indicaba '%s').",
+            perfil_cli, perfil_yaml,
+        )
+    return perfil_elegido
 
 
 # ─── Liberación automática del puerto en el arranque ───────────────────────
@@ -596,6 +642,14 @@ def main() -> None:
     abrir_navegador = decidir_apertura_navegador(
         config, argumentos.no_abrir_navegador,
     )
+
+    # El perfil del registro REST solo importa en modo activo; se
+    # decide y valida aquí (--perfil-registro tiene prioridad sobre
+    # el YAML) para fallar pronto si el perfil es desconocido.
+    if argumentos.modo == MODO_ACTIVO:
+        config["perfil_registro_activo"] = decidir_perfil_registro(
+            config, argumentos.perfil_registro,
+        )
 
     # Liberación automática del puerto antes del arranque: cubre el
     # caso de un supervisor previo que no se cerró bien (Ctrl+C
