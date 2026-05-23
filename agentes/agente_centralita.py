@@ -13,6 +13,7 @@ from aiohttp import web
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
 
+import herramientas
 from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from descubrimiento.muc import DescubridorMUC
 from logica.logica_centralita import (
@@ -24,6 +25,8 @@ from logica.logica_centralita import (
 from ontologia.modelos_compartidos import InformeResolucion, RespuestaAgente
 from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
+
+from herramientas.herramientas_centralita import herramientas_centralita
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +114,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             contenido = self.agent.gestor_ontologia.extract_content(msg)
             if isinstance(contenido, AlertaEmergencia):
+                self.agent.jid_supervisor = msg.sender
                 self.agent.alerta = contenido
                 self.agent.hayAlerta = True
                 self.agent.estados_agentes = {}
@@ -127,7 +131,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
         async def run(self) -> None:
             self.agent.estado_fsm = AgenteCentralita.ESTADO_CLASIFICACION
 
-            consulta = f"Clasifica esta emergencia {self.agent.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
+            consulta = f"Clasifica esta emergencia {elf.agent.alerta.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
             logger.info("[CENTRALITA][CLASIFICACION] Pidiendo al LLM que evalúe y asigne prioridad...")
 
             # Petición al LLM
@@ -135,7 +139,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             try:
                 # Limpieza de la respuesta de que alucine y añada comillas, causado porque intente crear un json en markdown en un bloque json
-                texto_limpio = respuesta_llm.texto_limpio.strip().removeprefix("```json").removesuffix("```").strip()
+                texto_limpio = respuesta_llm.strip().removeprefix("```json").removesuffix("```").strip()
                 # Válido el json con la ontología
                 informe = InformeResolucion.model_validate_json(texto_limpio)
                 # Extraigo la prioridad que ha determinado el LLM
@@ -262,7 +266,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             # Prompt a enviar al LLM
             consulta = (
-                f"La emergencia {self.agent.alerta.id_emergencia} de tipo {self.agent.alerta.tipo} ha finalizado."
+                f"La emergencia {self.agent.alerta.id_emergencia} de tipo {self.agent.alerta.tipo_emergencia} ha finalizado."
                 f"Estas son las acciones reportadas por los especialistas : \n{texto_acciones}\n\n"
                 f"Basandote en estos datos, genera el InformeResolucion de cierre."
             )
@@ -327,7 +331,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password, config_llm=config_llm,verify_security=verify_security,*args,**kwargs)
+        super().__init__(jid, password, rol="centralita",config_llm=config_llm,verify_security=verify_security,*args,**kwargs)
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
@@ -374,6 +378,14 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
     async def setup(self):
         logger.info(f"[{self.name}] Inicializando agente...")
+
+
+        for herramienta_adk in herramientas_centralita:
+            llm_tool = self.adaptar_herramienta_adk(herramienta_adk)
+
+            if hasattr(self, "llm_provider") and self.llm_provider:
+                self.llm_provider.add_tool(llm_tool)
+                logger.info(f"[{self.name}] Herramienta ADK '{llm_tool.name}' registrada con exito.")
 
         if self.web_habilitada:
             try:
