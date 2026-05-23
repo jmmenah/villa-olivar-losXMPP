@@ -8,7 +8,9 @@ Grupo: losxmpp
 import re
 import inspect
 import importlib
+
 import pytest
+import ast
 from logica import logica_centralita
 
 # ___ HITO 1 (T2) ___
@@ -89,3 +91,31 @@ def test_docstrings_presentes():
                  logica_centralita.generar_id_emergencia]
     for func in funciones:
         assert func.__doc__, f"Falta documentación (docstring) en la funcion {func.__name__}"
+
+
+#-------------------------------------
+# ___ TESTS DEL NIVEL 2 ___         |
+#-------------------------------------
+
+# ___ HITO 1 ___
+def test_logica_sin_dependencias_spade_ni_llm():
+    """
+    Este test verifica que los módulos en lógica centralita sean funciones puras sin SPADE, ni otras
+    dependencias de un LLM
+    """
+    archivo_logica = "logica/logica_centralita.py"
+
+    with open(archivo_logica, "r") as archivo:
+        arbol = ast.parse(archivo.read(), filename=archivo.name)
+
+        for nodo in ast.walk(arbol):
+            if isinstance(nodo, ast.Import):
+                for alias in nodo.names:
+                    assert "spade" not in alias.name, f"{archivo.name} importa spade"
+                    assert "ollama" not in alias.name, f"{archivo.name} importa ollama"
+                    assert "spade_llm" not in alias.name, f"{archivo.name} importa spade_llm"
+            elif isinstance(nodo, ast.ImportFrom):
+                modulo = getattr(nodo, 'modulo', '') or ""
+                assert "spade" not in modulo, f"{archivo.name} importa spade"
+                assert "ollama" not in modulo, f"{archivo.name} importa ollama"
+                assert "spade_llm" not in modulo, f"{archivo.name} importa spade_llm"

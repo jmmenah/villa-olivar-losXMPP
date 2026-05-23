@@ -1,7 +1,7 @@
 """
 Pruebas de validación JSON Schema para la Ontología.
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Mario Guijarro Navío (mgn00034@red.ujaen.es)
+Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Mario Guijarro Navío (mgn00034@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
 """
 
@@ -128,3 +128,21 @@ def test_todos_los_tipos_tienen_marca_temporal():
             continue
         propiedades = definicion.get("properties", {})
         assert "marca_temporal" in propiedades, f"El tipo {nombre} no tiene marca_temporal"
+
+#-------------------------------------
+# ___ TESTS DEL NIVEL 2 ___         |
+#-------------------------------------
+
+# ___ HITO 1 ___
+def test_modelos_pydantic_importables():
+    """
+    Test que verifica que los modelos de la ontología compartida se importan sin errores.
+    """
+
+    try:
+        from ontologia.modelos_compartidos import  (
+            DatosEmergencia, RespuestaAgente, InformeResolucion,
+            ConsultaEstado, EstadoAgente
+        )
+    except ImportError as e:
+        pytest.fail(f"Fallo al importar los modelos Pydantic : {e}")

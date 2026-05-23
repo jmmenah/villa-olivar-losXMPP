@@ -7,6 +7,7 @@ Grupo: LosXMPP
 
 import importlib
 import inspect
+import ast
 
 
 def test_modulo_existe_y_tiene_funcion_publica() -> None:
@@ -129,3 +130,31 @@ def test_docstrings_presentes():
 
     for func in funciones:
         assert func.__doc__, f"Falta docstring en {func.__name__}"
+
+
+#-------------------------------------
+# ___ TESTS DEL NIVEL 2 ___         |
+#-------------------------------------
+
+# ___ HITO 1 ___
+def test_logica_sin_dependencias_spade_ni_llm():
+    """
+    Este test verifica que los módulos en lógica centralita sean funciones puras sin SPADE, ni otras
+    dependencias de un LLM
+    """
+    archivo_logica = "logica/logica_municipal.py"
+
+    with open(archivo_logica, "r") as archivo:
+        arbol = ast.parse(archivo.read(), filename=archivo.name)
+
+        for nodo in ast.walk(arbol):
+            if isinstance(nodo, ast.Import):
+                for alias in nodo.names:
+                    assert "spade" not in alias.name, f"{archivo.name} importa spade"
+                    assert "ollama" not in alias.name, f"{archivo.name} importa ollama"
+                    assert "spade_llm" not in alias.name, f"{archivo.name} importa spade_llm"
+            elif isinstance(nodo, ast.ImportFrom):
+                modulo = getattr(nodo, 'modulo', '') or ""
+                assert "spade" not in modulo, f"{archivo.name} importa spade"
+                assert "ollama" not in modulo, f"{archivo.name} importa ollama"
+                assert "spade_llm" not in modulo, f"{archivo.name} importa spade_llm"
