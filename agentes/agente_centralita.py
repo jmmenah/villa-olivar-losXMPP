@@ -256,18 +256,54 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             logger.info(f"[CENTRALITA] Emergencia {self.agent.alerta.id_emergencia} finalizada")
 
-            cierre = CierreEmergencia(
-                id_emergencia=self.agent.alerta.id_emergencia,
-                motivo_cierre="Todos los agentes han finalizado. La emergencia finalizó"
+            # Toma las acciones de los especialistas guardades en EstadoSeguimiento
+            acciones = getattr(self.agent,"historial_acciones", [])
+            texto_acciones = "\n".join(acciones) if acciones else "No se registraron acciones detalladas."
+
+            # Prompt a enviar al LLM
+            consulta = (
+                f"La emergencia {self.agent.alerta.id_emergencia} de tipo {self.agent.alerta.tipo} ha finalizado."
+                f"Estas son las acciones reportadas por los especialistas : \n{texto_acciones}\n\n"
+                f"Basandote en estos datos, genera el InformeResolucion de cierre."
             )
 
-            for jid_destino in self.agent.obtener_destinatarios_cierre():
-                msg = Message(to=jid_destino)
-                msg.set_metadata("performative", "inform")
-                self.agent.gestor_ontologia.fill_content(msg, cierre)
-                await self.send(msg)
+            respuesta_llm = await self.agent.llm_chat(consulta)
 
-            self.agent.resetear_estado()
+            try:
+                texto_limpio = respuesta_llm.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+
+                # Validar repuesta
+                informe = InformeResolucion.model_validate_json(texto_limpio)
+
+                jid_supervisor = getattr(self.agent, "jid_supervisor", None)
+                msg_supervisor = Message(to=str(jid_supervisor))
+                msg_supervisor.set_metadata("performative", "inform")
+
+                msg_supervisor.body = informe.model_dump_json()
+
+                await self.send(msg_supervisor)
+
+                logger.info(f"[CENTRALITA][CIERRE] InformeResolucion enviad con éxito al supervisor {jid_supervisor}.")
+            except Exception as e:
+                logger.error(f"[CENTRALITA][CIERRE] Error al procesar el InformeResolucion del LLM: {e}. Respuesta :{respuesta_llm}")
+
+            try:
+                for jid_destino in getattr(self.agent, "destinatarios_emergencia", []):
+                    msg_cierre = Message(to=str(jid_destino))
+                    msg_cierre.set_metadata("performative","inform")
+
+                    msg_cierre.body = f'{{"tipo_mensaje": "cierre_interno", "id_emergencia": "{self.agent.alerta.id_emergencia}"}}'
+                    await self.send(msg_cierre)
+
+            except Exception as e:
+                logger.warning(f"[CENTRALITA][CIERRE] Aviso a especialista falló : {e}")
+
+            if hasattr(self.agent, 'resetear_estado'):
+                self.agent.resetear_estado()
+
+            self.agent.historial_acciones = []
+            self.agent.jid_supervisor = None
+
             self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
 
     def __init__(
