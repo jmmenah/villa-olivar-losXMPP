@@ -1,5 +1,5 @@
 """
-Agente  Centralita — Villa Olivar (Nivel 1).
+Agente  Centralita — Villa Olivar (Nivel 2).
 
 Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
