@@ -43,3 +43,49 @@ def test_functiontool_tiene_herramientas():
     # Después de obtener el número de herramientas, que por lo menos existan 2
     assert total_herramientas >=2, f"Deben existir al menos 2 FunctionTool invocables en total en las herramientas, pero solo se encontraron {total_herramientas}"
 
+
+# ___ HITO 2 ___
+def test_tres_modulos_herramientas_operativas():
+    """
+    Al menos tres módulos de herramientas exportan FunctionTool válidas
+    """
+
+    archivos = Path("herramientas").glob("herramientas_*.py")
+    nombres_modulos = [p.stem for p in archivos if not p.name.startswith("__")]
+
+    # Que existan tres módulos de herramientas
+    assert len(nombres_modulos) >= 3, f"solo se han encontrado {len(nombres_modulos)} archivos de herramientas"
+
+    modulos_validos = 0
+
+    for nombre in nombres_modulos:
+        modulo = importlib.import_module(f"herramientas.{nombre}")
+        modulo_tiene_herramienta = False
+
+        for atributo in vars(modulo).values():
+            # Herramienta expuesta
+            if isinstance(atributo, FunctionTool):
+                modulo_tiene_herramienta = True
+                break
+            # Tiene un listado con herramientas
+            elif isinstance(atributo, list):
+                if any(isinstance(item,FunctionTool) for item in atributo):
+                    modulo_tiene_herramienta = True
+                    break
+
+        if modulo_tiene_herramienta:
+            modulos_validos += 1
+
+    assert modulos_validos >=3, f"Tienen que exponer por lo menos 3 módulos de herramientas FunctionTools, solo {modulos_validos} lo hacen."
+
+
+
+def test_functiontool_devuelve_resultado():
+    """
+    La invocación de una FunctionTool devuelve un resultado conforme al esquema esperado.
+    """
+    import herramientas.herramientas_centralita as hc
+
+    herramienta = hc.herramientas_centralita[0]
+    resultado = herramienta.func(tipo_emergencia="incendio",descripcion="Fuego masivo")
+    assert isinstance(resultado,str) and len(resultado) > 0

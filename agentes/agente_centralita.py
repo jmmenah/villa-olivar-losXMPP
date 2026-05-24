@@ -347,6 +347,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
         self.prioridad_operativa = None
         self.timeout_cierre_segundos = 120.0
 
+
     def resetear_estado(self):
         """Reinicia los atributos para poder recibir otra emergencia"""
         self.hayAlerta = False
@@ -383,8 +384,8 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
         for herramienta_adk in herramientas_centralita:
             llm_tool = self.adaptar_herramienta_adk(herramienta_adk)
 
-            if hasattr(self, "llm_provider") and self.llm_provider:
-                self.llm_provider.add_tool(llm_tool)
+            if hasattr(self, "provider") and self.provider:
+                self.add_tool(llm_tool)
                 logger.info(f"[{self.name}] Herramienta ADK '{llm_tool.name}' registrada con exito.")
 
         if self.web_habilitada:
