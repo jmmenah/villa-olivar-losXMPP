@@ -10,6 +10,8 @@ from spade_llm import LLMAgent, LLMProvider
 from spade_llm.tools.llm_tool import LLMTool
 
 from ontologia.modelos_compartidos import EstadoAgente
+from spade_llm import ContextManager
+from spade_llm.context._types import UserMessage
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,11 @@ class AgenteVillaOlivarLLM(LLMAgent):
         Envía un texto al LLM y devuelve su respuesta.
         Optimizado de forma estricta para spade-llm==0.3.0.
         """
-        respuesta = await self.provider.chat(mensaje)
+
+        mensajeLLM = UserMessage(role="user", content=mensaje)
+        self.context.add_message_dict(mensajeLLM,conversation_id="chat")
+        respuesta = await self.provider.get_response(self.context)
+
         return respuesta
 
     @staticmethod
