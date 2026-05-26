@@ -57,13 +57,11 @@ class AgenteVillaOlivarLLM(LLMAgent):
         Optimizado de forma estricta para spade-llm==0.3.0.
         """
 
-        mensajeLLM = UserMessage(role="user", content=mensaje)
-        self.context.add_message_dict(mensajeLLM,conversation_id="chat")
-        respuesta = await self.provider.get_response(self.context)
-
+        respuesta = await self.provider.chat(mensaje)
         return respuesta
 
-    @staticmethod
+
+@staticmethod
     def adaptar_herramienta_adk(herramienta_adk: Any) -> LLMTool:
         """
         Convierte un FunctionTool de ADK en un LLMTool compatible con SPADE-LLM.

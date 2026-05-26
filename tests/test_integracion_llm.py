@@ -128,3 +128,5 @@ async def test_agente_usa_llm_para_clasificar():
         # Cuando el LLM falla con el formato de la respuesta
         pytest.fail(f"El LLM no ha devuelto un JSON válido: {e}. Respuesta del LLM : {respuesta_llm}.")
 
+
+# ___ HITO 3 ___
