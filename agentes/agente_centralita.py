@@ -131,7 +131,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
         async def run(self) -> None:
             self.agent.estado_fsm = AgenteCentralita.ESTADO_CLASIFICACION
 
-            consulta = f"Clasifica esta emergencia {elf.agent.alerta.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
+            consulta = f"Clasifica esta emergencia {self.agent.alerta.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
             logger.info("[CENTRALITA][CLASIFICACION] Pidiendo al LLM que evalúe y asigne prioridad...")
 
             # Petición al LLM
