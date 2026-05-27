@@ -7,6 +7,7 @@ en el servidor XMPP al crear decenas de cuentas en pocos segundos.
 Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es), Mario Guijarro Navío (mgn00034@red.ujaen.es)
 Grupo: LosXMPP
 """
+import json
 
 import pytest
 import asyncio
@@ -22,7 +23,7 @@ from agentes.agente_centralita import AgenteCentralita
 from agentes.agente_policia import AgentePolicia
 from agentes.agente_sanitario import AgenteSanitario
 from agentes.agente_municipal import AgenteMunicipal
-from ontologia.modelos_compartidos import DatosEmergencia, InformeResolucion
+from ontologia.modelos_compartidos import DatosEmergencia, InformeResolucion, EstadoAgente
 from ontologia.ontologia_emergencia import AlertaEmergencia
 
 # Cambiar el nivel de los logs
@@ -404,3 +405,144 @@ async def test_escenario_completo_con_llm():
         await sanitario.stop()
         await policia.stop()
         await municipal.stop()
+
+
+
+# ___ HITO 4 ___
+
+@pytest.mark.asyncio
+async def test_centralita_protocolo_supervisor():
+    """
+    Simulación del protocolo: envío de DatosEmergencia -> recepción de agree recepción de InformeResolución.
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://127.0.0.1:11434"
+    }
+
+    # Creación de agentes
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+
+    supervisor = MockSender("policia@localhost", "policia", verify_security=False)
+
+    await centralita.start(auto_register=False)
+    await supervisor.start(auto_register=False)
+
+    try:
+        await asyncio.sleep(2)
+
+        # Alerta enviada a la centralita
+        emergencia = DatosEmergencia(
+            id_emergencia="EMG-PROTO-001",
+            tipo_emergencia="inundacion",
+            descripcion="Rotura de tubería principal, esto ha provocado una inundación masiva en la plaza. El agua ha llegado a locales comerciales y esta entrando en ellos.",
+            ubicacion="Plaza Mayor"
+        )
+
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative", "request")
+        msg.body = emergencia.model_dump_json()
+
+        await supervisor.send(msg)
+
+        recibido_agree = False
+        informe_final_json = None
+
+        # Escucha en el buzón del supervisor
+        for _ in range(30):
+            resp = await supervisor.receive(timeout=1.5)
+
+            if resp:
+                performativa = resp.get_metadata("performative")
+
+                # Guardar que si al recibirlo envie agree la centralita
+                if performativa == "agree":
+                    recibido_agree = True
+
+
+                elif performativa == "inform":
+
+                    if "id_emergencia" in resp.body and "prioridad" in resp.body:
+                        informe_final_json = resp.body
+                        break
+
+        assert recibido_agree, "Fallo de protocolo: La Centralita no respondió con 'agree' al recibir la alerta"
+
+        assert informe_final_json is not None, "Fallo de protocolo: No se ha recibido informeResolución final."
+
+        informe_obj = InformeResolucion.model_validate_json(informe_final_json)
+        assert informe_obj.id_emergencia == "EMG-PROTO-001"
+
+
+    finally:
+        await supervisor.stop()
+        await centralita.stop()
+
+
+@pytest.mark.asyncio
+async def test_consulta_estado_todos_agentes():
+    """
+     Envió de ConsultaEstado a cada agente y verificación de que responde con EstadoAgente válido.
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://127.0.0.1:11434"
+    }
+
+    agentes_oficiales = [
+        AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False),
+        AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False),
+        AgenteSanitario("sanitario@localhost", "sanitario", config_llm=config_mock, verify_security=False),
+        AgentePolicia("policia@localhost", "policia", config_llm=config_mock, verify_security=False),
+        AgenteMunicipal("municipal@localhost", "municipal", config_llm=config_mock, verify_security=False)
+    ]
+
+    supervisor = MockSender("auditor_estado@localhost", "testpass", verify_security=False)
+
+    try:
+        await supervisor.start(auto_register=True)
+        for agente in agentes_oficiales:
+            await agente.start(auto_register=False)
+            await asyncio.sleep(0.5)
+
+        await asyncio.sleep(2)
+
+        # Preparación del mensaje de consulta
+        cuerpo_consulta = json.dumps({"tipo_mensaje":"consulta_estado"})
+
+        for agente in agentes_oficiales:
+            msg = Message(str(agente.jid))
+            msg.set_metadata("performative", "query-ref")
+            msg.body = cuerpo_consulta
+            await supervisor.send(msg)
+
+        # Tomar las respuestas
+        respuestas_validas = 0
+        total_esperados = len(agentes_oficiales)
+
+        for _ in range(20):
+            if respuestas_validas == total_esperados:
+                break # Si tenemos todas las respuestas esperadas, paramos
+
+            resp = await supervisor.receive(timeout=1.0)
+            if resp and resp.get_metadata("performative") == "inform":
+
+                try:
+                    estado = EstadoAgente.model_validate_json(resp.body)
+                    assert estado.estado == "activo", f"El agente ha devuelto un estado incorrecto. {estado.estado}"
+                    respuestas_validas += 1
+                except Exception as e:
+                    pass
+
+        # Comprobaciones
+        assert respuestas_validas == total_esperados, f"Fallo, se esperaban {total_esperados} respuestas válidas, pero solo se han recibido {respuestas_validas}."
+
+    finally:
+        await supervisor.stop()
+        for agente in agentes_oficiales:
+            if agente.is_alive():
+                await agente.stop()

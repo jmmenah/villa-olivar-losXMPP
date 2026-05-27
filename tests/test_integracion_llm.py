@@ -7,16 +7,20 @@ Grupo: LosXMPP
 
 import pytest
 import yaml
+from spade.message import Message
+
 from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from spade_llm import LLMAgent
 from pathlib import Path
 from agentes.agente_centralita import AgenteCentralita
 from agentes.agente_bomberos import AgenteBomberos
 from agentes.agente_policia import AgentePolicia
-from ontologia.modelos_compartidos import InformeResolucion
+from ontologia.modelos_compartidos import InformeResolucion, DatosEmergencia
 from herramientas.herramientas_centralita import herramientas_centralita
 import json
+import asyncio
 
+from tests.test_integracion import MockSender
 
 ROLES = ["centralita","bomberos", "policia","sanitario","municipal"]
 
@@ -140,4 +144,111 @@ def test_cinco_prompts_existen():
         p = Path(f"prompts/{rol}.txt")
         assert p.exists(), f"Falta el prompt para {rol}"
         assert len(p.read_text(encoding="utf-8").strip()) > 0
+
+
+# ___ HITO 4 ___
+
+@pytest.mark.asyncio
+async def test_respuesta_llm_parseable_pydantic():
+    """
+     La respuesta del LLM de la Centralita se puede parsear con InformeResolucion.model_validate_json
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://localhost:11434"
+    }
+
+    centralita = AgenteCentralita("centralita@localhost","paass",config_llm=config_mock,verify_security=False,auto_register=False)
+
+    consulta = (
+        "La emergencia EMG-TEST-001 de tipo 'incendio' ha finalizado. "
+        "Estas son las acciones reportadas por los especialistas:\n"
+        "[bomberos@localhost] reportó: Fuego extinguido por completo.\n"
+        "[sanitario@localhost] reportó: Dos heridos leves atendidos.\n\n"
+        "Basándote en estos datos, genera el InformeResolucion de cierre en formato JSON."
+    )
+
+    respuesta_completa = await centralita.llm_chat(consulta)
+
+    texto_limpio = respuesta_completa.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+
+    try:
+        informe = InformeResolucion.model_validate_json(texto_limpio)
+    except Exception as e:
+        pytest.fail(
+            f"El LLM generó un JSON inválido o que incumple la ontología.\n"
+            f"Error de Pydantic: {e}\n"
+            f"Respuesta cruda del LLM:\n{respuesta_completa}"
+        )
+
+    assert informe.id_emergencia == "EMG-TEST-001", "El LLM alucinó un ID de emergencia distinto."
+    assert informe.prioridad.value in ["baja", "media", "alta", "critica"], "Prioridad fuera de la ontología."
+
+    assert len(informe.resumen) > 5, "El LLM devolvió un resumen de actuaciones vacío o deficiente."
+
+
+
+@pytest.mark.asyncio
+async def test_behaviours_no_bloqueantes():
+    """
+    Un agente puede recibir y procesar un segundo mensaje mientras el LLM responde al primero.
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://localhost:11434"
+    }
+
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+    auditor = MockSender("policia@localhost", "policia", verify_security=False)
+
+    await centralita.start(auto_register=False)
+    await auditor.start(auto_register=False)
+
+    try:
+        await asyncio.sleep(1)
+
+        emergencia = DatosEmergencia(
+            id_emergencia="EMG-CONCURRENCIA-01",
+            tipo_emergencia="terremoto",
+            descripcion="Terremoto grave, necesitamos que el LLM piense un buen rato para darnos tiempo a probar la concurrencia asíncrona.",
+            ubicacion="Centro de la ciudad"
+        )
+
+        msg_emergencia = Message(to="centralita@localhost")
+        msg_emergencia.set_metadata("performative", "request")
+        msg_emergencia.body = emergencia.model_dump_json()
+
+        await auditor.send(msg_emergencia)
+
+        await asyncio.sleep(1)
+
+        assert centralita.estado_fsm == "CLASIFICACION", "La Centralita no ha entrado en la fase del LLM."
+        assert centralita.prioridad_operativa is None, "El LLM es demasiado rápido, no nos da tiempo a probar la concurrencia."
+
+        # Segundo mensaje mientras LLM decide
+        msg_ping = Message(to="centralita@localhost")
+        msg_ping.set_metadata("performative", "query-ref")
+        msg_ping.body = json.dumps({"tipo_mensaje": "consulta_estado"})
+        await auditor.send(msg_ping)
+
+        respuesta_ping = await auditor.receive(timeout=3.0)
+
+        # Comprobaciones
+        assert respuesta_ping is not None, "FALLO: El agente se quedó 'congelado' por culpa del LLM y no respondió al ping."
+        assert respuesta_ping.get_metadata("performative") == "inform", "El agente respondió, pero no con el protocolo de estado."
+
+        assert centralita.estado_fsm == "CLASIFICACION", "La FSM avanzó, invalidando la prueba de concurrencia."
+
+        # Aqui se espera a que ollama termine de ejecutar
+        for _ in range(20):
+            await asyncio.sleep(1)
+            if centralita.prioridad_operativa is not None:
+                break
+    finally:
+        await auditor.stop()
+        await centralita.stop()
 
