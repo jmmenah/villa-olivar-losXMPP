@@ -130,3 +130,14 @@ async def test_agente_usa_llm_para_clasificar():
 
 
 # ___ HITO 3 ___
+
+def test_cinco_prompts_existen():
+    """
+    Los cinco ficheros prompts/{rol}.txt existen y no están vacíos.
+    """
+
+    for rol in ROLES:
+        p = Path(f"prompts/{rol}.txt")
+        assert p.exists(), f"Falta el prompt para {rol}"
+        assert len(p.read_text(encoding="utf-8").strip()) > 0
+

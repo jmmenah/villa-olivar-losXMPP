@@ -11,6 +11,8 @@ from pathlib import Path
 from google.adk.tools import FunctionTool
 
 
+MODULOS_HERRAMIENTAS = [p.stem for p in Path("herramientas").glob("herramientas_*.py") if "init" not in p.stem]
+
 #-------------------------------------
 # ___ TESTS DEL NIVEL 2 ___         |
 #-------------------------------------
@@ -89,3 +91,17 @@ def test_functiontool_devuelve_resultado():
     herramienta = hc.herramientas_centralita[0]
     resultado = herramienta.func(tipo_emergencia="incendio",descripcion="Fuego masivo")
     assert isinstance(resultado,str) and len(resultado) > 0
+
+
+# ___ HITO 3 ___
+
+def test_cinco_modulos_herramientas():
+    """
+    Los cinco módulos de herramientas exportan FunctionTool invocables
+    """
+    assert len(MODULOS_HERRAMIENTAS) >= 5, "Faltan módulos de herramientas (debe haber 5)."
+    for modulo_nombre in MODULOS_HERRAMIENTAS:
+        modulo = importlib.import_module(f"herramientas.{modulo_nombre}")
+        # Ahora encontrar cualquier lista exportada que contenga un FunctionTool
+        lista_tools = [v for k, v in vars(modulo).items() if isinstance(v,list) and len(v) > 0 and isinstance(v[0],FunctionTool)]
+        assert len(lista_tools) > 0, f"El módulo {modulo_nombre} no exporta en una lista sus herramientas FunctionTools."

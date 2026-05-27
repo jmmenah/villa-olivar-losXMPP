@@ -10,6 +10,10 @@ Grupo: LosXMPP
 
 import pytest
 import asyncio
+import logging
+import socket
+
+from spade.agent import Agent
 from unittest.mock import MagicMock, AsyncMock, PropertyMock
 from spade.message import Message
 
@@ -18,15 +22,37 @@ from agentes.agente_centralita import AgenteCentralita
 from agentes.agente_policia import AgentePolicia
 from agentes.agente_sanitario import AgenteSanitario
 from agentes.agente_municipal import AgenteMunicipal
+from ontologia.modelos_compartidos import DatosEmergencia, InformeResolucion
+from ontologia.ontologia_emergencia import AlertaEmergencia
 
+# Cambiar el nivel de los logs
+logging.getLogger("spade").setLevel(logging.WARNING)
 pytestmark = pytest.mark.asyncio
+
+_original_getaddrinfo = socket.getaddrinfo
+def patched_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    if host == "localhost":
+        return _original_getaddrinfo("127.0.0.1", port, family, type, proto, flags)
+    return _original_getaddrinfo(host, port, family, type, proto, flags)
+socket.getaddrinfo = patched_getaddrinfo
+
+class MockSender(Agent):
+    """Agente falso para poder enviar mensajes en los tests"""
+    async def setup(self):
+        pass
 
 def crear_agente_simulado(ClaseAgente, jid, requiere_auto_register=False):
     """Crea un agente sin conectarlo a la red XMPP."""
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://localhost:11434"
+    }
+
     if requiere_auto_register:
-        agente = ClaseAgente(jid, "pass", verify_security=False, auto_register=False)
+        agente = ClaseAgente(jid, "pass",config_llm=config_mock ,verify_security=False, auto_register=False)
     else:
-        agente = ClaseAgente(jid, "pass", verify_security=False)
+        agente = ClaseAgente(jid, "pass",config_llm=config_mock ,verify_security=False)
     agente.client = MagicMock()
     agente.client.send = AsyncMock()
     agente.is_alive = MagicMock(return_value=True)
@@ -184,3 +210,197 @@ async def test_interfaz_web_muestra_datos() -> None:
     # Mockeamos la propiedad name de SPADE para que no dé AttributeError
     type(centralita).name = PropertyMock(return_value="AgenteCentralita")
     assert centralita.name == "AgenteCentralita"
+
+
+#-------------------------------------
+# ___ TESTS DEL NIVEL 2 ___         |
+#-------------------------------------
+
+# ___ HITO 3 ___
+
+@pytest.mark.asyncio
+async def test_centralita_clasifica_con_llm():
+    """
+    La Centralita recibe un DatosEmergencia, invoca al LLM y devuelve una clasificación válida.
+    """
+    #todo
+    config_mock = {
+        "proveedor":"ollama",
+        "modelo":"llama3.2:3b",
+        "url": "http://localhost:11434"
+    }
+
+    centralita = AgenteCentralita("centralita@localhost","centralita",config_llm=config_mock,verify_security=False)
+    emisor = MockSender("bomberos@localhost","bomberos",verify_security=False)
+
+    # Iniciar agentes
+    await centralita.start(auto_register=False)
+    await emisor.start(auto_register=False)
+
+    try:
+        # Espera para evitar condiciones de carrera, para asegurar que los agentes se han registrado
+        await asyncio.sleep(2)
+
+        emergencia = DatosEmergencia(
+            id_emergencia="EMG-LLM-002",
+            tipo_emergencia="incendio",
+            descripcion="Incendio masivo en el polígono industrial. Hay mucho humo negro tóxico, también hay un conductor de camión atrapado.",
+            ubicacion="Polígono Sur, Nave 2"
+        )
+
+        # El emisor inventado envia el mensaje a la Centralita
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative","request")
+        msg.body = emergencia.model_dump_json()
+
+        await emisor.send(msg)
+
+        # Aqui realiza una espera para que la Centralita reciba el mensaje y con el LLM clasifique la emergencia.
+        clasificacion_exitosa = False
+
+        for _ in range(20):
+            await asyncio.sleep(1.5)
+
+            # si la centralita ha guardado la prioridad, se ha procesado la emergencia y se para la espera
+            if hasattr(centralita, "prioridad_operativa") and centralita.prioridad_operativa is not None:
+                clasificacion_exitosa = True
+                break
+
+        # Primero se comprueba que la clasificación se haya realizado exitosamente
+
+        assert clasificacion_exitosa, f"La Centralita no ha conseguido procesar el mensaje ni asignar una prioridad a tiempo."
+
+        # Ahora, se comprueba que el LLM de una respuesta válida
+
+        prioridades = ["baja","media","alta","critica"]
+
+        assert centralita.prioridad_operativa in prioridades, f"El LLM devolvió una prioridad inventada : '{centralita.prioridad_operativa}'"
+
+    finally:
+        await emisor.stop()
+        await centralita.stop()
+
+
+@pytest.mark.asyncio
+async def test_especialista_razona_con_llm():
+    """
+    Un especialista recibe una alerta y genera un informe de actuación usando el LLM
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://127.0.0.1:11434"
+    }
+
+    bombero = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+
+    emisor_centralita = MockSender("centralita@localhost", "centralita", verify_security=False)
+
+    await bombero.start(auto_register=False)
+    await emisor_centralita.start(auto_register=False)
+
+    try:
+        await asyncio.sleep(2)
+
+        alerta = AlertaEmergencia(
+            id_emergencia="EMG-LLM-BOMB-001",
+            tipo_emergencia="incendio",
+            descripcion="Incendio en contenedor de basura. Fuego controlado pero cercano a vehículos aparcados.",
+            ubicacion="Sector 4, Calle Olmo",
+            prioridad="media"
+        )
+
+        msg = Message(to="bomberos@localhost")
+        msg.set_metadata("performative", "request")
+        msg.body = alerta.model_dump_json()
+
+        await emisor_centralita.send(msg)
+
+        informe_generado = False
+
+        for _ in range(20):
+            await asyncio.sleep(1.5)
+
+            if hasattr(bombero, "estado_fsm") and bombero.estado_fsm in ["CIERRE", "FINALIZADO"]:
+                informe_generado = True
+                break
+
+            if hasattr(bombero, "informe_actuacion") and bombero.informe_actuacion is not None:
+                informe_generado = True
+                break
+
+        assert informe_generado, "El Agente Bombero no logró procesar la alerta con el LLM a tiempo."
+
+    finally:
+        await emisor_centralita.stop()
+        await bombero.stop()
+
+
+@pytest.mark.asyncio
+async def test_escenario_completo_con_llm():
+    """
+    Se ejecuta un incidente completo con los cinco agentes y se verifica que la Centralita cierra la emergencia.
+    """
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://127.0.0.1:11434"
+    }
+
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+    bomberos = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+    sanitario = AgenteSanitario("sanitario@localhost", "sanitario", config_llm=config_mock, verify_security=False)
+    policia = AgentePolicia("policia@localhost", "policia", config_llm=config_mock, verify_security=False)
+    municipal = AgenteMunicipal("municipal@localhost", "municipal", config_llm=config_mock, verify_security=False)
+
+    supervisor = MockSender("supervisor_llm@localhost", "testpass", verify_security=False)
+
+    await centralita.start(auto_register=False)
+    await bomberos.start(auto_register=False)
+    await sanitario.start(auto_register=False)
+    await policia.start(auto_register=False)
+    await municipal.start(auto_register=False)
+    await supervisor.start(auto_register=True)
+
+    try:
+        await asyncio.sleep(3)
+        emergencia = DatosEmergencia(
+            id_emergencia="EMG-LLM-TOTAL-001",
+            tipo_emergencia="accidente_multiple",
+            descripcion="Accidente múltiple muy grave. Varios vehículos incendiados, heridos atrapados, tráfico bloqueado y una farola eléctrica derribada echando chispas.",
+            ubicacion="Cruce Principal, Avenida Olivar"
+        )
+
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative","request")
+        msg.body = emergencia.model_dump_json()
+
+        await supervisor.send(msg)
+
+        informe_final_json = None
+
+        for _ in range(40):
+            resp = await supervisor.receive(timeout=2)
+
+            if resp and resp.get_metadata("performative") == "inform":
+                if "id_emergencia" in resp.body and "prioridad" in resp.body:
+                    informe_final_json = resp.body
+                    break
+
+        assert informe_final_json is not None, (
+            "El supervisor no recibió el InformeResolucion. El escenario se atascó "
+            "o el LLM tardó demasiado en responder a todos los agentes."
+        )
+
+        informe_obj = InformeResolucion.model_validate_json(informe_final_json)
+        assert informe_obj.id_emergencia == "EMG-LLM-TOTAL-001"
+        assert len(informe_obj.resumen_actuaciones) > 10, "El LLM no redactó el resumen de las actuaciones conjuntas."
+
+    finally:
+        await supervisor.stop()
+        await centralita.stop()
+        await bomberos.stop()
+        await sanitario.stop()
+        await policia.stop()
+        await municipal.stop()
