@@ -252,3 +252,17 @@ async def test_behaviours_no_bloqueantes():
         await auditor.stop()
         await centralita.stop()
 
+
+
+# ___ HITO 5 ___
+
+def test_prompts_con_ejemplos():
+    """
+     Los prompts contienen al menos un ejemplo de interacción de entrada/salida.
+    """
+
+    for rol in ROLES:
+        p = Path(f"prompts/{rol}.txt")
+        contenido = p.read_text(encoding="utf-8").lower()
+        assert "ejemplo" in contenido or "{" in contenido, f"El prompt de {rol} no incluye un ejemplo"
+

@@ -546,3 +546,82 @@ async def test_consulta_estado_todos_agentes():
         for agente in agentes_oficiales:
             if agente.is_alive():
                 await agente.stop()
+
+
+# ___ HITO 5 ___
+
+@pytest.mark.asyncio
+async def test_escenario_alternativa():
+    """
+    Se ejecuta un incidente de tipo distinto al derrame químico y se verifica que se resuelve.
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url": "http://localhost:11434"
+    }
+
+    # Creacion de todos los agentes
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+    bomberos = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+    sanitario = AgenteSanitario("sanitario@localhost", "sanitario", config_llm=config_mock, verify_security=False)
+    policia = AgentePolicia("policia@localhost", "policia", config_llm=config_mock, verify_security=False)
+    municipal = AgenteMunicipal("municipal@localhost", "municipal", config_llm=config_mock, verify_security=False)
+
+    supervisor = MockSender("supervisor_alt@localhost", "testpass", verify_security=False)
+
+    # Inicio de todos los agentes
+    await centralita.start(auto_register=False)
+    await bomberos.start(auto_register=False)
+    await sanitario.start(auto_register=False)
+    await policia.start(auto_register=False)
+    await municipal.start(auto_register=False)
+    await supervisor.start(auto_register=True)
+
+    try:
+        await asyncio.sleep(3)
+
+        emergencia = DatosEmergencia(
+            id_emergencia="EMG-ALT-005",
+            tipo_emergencia="atraco_banco",
+            descripcion="Atraco a mano armada en la sucursal del Banco Central. Hay rehenes en el interior y tiroteo activo. Se requiere acordonar la zona, presencia policial táctica y ambulancias en el perímetro.",
+            ubicacion="Plaza del Ayuntamiento, Banco Central"
+        )
+
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative", "request")
+        msg.body = emergencia.model_dump_json()
+
+        await supervisor.send(msg)
+
+        informe_final_json = None
+
+        for _ in range(40):
+            resp = await supervisor.receive(timeout=2)
+
+            if resp and resp.get_metadata("performative") == "inform":
+                # Detectamos el informe final
+                if "id_emergencia" in resp.body and "prioridad" in resp.body:
+                    informe_final_json = resp.body
+                    break
+
+        # Comprobaciones
+        assert informe_final_json is not None, "FALLO: El escenario alternativo se bloqueó. La Centralita no logró emitir el InformeResolucion de cierre."
+
+        informe_obj = InformeResolucion.model_validate_json(informe_final_json)
+        assert informe_obj.id_emergencia == "EMG-ALT-005", f"Se esperaba EMG-ALT-005 pero el LLM devolvió {informe_obj.id_emergencia}"
+        assert len(informe_obj.resumen_actuaciones) > 10, "El LLM devolvió un informe vacío o insuficiente para el Atraco."
+
+
+    finally:
+        # Limpieza exhaustiva
+        await supervisor.stop()
+        await centralita.stop()
+        await bomberos.stop()
+        await sanitario.stop()
+        await policia.stop()
+        await municipal.stop()
+
+
+
