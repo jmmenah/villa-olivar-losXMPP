@@ -28,6 +28,16 @@ perfiles_xmpp:
 # Perfil activo (cambiar según el entorno de ejecución)
 perfil_xmpp_activo: "local"
 
+# ─── Perfiles de conexión LLM (Nivel 2) ─────────────────────────────────────
+perfiles_llm:
+  local:
+    modelo: "llama3.2:3b"
+    url_base: "http://localhost:11434"
+  servidor:
+    modelo: "llama3:8b"
+    url_base: "http://sinbad2ia.ujaen.es:8050"
+
+perfil_llm_activo: "local"
 
 # ─── Monitorización web SPADE ───────────────────────────────────────────────
 # Configuración de la interfaz web de monitorización de agentes.
@@ -100,55 +110,3 @@ agentes:
     modulo: "agentes.agente_municipal"
     clase: "AgenteMunicipal"
     activo: true
-
-# ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
-# Se definen tres perfiles:
-#   - "local"   → Ollama en Docker en el ordenador del alumno.
-#   - "servidor"→ Ollama en el servidor de la asignatura (red del laboratorio).
-#   - "gemini"  → API de Google AI Studio en la nube (requiere API key gratuita).
-#
-# IMPORTANTE: el perfil "servidor" solo es accesible desde la red del laboratorio.
-# Para desarrollo fuera del laboratorio, usar el perfil "local" (Ollama en Docker)
-# o el perfil "gemini" (Google AI Studio) si no se dispone de hardware para
-# ejecutar modelos locales.
-#
-# Campo "proveedor": tipo de backend del perfil. Valores aceptados:
-#   - "ollama"  → servidor Ollama (local o remoto). Usa "url_base".
-#   - "gemini"  → API de Google AI Studio. Usa "api_key_env" (nombre de la
-#                 variable de entorno con la clave; nunca se guarda la clave
-#                 en el YAML por seguridad). No requiere "url_base".
-#
-# Para los detalles de configuración del perfil "gemini" (API key, cuotas del
-# nivel gratuito, modelos accesibles), ver docs/verificacion_servicios.md.
-perfiles_llm:
-  local:
-    proveedor: "ollama"
-    url_base: "http://localhost:11434"
-    modelo: "llama3.2:3b"       # Sin prefijo: create_ollama() lo añade internamente
-  servidor:
-    proveedor: "ollama"
-    url_base: "http://sinbad2ia.ujaen.es:8050"
-    modelo: "llama3:8b"         # Sin prefijo: create_ollama() lo añade internamente
-  gemini:
-    proveedor: "gemini"
-    modelo: "gemini-2.5-flash"  # ADK soporta Gemini de forma nativa, sin prefijo
-    api_key_env: "GOOGLE_API_KEY"
-
-# Perfil LLM activo (cambiar según el entorno de ejecución)
-perfil_llm_activo: "local"
-
-# ─── Verificación de conexión ───────────────────────────────────────────────
-# Parámetros usados por el script "verificar_conexion.py" para probar la pila
-# config.yaml → utils → proveedor activo. Se centralizan aquí para no
-# hardcodearlos en el script.
-verificacion:
-  mensaje_prueba: >-
-    Responde en español con dos o tres frases. Define brevemente qué es un
-    sistema multiagente y menciona una característica que lo distinga de un
-    programa secuencial tradicional.
-  temperatura: 0.2
-  # Gemini 2.5 / 3 son modelos de razonamiento ("thinking models") que consumen
-  # parte de max_tokens en su cadena de pensamiento interna antes de emitir la
-  # respuesta visible. Por eso el límite es generoso, para que quede margen
-  # suficiente para la respuesta tras el razonamiento.
-  max_tokens: 1024

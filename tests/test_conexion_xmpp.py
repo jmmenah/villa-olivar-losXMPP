@@ -67,6 +67,7 @@ def verificar_puerto(servidor: str, puerto: int,
 
 async def probar_conexion_spade(
     config_xmpp: dict[str, Any],
+    config_llm: dict[str, Any],
 ) -> bool:
     """Intenta registrar y conectar un agente SPADE al servidor XMPP.
 
@@ -76,6 +77,7 @@ async def probar_conexion_spade(
 
     Args:
         config_xmpp: Diccionario con la configuración del perfil XMPP activo.
+        config_llm: Diccionario con la configuración del perfil LLM activo.
 
     Returns:
         True si el agente logró conectarse correctamente, False si falló.
@@ -86,8 +88,13 @@ async def probar_conexion_spade(
                 USUARIO_PRUEBA, servidor, puerto)
 
     conexion_exitosa = False
-    agente = crear_agente(Agent, USUARIO_PRUEBA, CONTRASENA_PRUEBA,
-                          config_xmpp)
+    agente = crear_agente(
+        Agent,
+        USUARIO_PRUEBA,
+        CONTRASENA_PRUEBA,
+        config_xmpp,
+        config_llm,
+    )
 
     try:
         await arrancar_agente(agente, config_xmpp)
@@ -119,7 +126,8 @@ async def probar_conexion_spade(
 
 
 async def probar_perfil(nombre_perfil: str,
-                        config_xmpp: dict[str, Any]) -> bool:
+                        config_xmpp: dict[str, Any],
+                        config_llm: dict[str, Any]) -> bool:
     """Ejecuta todas las pruebas de conexión para un perfil XMPP.
 
     Primero verifica que el puerto esté abierto (prueba de red básica)
@@ -128,6 +136,7 @@ async def probar_perfil(nombre_perfil: str,
     Args:
         nombre_perfil: Identificador del perfil ("local" o "servidor").
         config_xmpp: Diccionario con la configuración del perfil XMPP.
+        config_llm: Diccionario con la configuración del perfil LLM activo.
 
     Returns:
         True si todas las pruebas del perfil fueron satisfactorias.
@@ -156,7 +165,7 @@ async def probar_perfil(nombre_perfil: str,
 
         # Paso 2: Conectar un agente SPADE
         logger.info("[Paso 2] Conectando agente SPADE de prueba...")
-        resultado = await probar_conexion_spade(config_xmpp)
+        resultado = await probar_conexion_spade(config_xmpp, config_llm)
 
         if resultado:
             logger.info("  RESULTADO: Perfil '%s' → CORRECTO",
@@ -176,6 +185,9 @@ async def ejecutar_pruebas(perfiles_a_probar: list[str]) -> None:
     """
     config = cargar_configuracion()
     perfiles_xmpp = config["perfiles_xmpp"]
+    perfiles_llm = config["perfiles_llm"]
+    perfil_llm_activo = config["perfil_llm_activo"]
+    config_llm = perfiles_llm[perfil_llm_activo]
 
     resultados: dict[str, bool] = {}
 
@@ -186,8 +198,11 @@ async def ejecutar_pruebas(perfiles_a_probar: list[str]) -> None:
             resultados[nombre_perfil] = False
             continue
 
-        exito = await probar_perfil(nombre_perfil,
-                                    perfiles_xmpp[nombre_perfil])
+        exito = await probar_perfil(
+            nombre_perfil,
+            perfiles_xmpp[nombre_perfil],
+            config_llm,
+        )
         resultados[nombre_perfil] = exito
 
     # ── Resumen final ──

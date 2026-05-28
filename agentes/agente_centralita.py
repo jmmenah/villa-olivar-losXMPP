@@ -1,19 +1,21 @@
 """
-Agente  Centralita — Villa Olivar (Nivel 1).
+Agente  Centralita — Villa Olivar (Nivel 2).
 
-Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es)
 Grupo: LosXMPP
 """
 
+import json
 import asyncio
 import logging
 from typing import Any
 
 from aiohttp import web
-from spade.agent import Agent
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
 
+import herramientas
+from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from descubrimiento.muc import DescubridorMUC
 from logica.logica_centralita import (
     clasificar_emergencia,
@@ -21,13 +23,16 @@ from logica.logica_centralita import (
     determinar_destinatarios_disponibles,
     todos_agentes_finalizados,
 )
+from ontologia.modelos_compartidos import InformeResolucion, RespuestaAgente
 from ontologia.ontologia_emergencia import AlertaEmergencia, CierreEmergencia, InformeActuacion
 from ontologia.ontology_manager import OntologyManager
+
+from herramientas.herramientas_centralita import herramientas_centralita
 
 logger = logging.getLogger(__name__)
 
 
-class AgenteCentralita(Agent):
+class AgenteCentralita(AgenteVillaOlivarLLM):
     ESTADO_ESPERA = "ESPERA"
     ESTADO_CLASIFICACION = "CLASIFICACION"
     ESTADO_DESPACHO = "DESPACHO"
@@ -82,7 +87,7 @@ class AgenteCentralita(Agent):
         }
 
     class GestionEmergenciaFSM(FSMBehaviour):
-        def setup(self) -> None:
+        async def on_start(self) -> None:
             self.add_state(name=AgenteCentralita.ESTADO_ESPERA, state=AgenteCentralita.EstadoEspera(), initial=True)
             self.add_state(name=AgenteCentralita.ESTADO_CLASIFICACION, state=AgenteCentralita.EstadoClasificacion())
             self.add_state(name=AgenteCentralita.ESTADO_DESPACHO, state=AgenteCentralita.EstadoDespacho())
@@ -110,6 +115,7 @@ class AgenteCentralita(Agent):
 
             contenido = self.agent.gestor_ontologia.extract_content(msg)
             if isinstance(contenido, AlertaEmergencia):
+                self.agent.jid_supervisor = msg.sender
                 self.agent.alerta = contenido
                 self.agent.hayAlerta = True
                 self.agent.estados_agentes = {}
@@ -126,16 +132,33 @@ class AgenteCentralita(Agent):
         async def run(self) -> None:
             self.agent.estado_fsm = AgenteCentralita.ESTADO_CLASIFICACION
 
-            if not self.agent.alerta:
-                self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
-                return
+            consulta = f"Clasifica esta emergencia {self.agent.alerta.tipo_emergencia}, descripción : {self.agent.alerta.descripcion}"
+            logger.info("[CENTRALITA][CLASIFICACION] Pidiendo al LLM que evalúe y asigne prioridad...")
 
-            self.agent.prioridad_operativa = clasificar_emergencia(
-                self.agent.alerta.tipo_emergencia,
-                self.agent.alerta.descripcion,
-                getattr(self.agent.alerta, "heridos_estimados", 0),
-            )
+            # Petición al LLM
+            respuesta_llm = await self.agent.llm_chat(consulta)
 
+            try:
+
+                texto_limpio = respuesta_llm.strip().removeprefix("```json").removeprefix("```").removesuffix(
+                    "```").strip()
+
+
+                datos = json.loads(texto_limpio)
+
+                prioridad = datos.get("prioridad", "media")
+
+                if prioridad not in ("baja", "media", "alta", "critica"):
+                    prioridad = "media"
+
+                self.agent.prioridad_operativa = prioridad
+                self.agent.alerta.prioridad = prioridad
+
+
+            except Exception as e:
+                logger.error(f"[CENTRALITA][CLASIFICACION] Error al parsear JSON del LLM :{e}. Respuesta cruda :{respuesta_llm}")
+                # Prioridad de respaldo segura
+                self.agent.prioridad_operativa = "media"
             logger.info(
                 f"[CENTRALITA][CLASIFICACION] Emergencia {self.agent.alerta.id_emergencia} "
                 f"clasificada operativamente como '{self.agent.prioridad_operativa}'."
@@ -150,7 +173,27 @@ class AgenteCentralita(Agent):
                 self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
                 return
 
-            destinatarios = self.agent.resolver_destinatarios()
+            # Consulta al LLM, para que este decida que hacer
+            consulta = (
+                f"Tenemos una emergencia de tipo '{self.agent.alerta.tipo_emergencia}'."
+                f"Basado en tus competencias, dime a qué servicios (bomberos, policía, sanitario, municipal) debo despachar."
+                f"Responde únicamente con los nombres separados por comas."
+            )
+            logger.info("[CENTRALITA][DESPACHO] Consultando al LLM para saber a quién despachar...")
+
+            respuesta_llm = await self.agent.llm_chat(consulta)
+
+            # Obtener resultado determinado por el LLM
+            texto_servicios = respuesta_llm.lower().replace("policía", "policia")
+
+            servicios_sugeridos = tuple(
+                servicio for servicio in self.agent.SERVICIOS_OBJETIVO
+                if servicio in texto_servicios
+            )
+
+            directorio = self.agent.descubridor.directorio_local if self.agent.descubridor else []
+            servicios_disponibles = {k: [v] for k, v in directorio.items()}
+            destinatarios = determinar_destinatarios_disponibles(servicios_disponibles, servicios_sugeridos)
 
             if not destinatarios:
                 logger.warning(
@@ -158,6 +201,7 @@ class AgenteCentralita(Agent):
                 )
                 self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                 return
+
 
             self.agent.destinatarios_emergencia = []
             self.agent.estados_agentes = {}
@@ -186,29 +230,38 @@ class AgenteCentralita(Agent):
 
             msg = await self.receive(timeout=4)
             if msg:
-                contenido = self.agent.gestor_ontologia.extract_content(msg)
-                if isinstance(contenido, InformeActuacion):
+                try:
+                    contenido = RespuestaAgente.model_validate_json(msg.body)
                     agente = str(contenido.agente_origen)
-                    self.agent.estados_agentes[agente] = contenido.estado
-                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado}")
+                    self.agent.estados_agentes[agente] = contenido.estado.value
 
-            if self.agent.todos_finalizados():
+                    logger.info(f"[CENTRALITA] Informe recibido de {agente}: {contenido.estado.value} - {contenido.detalle}")
+
+                    if not hasattr(self.agent, "historial_acciones"):
+                        self.agent.historial_acciones = []
+                    self.agent.historial_acciones.append(f"[{agente}] reportó: {contenido.detalle}")
+                except Exception as e:
+                    logger.warning(f"[CENTRALITA][SEGUIMIENTO] Mensaje ignorado (no es RespuestaAgente válido):{e}")
+
+            # Si todos los destinatarios estan en estado finalizado
+            if todos_agentes_finalizados(self.agent.estados_agentes, self.agent.destinatarios_emergencia):
+                logger.info("[CENTRALITA][SEGUIMIENTO] Todos los agentes han finalizado.")
                 self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                 return
 
-            # Evita seguimientos indefinidos si algún informe no llega.
             if self.agent.inicio_seguimiento is not None:
                 ahora = asyncio.get_running_loop().time()
                 if debe_forzar_cierre_por_timeout(
-                    self.agent.inicio_seguimiento,
-                    ahora,
-                    self.agent.timeout_cierre_segundos,
+                        self.agent.inicio_seguimiento,
+                        ahora,
+                        self.agent.timeout_cierre_segundos,
                 ):
                     logger.warning(
                         "[CENTRALITA][SEGUIMIENTO] Timeout de seguimiento alcanzado. Forzando cierre."
                     )
                     self.set_next_state(AgenteCentralita.ESTADO_CIERRE)
                     return
+
 
             self.set_next_state(AgenteCentralita.ESTADO_SEGUIMIENTO)
 
@@ -222,29 +275,68 @@ class AgenteCentralita(Agent):
 
             logger.info(f"[CENTRALITA] Emergencia {self.agent.alerta.id_emergencia} finalizada")
 
-            cierre = CierreEmergencia(
-                id_emergencia=self.agent.alerta.id_emergencia,
-                motivo_cierre="Todos los agentes han finalizado. La emergencia finalizó"
+            # Toma las acciones de los especialistas guardades en EstadoSeguimiento
+            acciones = getattr(self.agent,"historial_acciones", [])
+            texto_acciones = "\n".join(acciones) if acciones else "No se registraron acciones detalladas."
+
+            # Prompt a enviar al LLM
+            consulta = (
+                f"La emergencia {self.agent.alerta.id_emergencia} de tipo {self.agent.alerta.tipo_emergencia} ha finalizado."
+                f"Estas son las acciones reportadas por los especialistas : \n{texto_acciones}\n\n"
+                f"Basandote en estos datos, genera el InformeResolucion de cierre."
             )
 
-            for jid_destino in self.agent.obtener_destinatarios_cierre():
-                msg = Message(to=jid_destino)
-                msg.set_metadata("performative", "inform")
-                self.agent.gestor_ontologia.fill_content(msg, cierre)
-                await self.send(msg)
+            respuesta_llm = await self.agent.llm_chat(consulta)
 
-            self.agent.resetear_estado()
+            try:
+                texto_limpio = respuesta_llm.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+
+                # Validar repuesta
+                informe = InformeResolucion.model_validate_json(texto_limpio)
+
+                jid_supervisor = getattr(self.agent, "jid_supervisor", None)
+                msg_supervisor = Message(to=str(jid_supervisor))
+                msg_supervisor.set_metadata("performative", "inform")
+
+                msg_supervisor.body = informe.model_dump_json()
+
+                await self.send(msg_supervisor)
+
+                logger.info(f"[CENTRALITA][CIERRE] InformeResolucion enviad con éxito al supervisor {jid_supervisor}.")
+            except Exception as e:
+                logger.error(f"[CENTRALITA][CIERRE] Error al procesar el InformeResolucion del LLM: {e}. Respuesta :{respuesta_llm}")
+
+            try:
+                for jid_destino in getattr(self.agent, "destinatarios_emergencia", []):
+                    msg_cierre = Message(to=str(jid_destino))
+                    msg_cierre.set_metadata("performative","inform")
+
+                    msg_cierre.body = f'{{"tipo_mensaje": "cierre_interno", "id_emergencia": "{self.agent.alerta.id_emergencia}"}}'
+                    await self.send(msg_cierre)
+
+            except Exception as e:
+                logger.warning(f"[CENTRALITA][CIERRE] Aviso a especialista falló : {e}")
+
+            if hasattr(self.agent, 'resetear_estado'):
+                self.agent.resetear_estado()
+
+            self.agent.historial_acciones = []
+            self.agent.jid_supervisor = None
+
             self.set_next_state(AgenteCentralita.ESTADO_ESPERA)
 
     def __init__(
         self,
         jid,
         password,
+        config_llm,
         verify_security,
         auto_register=True,
         web_habilitada=True,
         web_host="127.0.0.1",
         web_port=10000,
+        *args,
+        **kwargs
     ):
 
         """
@@ -254,7 +346,7 @@ class AgenteCentralita(Agent):
             jid: Identificador Jabber (JID) del agente.
             password: Contraseña del agente.
         """
-        super().__init__(jid, password, verify_security=verify_security)
+        super().__init__(jid, password, rol="centralita",config_llm=config_llm,verify_security=verify_security,*args,**kwargs)
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
@@ -269,6 +361,7 @@ class AgenteCentralita(Agent):
         self.inicio_seguimiento = None
         self.prioridad_operativa = None
         self.timeout_cierre_segundos = 120.0
+
 
     def resetear_estado(self):
         """Reinicia los atributos para poder recibir otra emergencia"""
@@ -301,6 +394,14 @@ class AgenteCentralita(Agent):
 
     async def setup(self):
         logger.info(f"[{self.name}] Inicializando agente...")
+
+
+        for herramienta_adk in herramientas_centralita:
+            llm_tool = self.adaptar_herramienta_adk(herramienta_adk)
+
+            if hasattr(self, "provider") and self.provider:
+                self.add_tool(llm_tool)
+                logger.info(f"[{self.name}] Herramienta ADK '{llm_tool.name}' registrada con exito.")
 
         if self.web_habilitada:
             try:

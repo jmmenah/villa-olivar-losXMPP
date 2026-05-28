@@ -13,6 +13,7 @@ from herramientas.herramientas_bomberos import herramientas_bomberos
 from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour
 
+from ontologia.ontology_manager import OntologyManager
 import logging
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class AgenteBomberos(AgenteVillaOlivarLLM):
 
         self.auto_register = auto_register
         self.descubridor= None
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
 
     class ComportamientoAtencionEmergencias(CyclicBehaviour):
 

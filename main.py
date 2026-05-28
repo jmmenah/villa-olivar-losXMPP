@@ -5,14 +5,13 @@ Lee la configuración desde config.yaml, importa dinámicamente las clases
 de los agentes y los arranca en el servidor XMPP configurado.
 
 Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es),
-Mario Guijarro Navío (mgn00034@red.ujaen.es)
+Mario Guijarro Navío (mgn00034@red.ujaen.es), Víctor Jiménez Martos (vjm00012@red.ujaen.es).
 
 Grupo: LosXMPP
 """
 import asyncio
 import importlib
 import logging
-import random
 import sys
 import socket
 from pathlib import Path
@@ -21,9 +20,6 @@ from typing import Any
 import yaml
 from spade.agent import Agent
 
-from utils import cargar_configuracion, crear_agente, arrancar_agente
-
-# ─── Configuración del registro de trazas ────────────────────────────────────
 from agentes.agente_emisorEmergencia import EmisorEmergencia
 from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
@@ -74,10 +70,11 @@ def construir_jid(usuario: str, config_xmpp: dict[str, Any]) -> str:
 
 async def main() -> None:
     """Función principal: carga configuración, crea agentes y los ejecuta."""
-    # ── Cargar configuración ──
     config = cargar_configuracion()
     perfil_activo = config["perfil_xmpp_activo"]
     config_xmpp = config["perfiles_xmpp"][perfil_activo]
+    perfil_llm_activo = config.get("perfil_llm_activo", "local")
+    config_llm = config.get("perfiles_llm", {}).get(perfil_llm_activo, {})
 
     if "puerto" not in config_xmpp:
         logger.error("El perfil XMPP '%s' no define 'puerto' en config.yaml", perfil_activo)
@@ -87,8 +84,8 @@ async def main() -> None:
 
     logger.info("Perfil XMPP activo: %s (%s:%d)",
                 perfil_activo, config_xmpp["servidor"], puerto_xmpp)
+    logger.info("Perfil LLM activo: %s", perfil_llm_activo)
 
-    # ── Crear agentes dinámicamente ──
     agentes_vivos: list[Agent] = []
     directorio_servicios: dict[str, str] = {}
     agentes_config = config["agentes"]
@@ -102,7 +99,6 @@ async def main() -> None:
             logger.info("Agente '%s' marcado como inactivo. Omitiendo.", nombre)
             continue
 
-        # Importar dinámicamente la clase del agente
         try:
             modulo = importlib.import_module(datos["modulo"])
             clase_agente = getattr(modulo, datos["clase"])
@@ -110,23 +106,12 @@ async def main() -> None:
             logger.error("No se pudo cargar el agente '%s': %s", nombre, error)
             continue
 
-
-        # Crear instancia y arrancar el agente usando las funciones factoría
-        agente = crear_agente(
-            clase_agente, datos["usuario"], datos["contrasena"], config_xmpp
-        )
-
-        await arrancar_agente(agente, config_xmpp)
-        agentes_vivos.append(agente)
-        logger.info("Agente '%s' iniciado con JID: %s",
-                    nombre, agente.jid)
-
-        # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
 
         kwargs_agente = {
             "verify_security": config_xmpp.get("verificar_seguridad", False),
             "auto_register": config_xmpp.get("registro_automatico", True),
+            "config_llm": config_llm,
         }
 
         if nombre == "centralita":
@@ -151,8 +136,6 @@ async def main() -> None:
         directorio_servicios[nombre] = jid
         logger.info("Agente '%s' iniciado con JID: %s", nombre, jid)
 
-    # Bootstrap local: compartir un directorio inicial entre agentes arrancados
-    # en este mismo proceso para no depender del retardo (o ausencia) de MUC.
     for agente in agentes_vivos:
         descubridor = getattr(agente, "descubridor", None)
         if descubridor is not None:
@@ -162,12 +145,10 @@ async def main() -> None:
                 ", ".join(a.name for a in agentes_vivos))
     print("--------------------------------------------------------------------------------------------------")
 
-    # ── Mantener agentes en ejecución ──
     emisor = None
     try:
         await asyncio.sleep(5)
 
-        # Buscamos a la centralita
         centralita = None
         for a in agentes_vivos:
             if "centralita" in a.name:
@@ -177,7 +158,6 @@ async def main() -> None:
         if centralita:
             logger.info("[SISTEMA] ¡EMERGENCIA: INCENDIO EN SECTOR 7!")
 
-            # Creamos la alerta
             alerta = AlertaEmergencia(
                 id_emergencia="EMG-UJA-001",
                 tipo_emergencia="incendio",
@@ -186,7 +166,6 @@ async def main() -> None:
                 descripcion="Fuego detectado en el laboratorio. Se requiere intervención."
             )
 
-            # Creamos agente emisor
             servidor = config_xmpp["servidor"]
             emisor = EmisorEmergencia(
                 f"emisor@{servidor}",
@@ -215,7 +194,6 @@ async def main() -> None:
     except KeyboardInterrupt:
         logger.info("Interrupción recibida. Deteniendo agentes...")
 
-    # ── Detener agentes ──
     if emisor and emisor.is_alive():
         await emisor.stop()
 
