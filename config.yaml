@@ -56,37 +56,37 @@ perfil_xmpp_activo: "local"
 #
 # ─── Descomentar y personalizar a partir de aquí ─────────────────────────────
 
-#agentes:
-#  centralita:
-#    usuario: "centralita_MIGRUPO"
-#    contrasena: "centralita_MIGRUPO_pass"
-#    modulo: "agentes.agente_centralita"
-#    clase: "AgenteCentralita"
-#    activo: true
-#  bomberos:
-#    usuario: "bomberos_MIGRUPO"
-#    contrasena: "bomberos_MIGRUPO_pass"
-#    modulo: "agentes.agente_bomberos"
-#    clase: "AgenteBomberos"
-#    activo: true
-#  sanitario:
-#    usuario: "sanitario_MIGRUPO"
-#    contrasena: "sanitario_MIGRUPO_pass"
-#    modulo: "agentes.agente_sanitario"
-#    clase: "AgenteSanitario"
-#    activo: true
-#  policia:
-#    usuario: "policia_MIGRUPO"
-#    contrasena: "policia_MIGRUPO_pass"
-#    modulo: "agentes.agente_policia"
-#    clase: "AgentePolicia"
-#    activo: true
-#  municipal:
-#    usuario: "municipal_MIGRUPO"
-#    contrasena: "municipal_MIGRUPO_pass"
-#    modulo: "agentes.agente_municipal"
-#    clase: "AgenteMunicipal"
-#    activo: true
+agentes:
+  centralita:
+    usuario: "centralita_losxmpp"
+    contrasena: "centralita_losxmpp_pass"
+    modulo: "agentes.agente_centralita"
+    clase: "AgenteCentralita"
+    activo: true
+  bomberos:
+    usuario: "bomberos_losxmpp"
+    contrasena: "bomberos_losxmpp_pass"
+    modulo: "agentes.agente_bomberos"
+    clase: "AgenteBomberos"
+    activo: true
+  sanitario:
+    usuario: "sanitario_losxmpp"
+    contrasena: "sanitario_losxmpp_pass"
+    modulo: "agentes.agente_sanitario"
+    clase: "AgenteSanitario"
+    activo: true
+  policia:
+    usuario: "policia_losxmpp"
+    contrasena: "policia_losxmpp_pass"
+    modulo: "agentes.agente_policia"
+    clase: "AgentePolicia"
+    activo: true
+  municipal:
+    usuario: "municipal_losxmpp"
+    contrasena: "municipal_losxmpp_pass"
+    modulo: "agentes.agente_municipal"
+    clase: "AgenteMunicipal"
+    activo: true
 
 # ─── Perfiles de conexión LLM (nuevo en Nivel 2) ─────────────────────────────
 # Se definen tres perfiles:
