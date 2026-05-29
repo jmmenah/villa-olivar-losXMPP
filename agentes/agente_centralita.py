@@ -6,6 +6,7 @@ Grupo: LosXMPP
 """
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -122,6 +123,11 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
                 self.agent.inicio_seguimiento = None
 
                 logger.info(f"[CENTRALITA] Alerta recibida: {contenido.id_emergencia}")
+                msg_agree = Message(to=str(msg.sender))
+                msg_agree.set_metadata("performative", "agree")
+                await self.send(msg_agree)
+                logger.info("[CENTRALITA][ESPERA] Confirmación 'agree' enviada.")
+
                 self.set_next_state(AgenteCentralita.ESTADO_CLASIFICACION)
                 return
 
@@ -139,11 +145,11 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             try:
                 # Limpieza de la respuesta de que alucine y añada comillas, causado porque intente crear un json en markdown en un bloque json
-                texto_limpio = respuesta_llm.strip().removeprefix("```json").removesuffix("```").strip()
-                # Válido el json con la ontología
-                informe = InformeResolucion.model_validate_json(texto_limpio)
+                texto_limpio = respuesta_llm.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                datos = json.loads(texto_limpio)
+
                 # Extraigo la prioridad que ha determinado el LLM
-                self.agent.prioridad_operativa = informe.prioridad.value
+                self.agent.prioridad_operativa = datos.get("prioridad", "media").lower()
             except Exception as e:
                 logger.error(f"[CENTRALITA][CLASIFICACION] Error al parsear JSON del LLM :{e}. Respuesta cruda :{respuesta_llm}")
                 # Prioridad de respaldo segura
@@ -380,6 +386,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
     async def setup(self):
         logger.info(f"[{self.name}] Inicializando agente...")
 
+        await super().setup()
 
         for herramienta_adk in herramientas_centralita:
             llm_tool = self.adaptar_herramienta_adk(herramienta_adk)

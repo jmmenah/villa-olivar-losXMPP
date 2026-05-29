@@ -84,7 +84,7 @@ def crear_agente_simulado(ClaseAgente, jid, requiere_auto_register=False):
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     if requiere_auto_register:
@@ -264,7 +264,7 @@ async def test_centralita_clasifica_con_llm():
     config_mock = {
         "proveedor":"ollama",
         "modelo":"llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","centralita",config_llm=config_mock,verify_security=False)
@@ -328,12 +328,12 @@ async def test_especialista_razona_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
-    bombero = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+    bombero = AgenteBomberos("bombero_test@localhost", "bomberos", config_llm=config_mock, verify_security=False)
 
-    emisor_centralita = MockSender("centralita@localhost", "centralita", verify_security=False)
+    emisor_centralita = MockSender("centralita_test@localhost", "centralita", verify_security=False)
 
     await bombero.start(auto_register=True)
     await emisor_centralita.start(auto_register=True)
@@ -349,7 +349,7 @@ async def test_especialista_razona_con_llm():
             prioridad="media"
         )
 
-        msg = Message(to="bomberos@localhost")
+        msg = Message(to="bombero_test@localhost")
         msg.set_metadata("performative", "request")
         msg.body = alerta.model_dump_json()
 
@@ -357,14 +357,9 @@ async def test_especialista_razona_con_llm():
 
         informe_generado = False
 
-        for _ in range(20):
-            await asyncio.sleep(1.5)
-
-            if hasattr(bombero, "estado_fsm") and bombero.estado_fsm in ["CIERRE", "FINALIZADO"]:
-                informe_generado = True
-                break
-
-            if hasattr(bombero, "informe_actuacion") and bombero.informe_actuacion is not None:
+        for _ in range(40):
+            resp = await emisor_centralita.receive(timeout=2.0)
+            if resp and resp.get_metadata("performative") == "inform":
                 informe_generado = True
                 break
 
@@ -383,7 +378,7 @@ async def test_escenario_completo_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
@@ -434,7 +429,7 @@ async def test_escenario_completo_con_llm():
 
         informe_obj = InformeResolucion.model_validate_json(informe_final_json)
         assert informe_obj.id_emergencia == "EMG-LLM-TOTAL-001"
-        assert len(informe_obj.resumen_actuaciones) > 10, "El LLM no redactó el resumen de las actuaciones conjuntas."
+        assert len(informe_obj.resumen) > 10, "El LLM no redactó el resumen de las actuaciones conjuntas."
 
     finally:
         await supervisor.stop()
@@ -457,7 +452,7 @@ async def test_centralita_protocolo_supervisor():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     # Creación de agentes
@@ -529,7 +524,7 @@ async def test_consulta_estado_todos_agentes():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     agentes_oficiales = [
@@ -598,7 +593,7 @@ async def test_escenario_alternativa():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     # Creacion de todos los agentes
@@ -651,7 +646,7 @@ async def test_escenario_alternativa():
 
         informe_obj = InformeResolucion.model_validate_json(informe_final_json)
         assert informe_obj.id_emergencia == "EMG-ALT-005", f"Se esperaba EMG-ALT-005 pero el LLM devolvió {informe_obj.id_emergencia}"
-        assert len(informe_obj.resumen_actuaciones) > 10, "El LLM devolvió un informe vacío o insuficiente para el Atraco."
+        assert len(informe_obj.resumen) > 10, "El LLM devolvió un informe vacío o insuficiente para el Atraco."
 
 
     finally:

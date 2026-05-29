@@ -34,20 +34,15 @@ class AgenteVillaOlivarLLM(LLMAgent):
             system_prompt = f"Eres el agente {self.rol} de Villa Olivar."
 
         modelo_bruto = config_llm.get("modelo")
-        url_ollama = config_llm.get("url")
 
-        os.environ["OLLAMA_API_BASE"] = url_ollama
-        os.environ["OPENAI_API_KEY"] = "ollama-local"
-        os.environ["OPENAI_API_BASE"] = f"{url_ollama}/v1"
-
-
-
+        url_ollama = config_llm.get("url_base")
 
         modelo_formateado = f"ollama/{modelo_bruto}" if not modelo_bruto.startswith("ollama/") else modelo_bruto
 
 
         proveedor = LLMProvider(
             model=modelo_formateado,
+            base_url=url_ollama,
         )
 
 
@@ -68,7 +63,7 @@ class AgenteVillaOlivarLLM(LLMAgent):
         plantilla_supervisor.set_metadata("performative", "query-ref")
         self.add_behaviour(self.ResponderSupervisorBehaviour(), plantilla_supervisor)
 
-    async def llm_chat(self, mensaje: str,timeout_segundos: float = 10.0) -> str:
+    async def llm_chat(self, mensaje: str,timeout_segundos: float = 120.0) -> str:
         """
         Envía un texto al LLM y devuelve su respuesta.
         Incluye protección contra bloqueos para evitar agentes bloqueados indefinidamente.

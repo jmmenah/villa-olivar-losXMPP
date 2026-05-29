@@ -70,7 +70,7 @@ def test_tres_agentes_arrancan_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo" : "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","pass",config_llm=config_mock,verify_security=False)
@@ -99,7 +99,7 @@ async def test_agente_usa_llm_para_clasificar():
     config_mock = {
         "proveedor": "ollama",
         "modelo" : "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     # Creación del agente Centralita
@@ -160,7 +160,7 @@ async def test_respuesta_llm_parseable_pydantic():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","paass",config_llm=config_mock,verify_security=False,auto_register=False)
@@ -202,7 +202,7 @@ async def test_behaviours_no_bloqueantes():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
@@ -280,7 +280,7 @@ async def test_tolerancia_llm_timeout(caplog):
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita(
@@ -319,7 +319,7 @@ async def test_tolerancia_json_invalido(caplog):
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
