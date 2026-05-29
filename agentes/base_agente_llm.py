@@ -32,16 +32,7 @@ class AgenteVillaOlivarLLM(LLMAgent):
             system_prompt = f"Eres el agente {self.rol} de Villa Olivar."
 
         modelo_bruto = config_llm.get("modelo", "llama3.2:3b")
-        url_ollama = config_llm.get("url", "http://localhost:11434")
-
-
-        modelo_formateado = f"ollama/{modelo_bruto}" if not modelo_bruto.startswith("ollama/") else modelo_bruto
-
-
-        proveedor = LLMProvider(
-            model=modelo_formateado,
-            api_base=url_ollama
-        )
+        proveedor = LLMProvider.create_ollama(model=modelo_bruto)
 
 
         super().__init__(

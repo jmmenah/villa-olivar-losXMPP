@@ -110,3 +110,19 @@ agentes:
     modulo: "agentes.agente_municipal"
     clase: "AgenteMunicipal"
     activo: true
+
+# ─── Verificación de conexión ───────────────────────────────────────────────
+# Parámetros usados por el script "verificar_conexion.py" para probar la pila
+# config.yaml → utils → proveedor activo. Se centralizan aquí para no
+# hardcodearlos en el script.
+verificacion:
+  mensaje_prueba: >-
+    Responde en español con dos o tres frases. Define brevemente qué es un
+    sistema multiagente y menciona una característica que lo distinga de un
+    programa secuencial tradicional.
+  temperatura: 0.2
+  # Gemini 2.5 / 3 son modelos de razonamiento ("thinking models") que consumen
+  # parte de max_tokens en su cadena de pensamiento interna antes de emitir la
+  # respuesta visible. Por eso el límite es generoso, para que quede margen
+  # suficiente para la respuesta tras el razonamiento.
+  max_tokens: 1024

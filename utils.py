@@ -112,6 +112,10 @@ def crear_agente(
     }
     parametros_init = inspect.signature(clase_agente.__init__).parameters
     if "config_llm" in parametros_init:
+        global _llm_chat_inyectado
+        if not _llm_chat_inyectado:
+            _inyectar_llm_chat()
+            _llm_chat_inyectado = True
         kwargs["config_llm"] = config_llm
 
     resultado = clase_agente(jid, contrasena, **kwargs)
@@ -157,6 +161,10 @@ _logger_compat = logging.getLogger("utils.llm_chat")
 # bucles infinitos si el LLM solicita herramientas indefinidamente.
 _MAX_ITERACIONES_TOOLS: int = 10
 
+# Garantiza que la inyección solo se aplica una vez aunque crear_agente()
+# se llame múltiples veces.
+_llm_chat_inyectado: bool = False
+
 
 def _inyectar_llm_chat() -> None:
     """Inyecta ``llm_chat()`` en ``LLMAgent`` si no existe.
@@ -173,7 +181,8 @@ def _inyectar_llm_chat() -> None:
            herramientas aún no se han cargado, las inicializa de
            forma perezosa en la primera llamada.
 
-    Esta función se ejecuta una sola vez al importar el módulo.
+    Esta función se ejecuta una sola vez, la primera vez que se crea
+    un agente LLM, no al importar el módulo.
     """
     from spade_llm import LLMAgent
 
@@ -281,6 +290,3 @@ def _inyectar_llm_chat() -> None:
         "Método llm_chat() inyectado en LLMAgent (compatibilidad)."
     )
 
-
-# Ejecutar la inyección al importar este módulo.
-_inyectar_llm_chat()
