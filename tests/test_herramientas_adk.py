@@ -9,6 +9,7 @@ import pytest
 import importlib
 from pathlib import Path
 from google.adk.tools import FunctionTool
+import inspect
 
 
 MODULOS_HERRAMIENTAS = [p.stem for p in Path("herramientas").glob("herramientas_*.py") if "init" not in p.stem]
@@ -105,3 +106,41 @@ def test_cinco_modulos_herramientas():
         # Ahora encontrar cualquier lista exportada que contenga un FunctionTool
         lista_tools = [v for k, v in vars(modulo).items() if isinstance(v,list) and len(v) > 0 and isinstance(v[0],FunctionTool)]
         assert len(lista_tools) > 0, f"El módulo {modulo_nombre} no exporta en una lista sus herramientas FunctionTools."
+
+
+# ___ HITO 5 ___
+
+def test_herramientas_cubren_tipos_emergencia():
+    """
+    Las herramientas de cada especialista cubren al menos dos tipos de emergencia distintos.
+    """
+
+    tipos_emergencia = ["incendio", "derrame_quimico", "accidente_trafico", "inundacion", "derrumbe"]
+
+    menciones =set()
+
+    for nombre_modulo in MODULOS_HERRAMIENTAS:
+        # La centralita no es un especialista asi que no se toma en cuenta
+        if "centralita" in nombre_modulo:
+            continue
+
+        modulo = importlib.import_module(f"herramientas.{nombre_modulo}")
+
+        for atributo in vars(modulo).values():
+            if isinstance(atributo, list) and len(atributo) > 0 and isinstance(atributo[0],FunctionTool):
+                for tool in atributo:
+                    try:
+                        modulo_logica = inspect.getmodule(tool.func)
+
+                        codigo_logica = inspect.getsource(modulo_logica).lower()
+
+                        for tipo in tipos_emergencia:
+                            if f'"{tipo}"' in codigo_logica or f"'{tipo}'" in codigo_logica:
+                                menciones.add(tipo)
+
+                    except Exception:
+
+                        pass
+    # Comprobacion
+
+    assert len(menciones) >= 2, f"Las herramientas de los especialistas deben documentar al menos 2 tipos de emergencias. Solo se han encontrado menciones a :{list(menciones) if menciones else 'Ninguna' }"

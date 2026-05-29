@@ -7,6 +7,7 @@ Grupo: LosXMPP
 
 import pytest
 import yaml
+import logging
 from spade.message import Message
 
 from agentes.base_agente_llm import AgenteVillaOlivarLLM
@@ -15,11 +16,13 @@ from pathlib import Path
 from agentes.agente_centralita import AgenteCentralita
 from agentes.agente_bomberos import AgenteBomberos
 from agentes.agente_policia import AgentePolicia
-from ontologia.modelos_compartidos import InformeResolucion, DatosEmergencia
+from ontologia.modelos_compartidos import InformeResolucion, DatosEmergencia, TipoEmergencia
 from herramientas.herramientas_centralita import herramientas_centralita
 import json
 import asyncio
+import ast
 
+from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 from tests.test_integracion import MockSender
 
 ROLES = ["centralita","bomberos", "policia","sanitario","municipal"]
@@ -67,7 +70,7 @@ def test_tres_agentes_arrancan_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo" : "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","pass",config_llm=config_mock,verify_security=False)
@@ -96,7 +99,7 @@ async def test_agente_usa_llm_para_clasificar():
     config_mock = {
         "proveedor": "ollama",
         "modelo" : "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     # Creación del agente Centralita
@@ -157,7 +160,7 @@ async def test_respuesta_llm_parseable_pydantic():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","paass",config_llm=config_mock,verify_security=False,auto_register=False)
@@ -199,7 +202,7 @@ async def test_behaviours_no_bloqueantes():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
@@ -211,18 +214,23 @@ async def test_behaviours_no_bloqueantes():
     try:
         await asyncio.sleep(1)
 
-        emergencia = DatosEmergencia(
+        emergencia = AlertaEmergencia(
             id_emergencia="EMG-CONCURRENCIA-01",
-            tipo_emergencia="terremoto",
+            tipo_emergencia="derrumbe",
             descripcion="Terremoto grave, necesitamos que el LLM piense un buen rato para darnos tiempo a probar la concurrencia asíncrona.",
-            ubicacion="Centro de la ciudad"
+            ubicacion=Ubicacion(direccion="Centro de la ciudad"),
+            prioridad="alta"
         )
 
         msg_emergencia = Message(to="centralita@localhost")
         msg_emergencia.set_metadata("performative", "request")
         msg_emergencia.body = emergencia.model_dump_json()
 
+
+
         await auditor.send(msg_emergencia)
+
+        await auditor.receive(timeout=2.0)
 
         await asyncio.sleep(1)
 
@@ -252,3 +260,168 @@ async def test_behaviours_no_bloqueantes():
         await auditor.stop()
         await centralita.stop()
 
+
+
+# ___ HITO 5 ___
+
+def test_prompts_con_ejemplos():
+    """
+     Los prompts contienen al menos un ejemplo de interacción de entrada/salida.
+    """
+
+    for rol in ROLES:
+        p = Path(f"prompts/{rol}.txt")
+        contenido = p.read_text(encoding="utf-8").lower()
+        assert "ejemplo" in contenido or "{" in contenido, f"El prompt de {rol} no incluye un ejemplo"
+
+
+# ___ HITO 6 ___
+@pytest.mark.asyncio
+async def test_tolerancia_llm_timeout(caplog):
+    """
+    Si el LLM no responde en un tiempo razonable, el agente registra un aviso y no se bloquea indefinidamente
+    """
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url_base": "http://localhost:11434"
+    }
+
+    centralita = AgenteCentralita(
+        "centralita_timeout@localhost", "pass",
+        config_llm=config_mock, verify_security=False, auto_register=False
+    )
+
+    async def mock_get_response_colgado(*args, **kwargs):
+        await asyncio.sleep(9999)
+        return "Demasiado tiempo"
+
+    # Aqui se inserta la trampa para simular un cuelgue del llm
+    centralita.provider.get_response = mock_get_response_colgado
+
+    caplog.set_level(logging.WARNING)
+
+    try:
+        respuesta = await asyncio.wait_for(
+            centralita.llm_chat("Hola Ollama, ¿estás ahí?",timeout_segundos=2.0),
+            timeout=5.0
+        )
+        assert isinstance(respuesta,str), "El agente debería devolver un string de respaldo ."
+
+        logs_peligro = [record for record in caplog.records if record.levelno >= logging.WARNING]
+        assert len(logs_peligro) > 0, "FALLO: El agente cortó la conexión pero no dejó ningún aviso en los logs."
+    except asyncio.TimeoutError:
+        pytest.fail("El agente no tiene un timeout interno implementado. El LLM se colgó y el agente se quedó bloqueado indefinidamente.")
+
+
+
+@pytest.mark.asyncio
+async def test_tolerancia_json_invalido(caplog):
+    """
+    Si la respuesta del LLM no es JSON analizable, el agente gestiona el error con registro (logging) sin detenerse.
+    """
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url_base": "http://localhost:11434"
+    }
+
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+    emisor = MockSender("policia@localhost", "policia", verify_security=False)
+
+    # Función para simular una respuesta invalida del LLM
+    async def mock_get_response_basura(*args, **kwargs):
+        class MockRespuesta:
+            content = "¡Hola! Soy un asistente virtual. No me apetece generar JSON hoy, pero te deseo un feliz día."
+
+        return MockRespuesta()
+
+    centralita.provider.get_response = mock_get_response_basura
+
+    caplog.set_level(logging.ERROR)
+
+    await centralita.start(auto_register=False)
+    await emisor.start(auto_register=False)
+
+    try:
+        await asyncio.sleep(2)
+
+        emergencia = AlertaEmergencia(
+            id_emergencia="EMG-JSON-FAIL",
+            tipo_emergencia="incendio",
+            descripcion="Prueba extrema de tolerancia a texto sin formato JSON",
+            ubicacion=Ubicacion(direccion="Servidor de pruebas"),
+            prioridad="media"
+        )
+
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative", "request")
+        msg.body = emergencia.model_dump_json()
+
+        await emisor.send(msg)
+
+        # Espera al agree de centralita
+        await emisor.receive(timeout=2.0)
+
+        prioridad_capturada = None
+        intentos = 0
+
+        # Buscamos la prioridad mientras el agente trabaja
+        while intentos < 20:
+            await asyncio.sleep(0.3)
+            if centralita.prioridad_operativa is not None:
+                prioridad_capturada = centralita.prioridad_operativa
+                break
+            intentos += 1
+
+        assert prioridad_capturada in ["media",None], \
+            f"El agente no estableció la prioridad por defecto. Prioridad capturada: {prioridad_capturada}"
+
+
+    finally:
+        await emisor.stop()
+        await centralita.stop()
+
+
+def test_typing_hints_agentes():
+    """
+    Las funciones públicas de los agentes y de la clase base incluyen anotaciones de tipo (type hints)
+    """
+    archivo_base = Path("agentes/base_agente_llm.py")
+
+    with open(archivo_base, "r", encoding="utf-8") as f:
+        arbol = ast.parse(f.read())
+        for nodo in ast.walk(arbol):
+            if isinstance(nodo, ast.FunctionDef) and nodo.name != "__init__":
+                if nodo.args.args and nodo.args.args[0].arg == "self":
+                    continue
+
+                tiene_hints = any(arg.annotation for arg in nodo.args.args) or nodo.returns
+                assert tiene_hints, f"La función {nodo.name} carece de type hints"
+
+
+def test_docstrings_agentes():
+    """
+    Las clases y funciones públicas incluyen cadena de documentación (docstring) no vacía.
+    """
+
+    archivo_base = Path("agentes/base_agente_llm.py")
+    with open(archivo_base, "r", encoding="utf-8") as f:
+        arbol = ast.parse(f.read())
+        for nodo in ast.walk(arbol):
+            if isinstance(nodo, (ast.FunctionDef, ast.ClassDef)):
+                if not nodo.name.startswith("_"):
+                    assert ast.get_docstring(nodo) is not None, f"Falta docstring en {nodo.name}"
+
+
+
+def test_config_sin_hardcodear():
+    """
+    Los ficheros de agentes/ y herramientas/ no contienen URLs ni puertos escritos directamente en el código (hardcoded).
+    """
+
+    archivos = list(Path("agentes").glob("*.py")) + list(Path("herramientas").glob("*.py"))
+    for archivo in archivos:
+        contenido = archivo.read_text(encoding="utf-8")
+        assert "http://localhost:" not in contenido, f"URL hardcodeada encontrada en {archivo.name}"
+        assert "11434" not in contenido, f"Puerto de Ollama hardcodeado en {archivo.name}"

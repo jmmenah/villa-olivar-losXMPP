@@ -30,6 +30,7 @@ class AgenteMunicipal(AgenteVillaOlivarLLM):
             *args,
             **kwargs
         )
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.auto_register = auto_register
         self.descubridor = None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")

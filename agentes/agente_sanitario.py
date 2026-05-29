@@ -12,6 +12,7 @@ from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from herramientas.herramientas_sanitario import herramientas_sanitario
 from descubrimiento.muc import DescubridorMUC
 from spade.behaviour import CyclicBehaviour
+from ontologia.ontology_manager import OntologyManager
 
 import logging
 
@@ -40,6 +41,7 @@ class AgenteSanitario(AgenteVillaOlivarLLM):
         super().__init__(jid, password, rol="sanitario", config_llm=config_llm, verify_security=verify_security, *args,
                          **kwargs)
 
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")

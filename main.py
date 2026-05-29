@@ -16,10 +16,16 @@ import sys
 import socket
 from pathlib import Path
 from typing import Any
+import random
 
 import yaml
 from spade.agent import Agent
 
+from agentes.agente_emisorEmergencia import EmisorEmergencia
+from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
+
+
+# ─── Configuración del registro de trazas ────────────────────────────────────
 from agentes.agente_emisorEmergencia import EmisorEmergencia
 from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
@@ -91,7 +97,9 @@ async def main() -> None:
     agentes_config = config["agentes"]
     config_web = config.get("monitorizacion_web", {})
 
+    # Orden aleatorio deliberado: fuerza tolerancia a la ausencia temporal
     nombres_agentes = list(agentes_config.keys())
+    random.shuffle(nombres_agentes)
 
     for nombre in nombres_agentes:
         datos = agentes_config[nombre]
@@ -106,6 +114,42 @@ async def main() -> None:
             logger.error("No se pudo cargar el agente '%s': %s", nombre, error)
             continue
 
+        jid = construir_jid(datos["usuario"], config_xmpp)
+
+        kwargs_agente = {
+            "verify_security": config_xmpp.get("verificar_seguridad", False),
+            "auto_register": config_xmpp.get("registro_automatico", True),
+            "config_llm": config_llm,
+        }
+
+        if nombre == "centralita":
+            kwargs_agente.update(
+                {
+                    "web_habilitada": config_web.get("habilitada", True),
+                    "web_host": config_web.get("hostname", "127.0.0.1"),
+                    "web_port": config_web.get("puerto", 10000),
+                }
+            )
+
+        agente = clase_agente(
+            jid,
+            datos["contrasena"],
+            **kwargs_agente,
+        )
+
+        agente.xmpp_port = puerto_xmpp
+
+        await agente.start()
+        agentes_vivos.append(agente)
+        directorio_servicios[nombre] = jid
+        logger.info("Agente '%s' iniciado con JID: %s", nombre, jid)
+
+    for agente in agentes_vivos:
+        descubridor = getattr(agente, "descubridor", None)
+        if descubridor is not None:
+            descubridor.directorio_local.update(directorio_servicios)
+
+        # Construir JID y crear instancia
         jid = construir_jid(datos["usuario"], config_xmpp)
 
         kwargs_agente = {

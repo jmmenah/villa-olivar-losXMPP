@@ -14,6 +14,8 @@ import asyncio
 import logging
 import socket
 
+import spade
+from openai import timeout
 from spade.agent import Agent
 from unittest.mock import MagicMock, AsyncMock, PropertyMock
 from spade.message import Message
@@ -23,8 +25,8 @@ from agentes.agente_centralita import AgenteCentralita
 from agentes.agente_policia import AgentePolicia
 from agentes.agente_sanitario import AgenteSanitario
 from agentes.agente_municipal import AgenteMunicipal
-from ontologia.modelos_compartidos import DatosEmergencia, InformeResolucion, EstadoAgente
-from ontologia.ontologia_emergencia import AlertaEmergencia
+from ontologia.modelos_compartidos import DatosEmergencia, InformeResolucion, EstadoAgente, Prioridad, TipoEmergencia
+from ontologia.ontologia_emergencia import AlertaEmergencia, Ubicacion
 
 # Cambiar el nivel de los logs
 logging.getLogger("spade").setLevel(logging.WARNING)
@@ -37,23 +39,58 @@ def patched_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
     return _original_getaddrinfo(host, port, family, type, proto, flags)
 socket.getaddrinfo = patched_getaddrinfo
 
+
 class MockSender(Agent):
-    """Agente falso para poder enviar mensajes en los tests"""
+    """Agente falso (Mock) para envío y recibo de mensajes"""
+
+    class RecepcionBehaviour(spade.behaviour.CyclicBehaviour):
+        async def run(self):
+            msg = await self.receive(timeout=0.5)
+            if msg:
+                await self.agent.buzon.put(msg)
+
     async def setup(self):
-        pass
+        self.buzon = asyncio.Queue()
+        self.comportamiento = self.RecepcionBehaviour()
+
+        self.comportamiento.set_agent(self)
+        self.add_behaviour(self.comportamiento)
+
+    async def send(self, msg):
+
+        msg.sender = str(self.jid)
+
+
+        if not hasattr(self, 'comportamiento'):
+            self.buzon = asyncio.Queue()
+            self.comportamiento = self.RecepcionBehaviour()
+            self.comportamiento.set_agent(self)
+            self.add_behaviour(self.comportamiento)
+
+
+        self.comportamiento.agent = self
+        await self.comportamiento.send(msg)
+
+    async def receive(self, timeout=None):
+        if not hasattr(self, 'buzon'):
+            self.buzon = asyncio.Queue()
+        try:
+            return await asyncio.wait_for(self.buzon.get(), timeout=timeout)
+        except asyncio.TimeoutError:
+            return None
 
 def crear_agente_simulado(ClaseAgente, jid, requiere_auto_register=False):
     """Crea un agente sin conectarlo a la red XMPP."""
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     if requiere_auto_register:
-        agente = ClaseAgente(jid, "pass",config_llm=config_mock ,verify_security=False, auto_register=False)
+        agente = ClaseAgente(jid, "pass", verify_security=False, auto_register=False)
     else:
-        agente = ClaseAgente(jid, "pass",config_llm=config_mock ,verify_security=False)
+        agente = ClaseAgente(jid, "pass", verify_security=False)
     agente.client = MagicMock()
     agente.client.send = AsyncMock()
     agente.is_alive = MagicMock(return_value=True)
@@ -224,29 +261,29 @@ async def test_centralita_clasifica_con_llm():
     """
     La Centralita recibe un DatosEmergencia, invoca al LLM y devuelve una clasificación válida.
     """
-    #todo
     config_mock = {
         "proveedor":"ollama",
         "modelo":"llama3.2:3b",
-        "url": "http://localhost:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost","centralita",config_llm=config_mock,verify_security=False)
     emisor = MockSender("bomberos@localhost","bomberos",verify_security=False)
 
     # Iniciar agentes
-    await centralita.start(auto_register=False)
-    await emisor.start(auto_register=False)
+    await centralita.start(auto_register=True)
+    await emisor.start(auto_register=True)
 
     try:
         # Espera para evitar condiciones de carrera, para asegurar que los agentes se han registrado
         await asyncio.sleep(2)
 
-        emergencia = DatosEmergencia(
+        emergencia = AlertaEmergencia(
             id_emergencia="EMG-LLM-002",
             tipo_emergencia="incendio",
             descripcion="Incendio masivo en el polígono industrial. Hay mucho humo negro tóxico, también hay un conductor de camión atrapado.",
-            ubicacion="Polígono Sur, Nave 2"
+            ubicacion=Ubicacion(direccion="Polígono Sur, Nave 2"),
+            prioridad="alta"
         )
 
         # El emisor inventado envia el mensaje a la Centralita
@@ -291,28 +328,28 @@ async def test_especialista_razona_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://127.0.0.1:11434"
+        "url_base": "http://localhost:11434"
     }
 
-    bombero = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+    bombero = AgenteBomberos("bombero_test@localhost", "bomberos", config_llm=config_mock, verify_security=False)
 
-    emisor_centralita = MockSender("centralita@localhost", "centralita", verify_security=False)
+    emisor_centralita = MockSender("centralita_test@localhost", "centralita", verify_security=False)
 
-    await bombero.start(auto_register=False)
-    await emisor_centralita.start(auto_register=False)
+    await bombero.start(auto_register=True)
+    await emisor_centralita.start(auto_register=True)
 
     try:
-        await asyncio.sleep(2)
+        await asyncio.sleep(5)
 
         alerta = AlertaEmergencia(
             id_emergencia="EMG-LLM-BOMB-001",
             tipo_emergencia="incendio",
             descripcion="Incendio en contenedor de basura. Fuego controlado pero cercano a vehículos aparcados.",
-            ubicacion="Sector 4, Calle Olmo",
+            ubicacion=Ubicacion(direccion="Sector 4, Calle Olmo"),
             prioridad="media"
         )
 
-        msg = Message(to="bomberos@localhost")
+        msg = Message(to="bombero_test@localhost")
         msg.set_metadata("performative", "request")
         msg.body = alerta.model_dump_json()
 
@@ -320,14 +357,9 @@ async def test_especialista_razona_con_llm():
 
         informe_generado = False
 
-        for _ in range(20):
-            await asyncio.sleep(1.5)
-
-            if hasattr(bombero, "estado_fsm") and bombero.estado_fsm in ["CIERRE", "FINALIZADO"]:
-                informe_generado = True
-                break
-
-            if hasattr(bombero, "informe_actuacion") and bombero.informe_actuacion is not None:
+        for _ in range(40):
+            resp = await emisor_centralita.receive(timeout=2.0)
+            if resp and resp.get_metadata("performative") == "inform":
                 informe_generado = True
                 break
 
@@ -346,7 +378,7 @@ async def test_escenario_completo_con_llm():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://127.0.0.1:11434"
+        "url_base": "http://localhost:11434"
     }
 
     centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
@@ -357,20 +389,21 @@ async def test_escenario_completo_con_llm():
 
     supervisor = MockSender("supervisor_llm@localhost", "testpass", verify_security=False)
 
-    await centralita.start(auto_register=False)
-    await bomberos.start(auto_register=False)
-    await sanitario.start(auto_register=False)
-    await policia.start(auto_register=False)
-    await municipal.start(auto_register=False)
+    await centralita.start(auto_register=True)
+    await bomberos.start(auto_register=True)
+    await sanitario.start(auto_register=True)
+    await policia.start(auto_register=True)
+    await municipal.start(auto_register=True)
     await supervisor.start(auto_register=True)
 
     try:
         await asyncio.sleep(3)
-        emergencia = DatosEmergencia(
+        emergencia = AlertaEmergencia(
             id_emergencia="EMG-LLM-TOTAL-001",
-            tipo_emergencia="accidente_multiple",
+            tipo_emergencia="accidente_trafico",
             descripcion="Accidente múltiple muy grave. Varios vehículos incendiados, heridos atrapados, tráfico bloqueado y una farola eléctrica derribada echando chispas.",
-            ubicacion="Cruce Principal, Avenida Olivar"
+            ubicacion=Ubicacion(direccion="Cruce Principal, Avenida Olivar"),
+            prioridad="alta"
         )
 
         msg = Message(to="centralita@localhost")
@@ -396,7 +429,7 @@ async def test_escenario_completo_con_llm():
 
         informe_obj = InformeResolucion.model_validate_json(informe_final_json)
         assert informe_obj.id_emergencia == "EMG-LLM-TOTAL-001"
-        assert len(informe_obj.resumen_actuaciones) > 10, "El LLM no redactó el resumen de las actuaciones conjuntas."
+        assert len(informe_obj.resumen) > 10, "El LLM no redactó el resumen de las actuaciones conjuntas."
 
     finally:
         await supervisor.stop()
@@ -419,7 +452,7 @@ async def test_centralita_protocolo_supervisor():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://127.0.0.1:11434"
+        "url_base": "http://localhost:11434"
     }
 
     # Creación de agentes
@@ -427,18 +460,19 @@ async def test_centralita_protocolo_supervisor():
 
     supervisor = MockSender("policia@localhost", "policia", verify_security=False)
 
-    await centralita.start(auto_register=False)
-    await supervisor.start(auto_register=False)
+    await centralita.start(auto_register=True)
+    await supervisor.start(auto_register=True)
 
     try:
         await asyncio.sleep(2)
 
         # Alerta enviada a la centralita
-        emergencia = DatosEmergencia(
+        emergencia = AlertaEmergencia(
             id_emergencia="EMG-PROTO-001",
             tipo_emergencia="inundacion",
             descripcion="Rotura de tubería principal, esto ha provocado una inundación masiva en la plaza. El agua ha llegado a locales comerciales y esta entrando en ellos.",
-            ubicacion="Plaza Mayor"
+            ubicacion=Ubicacion(direccion="Plaza Mayor"),
+            prioridad="alta",
         )
 
         msg = Message(to="centralita@localhost")
@@ -490,7 +524,7 @@ async def test_consulta_estado_todos_agentes():
     config_mock = {
         "proveedor": "ollama",
         "modelo": "llama3.2:3b",
-        "url": "http://127.0.0.1:11434"
+        "url_base": "http://localhost:11434"
     }
 
     agentes_oficiales = [
@@ -506,10 +540,10 @@ async def test_consulta_estado_todos_agentes():
     try:
         await supervisor.start(auto_register=True)
         for agente in agentes_oficiales:
-            await agente.start(auto_register=False)
+            await agente.start(auto_register=True)
             await asyncio.sleep(0.5)
 
-        await asyncio.sleep(2)
+        await asyncio.sleep(4)
 
         # Preparación del mensaje de consulta
         cuerpo_consulta = json.dumps({"tipo_mensaje":"consulta_estado"})
@@ -546,3 +580,83 @@ async def test_consulta_estado_todos_agentes():
         for agente in agentes_oficiales:
             if agente.is_alive():
                 await agente.stop()
+
+
+# ___ HITO 5 ___
+
+@pytest.mark.asyncio
+async def test_escenario_alternativa():
+    """
+    Se ejecuta un incidente de tipo distinto al derrame químico y se verifica que se resuelve.
+    """
+
+    config_mock = {
+        "proveedor": "ollama",
+        "modelo": "llama3.2:3b",
+        "url_base": "http://localhost:11434"
+    }
+
+    # Creacion de todos los agentes
+    centralita = AgenteCentralita("centralita@localhost", "centralita", config_llm=config_mock, verify_security=False)
+    bomberos = AgenteBomberos("bomberos@localhost", "bomberos", config_llm=config_mock, verify_security=False)
+    sanitario = AgenteSanitario("sanitario@localhost", "sanitario", config_llm=config_mock, verify_security=False)
+    policia = AgentePolicia("policia@localhost", "policia", config_llm=config_mock, verify_security=False)
+    municipal = AgenteMunicipal("municipal@localhost", "municipal", config_llm=config_mock, verify_security=False)
+
+    supervisor = MockSender("supervisor_alt@localhost", "testpass", verify_security=False)
+
+    # Inicio de todos los agentes
+    await centralita.start(auto_register=True)
+    await bomberos.start(auto_register=True)
+    await sanitario.start(auto_register=True)
+    await policia.start(auto_register=True)
+    await municipal.start(auto_register=True)
+    await supervisor.start(auto_register=True)
+
+    try:
+        await asyncio.sleep(3)
+
+        emergencia = AlertaEmergencia(
+            id_emergencia="EMG-ALT-005",
+            tipo_emergencia="incendio",
+            descripcion="Atraco a mano armada en la sucursal del Banco Central. Hay rehenes en el interior y tiroteo activo. Se requiere acordonar la zona, presencia policial táctica y ambulancias en el perímetro.",
+            ubicacion=Ubicacion(direccion="Plaza del Ayuntamiento, Banco Central"),
+            prioridad="alta"
+        )
+
+        msg = Message(to="centralita@localhost")
+        msg.set_metadata("performative", "request")
+        msg.body = emergencia.model_dump_json()
+
+        await supervisor.send(msg)
+
+        informe_final_json = None
+
+        for _ in range(40):
+            resp = await supervisor.receive(timeout=2)
+
+            if resp and resp.get_metadata("performative") == "inform":
+                # Detectamos el informe final
+                if "id_emergencia" in resp.body and "prioridad" in resp.body:
+                    informe_final_json = resp.body
+                    break
+
+        # Comprobaciones
+        assert informe_final_json is not None, "FALLO: El escenario alternativo se bloqueó. La Centralita no logró emitir el InformeResolucion de cierre."
+
+        informe_obj = InformeResolucion.model_validate_json(informe_final_json)
+        assert informe_obj.id_emergencia == "EMG-ALT-005", f"Se esperaba EMG-ALT-005 pero el LLM devolvió {informe_obj.id_emergencia}"
+        assert len(informe_obj.resumen) > 10, "El LLM devolvió un informe vacío o insuficiente para el Atraco."
+
+
+    finally:
+        # Limpieza exhaustiva
+        await supervisor.stop()
+        await centralita.stop()
+        await bomberos.stop()
+        await sanitario.stop()
+        await policia.stop()
+        await municipal.stop()
+
+
+

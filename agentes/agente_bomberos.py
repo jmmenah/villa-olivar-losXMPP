@@ -16,6 +16,8 @@ from spade.behaviour import CyclicBehaviour
 from ontologia.ontology_manager import OntologyManager
 import logging
 
+from ontologia.ontology_manager import OntologyManager
+
 logger = logging.getLogger(__name__)
 
 
@@ -38,7 +40,7 @@ class AgenteBomberos(AgenteVillaOlivarLLM):
         """
         super().__init__(jid, password, rol="bomberos", config_llm=config_llm, verify_security=verify_security, *args,
                          **kwargs)
-
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.auto_register = auto_register
         self.descubridor= None
         self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
