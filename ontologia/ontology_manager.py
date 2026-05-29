@@ -47,12 +47,12 @@ class OntologyManager:
 
     def fill_content(self,msg: Message, content: BaseModel):
         """Serializa el modelo PyDantic al cuerpo del mensaje SPADE"""
-        performative = msg.metadata.get("performative")
+        performative = msg.get_metadata("performative")
         if performative:
             self.validate_semantics(performative, content)
 
         # Correlación de mensajes de una misma emergencia (Hito 3)
-        if hasattr(content, "id_emergencia") and not msg.metadata.get("conversation-id"):
+        if hasattr(content, "id_emergencia") and not msg.get_metadata("conversation-id"):
             id_emergencia = getattr(content, "id_emergencia", None)
             if id_emergencia:
                 msg.set_metadata("conversation-id", str(id_emergencia))
@@ -68,7 +68,7 @@ class OntologyManager:
         Devuelve ``None`` cuando el mensaje no pertenece a esta ontología o no es válido,
         para evitar que los behaviours se detengan por tráfico no relevante.
         """
-        metadata_ontology = msg.metadata.get("ontology")
+        metadata_ontology = msg.get_metadata("ontology")
         if metadata_ontology and metadata_ontology != self.ontology_name:
             logger.debug(
                 "Mensaje ignorado por ontología distinta: %s", metadata_ontology

@@ -10,6 +10,8 @@ from spade_llm import LLMAgent, LLMProvider
 from spade_llm.tools.llm_tool import LLMTool
 
 from ontologia.modelos_compartidos import EstadoAgente
+from spade_llm import ContextManager
+from spade_llm.context._types import UserMessage
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +31,18 @@ class AgenteVillaOlivarLLM(LLMAgent):
             logger.warning(f"No se encontró el prompt para {self.rol} en {ruta_prompt}.")
             system_prompt = f"Eres el agente {self.rol} de Villa Olivar."
 
-        modelo = config_llm.get("modelo", "llama3.2:3b")
-        proveedor = LLMProvider.create_ollama(model=modelo)
+        modelo_bruto = config_llm.get("modelo", "llama3.2:3b")
+        url_ollama = config_llm.get("url", "http://localhost:11434")
+
+
+        modelo_formateado = f"ollama/{modelo_bruto}" if not modelo_bruto.startswith("ollama/") else modelo_bruto
+
+
+        proveedor = LLMProvider(
+            model=modelo_formateado,
+            api_base=url_ollama
+        )
+
 
         super().__init__(
             jid=jid,
@@ -54,8 +66,20 @@ class AgenteVillaOlivarLLM(LLMAgent):
         Envía un texto al LLM y devuelve su respuesta.
         Optimizado de forma estricta para spade-llm==0.3.0.
         """
-        respuesta = await self.provider.chat(mensaje)
-        return respuesta
+
+        mensaje_obj = UserMessage(role="user", content=mensaje)
+
+        self.context.add_message_dict(mensaje_obj, conversation_id="chat")
+        self.context.set_current_conversation("chat")
+
+        respuesta = await self.provider.get_response(self.context)
+
+        if hasattr(respuesta, "content"):
+            return respuesta.content
+        elif isinstance(respuesta, dict) and "content" in respuesta:
+            return respuesta["content"]
+
+        return str(respuesta)
 
     @staticmethod
     def adaptar_herramienta_adk(herramienta_adk: Any) -> LLMTool:
