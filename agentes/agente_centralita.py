@@ -177,7 +177,7 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
                 servicio.strip().lower() for servicio in respuesta_llm.replace('"','').replace('[','').replace(']','').split(',')
             )
 
-            servicios_disponibles = self.agent.descubridor.agentes_por_servicio if self.agent.descubridor else []
+            servicios_disponibles = self.agent.descubridor.directorio_local if self.agent.descubridor else []
             destinatarios = determinar_destinatarios_disponibles(servicios_disponibles, servicios_sugeridos)
 
             if not destinatarios:

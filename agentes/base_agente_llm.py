@@ -12,6 +12,8 @@ from spade_llm.tools.llm_tool import LLMTool
 from ontologia.modelos_compartidos import EstadoAgente
 from spade_llm import ContextManager
 from spade_llm.context._types import UserMessage
+import asyncio
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +33,14 @@ class AgenteVillaOlivarLLM(LLMAgent):
             logger.warning(f"No se encontró el prompt para {self.rol} en {ruta_prompt}.")
             system_prompt = f"Eres el agente {self.rol} de Villa Olivar."
 
-        modelo_bruto = config_llm.get("modelo", "llama3.2:3b")
-        url_ollama = config_llm.get("url", "http://localhost:11434")
+        modelo_bruto = config_llm.get("modelo")
+        url_ollama = config_llm.get("url")
+
+        os.environ["OLLAMA_API_BASE"] = url_ollama
+        os.environ["OPENAI_API_KEY"] = "ollama-local"
+        os.environ["OPENAI_API_BASE"] = f"{url_ollama}/v1"
+
+
 
 
         modelo_formateado = f"ollama/{modelo_bruto}" if not modelo_bruto.startswith("ollama/") else modelo_bruto
@@ -40,7 +48,6 @@ class AgenteVillaOlivarLLM(LLMAgent):
 
         proveedor = LLMProvider(
             model=modelo_formateado,
-            api_base=url_ollama
         )
 
 
@@ -61,10 +68,10 @@ class AgenteVillaOlivarLLM(LLMAgent):
         plantilla_supervisor.set_metadata("performative", "query-ref")
         self.add_behaviour(self.ResponderSupervisorBehaviour(), plantilla_supervisor)
 
-    async def llm_chat(self, mensaje: str) -> str:
+    async def llm_chat(self, mensaje: str,timeout_segundos: float = 10.0) -> str:
         """
         Envía un texto al LLM y devuelve su respuesta.
-        Optimizado de forma estricta para spade-llm==0.3.0.
+        Incluye protección contra bloqueos para evitar agentes bloqueados indefinidamente.
         """
 
         mensaje_obj = UserMessage(role="user", content=mensaje)
@@ -72,14 +79,32 @@ class AgenteVillaOlivarLLM(LLMAgent):
         self.context.add_message_dict(mensaje_obj, conversation_id="chat")
         self.context.set_current_conversation("chat")
 
-        respuesta = await self.provider.get_response(self.context)
+        try:
 
-        if hasattr(respuesta, "content"):
-            return respuesta.content
-        elif isinstance(respuesta, dict) and "content" in respuesta:
-            return respuesta["content"]
+            respuesta = await asyncio.wait_for(
+                self.provider.get_response(self.context),
+                timeout=timeout_segundos
+            )
 
-        return str(respuesta)
+            if hasattr(respuesta, "content"):
+                return respuesta.content
+            elif isinstance(respuesta, dict) and "content" in respuesta:
+                return respuesta["content"]
+
+            return str(respuesta)
+
+        except asyncio.TimeoutError:
+            # Si el LLM se cuelga, el agente no se bloquea
+            logger.warning(
+                f"[{self.name}]: El LLM no respondió tras {timeout_segundos} segundos. "
+                "Abortando espera para evitar bloqueo del agente."
+            )
+            return "Error interno: El LLM no respondió a tiempo."
+
+        except Exception as e:
+            # 3. Captura general para caídas de red repentinas (ej. contenedor apagado)
+            logger.error(f"[{self.name}] Fallo de conexión con Ollama: {e}")
+            return "Error interno: Fallo de conexión con el LLM."
 
     @staticmethod
     def adaptar_herramienta_adk(herramienta_adk: Any) -> LLMTool:

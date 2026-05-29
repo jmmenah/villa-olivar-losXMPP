@@ -13,6 +13,7 @@ from spade.template import Template
 from descubrimiento.muc import DescubridorMUC
 from agentes.base_agente_llm import AgenteVillaOlivarLLM
 from herramientas.herramientas_policia import herramientas_policia
+from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class AgentePolicia(AgenteVillaOlivarLLM):
             *args,
             **kwargs
         )
+        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
         self.auto_register = auto_register
         self.descubridor = None
 
