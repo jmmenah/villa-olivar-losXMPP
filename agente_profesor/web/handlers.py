@@ -1670,6 +1670,12 @@ async def handler_probar_escenario(
         )
         seguimientos = [seguimiento_individual]
 
+    # Registrar cada seguimiento para que se persista, aparezca en el
+    # panel y se notifique por SSE (sin esto, el resultado de la
+    # inyección manual no se reflejaría en la interfaz).
+    for seguimiento in seguimientos:
+        agente.registrar_seguimiento(seguimiento)
+
     cuerpo_respuesta = {
         "estado": "lanzado",
         "es_colaborativo": es_colab,

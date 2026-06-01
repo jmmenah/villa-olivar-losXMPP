@@ -189,6 +189,13 @@ class _AgenteSimulado:
         self.seguimientos = seguimientos or []
         self.log_eventos: list = []
         self.jid = "profesor_emergencias@—"
+        # Seguimientos registrados por el handler tras inyectar; permite
+        # verificar que la inyección se refleja en el panel.
+        self.seguimientos_registrados: list = []
+
+    def registrar_seguimiento(self, seguimiento) -> None:
+        """Registra un seguimiento (doble del método real del supervisor)."""
+        self.seguimientos_registrados.append(seguimiento)
 
 
 def _construir_cliente_factory():
@@ -371,6 +378,8 @@ class TestHandlerProbarEscenario:
             agente.orquestador_inyeccion.individual_calls
             == [("h3-e5-incendio", "fenix")]
         )
+        # El seguimiento se registra para que aparezca en el panel.
+        assert len(agente.seguimientos_registrados) == 1
 
     async def test_colaborativo_correcto_invoca_orquestador(
         self, aiohttp_client,
@@ -395,6 +404,8 @@ class TestHandlerProbarEscenario:
             agente.orquestador_inyeccion.colaborativo_calls
             == [("h5-e1-cooperacion", ["fenix", "ave"])]
         )
+        # Un seguimiento registrado por cada grupo del lote colaborativo.
+        assert len(agente.seguimientos_registrados) == 2
 
     async def test_escenario_inexistente_400(
         self, aiohttp_client,
