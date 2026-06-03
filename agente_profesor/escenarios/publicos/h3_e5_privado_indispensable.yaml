@@ -1,0 +1,58 @@
+# =============================================================================
+# Escenario público — Hito 3 (Escenario que obliga a un privado)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 5 del Hito 3 (*"escenario donde un privado
+# es indispensable"*). El incidente descrito requiere intervención de
+# los **cuatro especialistas** (Bomberos, Sanitario, Policía y
+# Municipal), lo que garantiza que **al menos dos de ellos serán
+# privados** en cualquier grupo (recordatorio: cada grupo declara
+# dos públicos y mantiene dos privados).
+#
+# Por tanto, el escenario es **válido para las seis combinaciones
+# posibles de visibilidad** sin necesidad de parametrizarlo por grupo:
+# sea cual sea la elección del grupo, el orquestador interno tendrá
+# que invocar al menos una vez al mecanismo de delegación a un
+# privado.
+#
+# Lo que demuestra:
+#
+#   1. La Centralita **conoce sus propios privados** y los invoca por
+#      el mecanismo elegido (URL local, llamada en proceso, etc.).
+#   2. El informe agregado **no distingue** públicos de privados:
+#      ambos aparecen en `traza_participacion` con la misma estructura.
+#   3. La auditoría manual del informe debe poder reconstruir qué
+#      especialistas eran privados y cuáles públicos a partir del
+#      `config.yaml` del grupo, no del informe.
+id: "h3-e5-incidente-completo-privado-indispensable"
+hito_evaluado: "H3-E5"
+descripcion: |
+  Incidente compuesto que obliga a invocar a los cuatro especialistas
+  del catálogo. Garantiza que al menos un privado se activa sea cual
+  sea la combinación de visibilidad declarada por el grupo.
+alerta_emergencia:
+  texto: >
+    Atentado contra una sede sindical en la Avenida del Trabajo:
+    incendio activo en el portal, dos heridos por la explosión y
+    perímetro de seguridad de cien metros que requiere desviar el
+    tráfico y montar señalización temporal.
+  ubicacion:
+    direccion: "Avenida del Trabajo 5, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos:
+    - "centralita"
+    - "bomberos"
+    - "sanitario"
+    - "policia"
+    - "municipal"
+  acciones_requeridas:
+    - "extinguir_incendio"
+    - "atender_heridos"
+    - "desviar_trafico"
+    - "senalizar_zona"
+coordinacion_requerida: "individual"

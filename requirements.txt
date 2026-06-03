@@ -1,30 +1,19 @@
 # =============================================================================
-# Dependencias del Sistema de Emergencias — Villa Olivar
+# Dependencias del Sistema de Emergencias — Villa Olivar (Nivel 3)
 # =============================================================================
+# El supervisor del Nivel 3 funciona íntegramente sobre HTTP/A2A. No
+# necesita la pila XMPP (SPADE) ni los clientes de modelo de lenguaje
+# (Ollama, Google ADK, spade-llm) del Nivel 1/2, así que esas
+# dependencias se han retirado de esta rama.
 
-# ─── Nivel 1 (preservadas, sin SPADE) ─────────────────────────────────────────
-# NOTA: spade y spade-llm se eliminan en el Nivel 3. La comunicacion entre
-# agentes se realiza via HTTP/A2A, no via XMPP/FIPA-ACL.
-pyyaml
-jsonschema
+# ─── Tiempo de ejecución ────────────────────────────────────────────────────
+pyyaml          # Lectura del fichero de configuración config/config.yaml
+httpx           # Cliente HTTP asíncrono del transporte A2A
+aiohttp         # Servidor web del panel del supervisor
+pydantic>=2.0   # Modelos del contrato A2A
 
-# ─── Nivel 2 (preservadas) ────────────────────────────────────────────────────
-google-adk
-ollama
-httpx
-aiohttp
-litellm
-pydantic>=2.0
-
-# ─── Nivel 3 (A2A sobre HTTP) ─────────────────────────────────────────────────
-# El transporte A2A (servidor HTTP y despacho JSON-RPC) se construye con
-# aiohttp, ya listado en el Nivel 2. No se usa a2a-sdk: su servidor solo
-# reconoce el método "message/send", mientras que el supervisor del Nivel 3
-# emplea "tasks/send" (véase doc/guia_base_agente_a2a.md §4).
-google-generativeai               # Cliente de la API de Gemini (perfil LLM "gemini")
-
-# ─── Pruebas ──────────────────────────────────────────────────────────────────
 # ─── Pruebas ────────────────────────────────────────────────────────────────
 pytest
 pytest-asyncio
 pytest-timeout
+pytest-aiohttp

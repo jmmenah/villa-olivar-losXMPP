@@ -1,0 +1,127 @@
+# =============================================================================
+# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 3)
+# =============================================================================
+# Fichero de configuración unificado del proyecto. Centraliza todos los
+# parámetros del supervisor del profesor —el banco de pruebas que evalúa las
+# entregas de los grupos—: identidad, servidor web del panel, persistencia
+# SQLite, perfiles del registro central REST, cadencias de las tareas
+# periódicas y límites del panel.
+#
+# El supervisor del Nivel 3 no necesita perfil XMPP (todo el transporte es
+# HTTP/A2A) ni perfil LLM (no invoca al modelo por sí mismo; solo consulta
+# las API A2A de los grupos); por eso este fichero no incluye esos bloques.
+#
+# NUNCA se deben escribir directamente en el código URLs, puertos,
+# credenciales ni nombres de servidor: siempre leer de aquí.
+
+# ─── Identidad del supervisor ────────────────────────────────────────────────
+# Solo afecta a la cabecera del panel; no hay credenciales que validar
+# contra ningún servidor en el Nivel 3.
+identidad:
+  nombre_visible: "profesor_emergencias"
+
+# ─── Servidor web del panel del supervisor ──────────────────────────────────
+web:
+  puerto: 8000
+  host: "0.0.0.0"
+  abrir_navegador: true
+  # Autenticación HTTP Basic opcional. Si usuario y contraseña están
+  # vacíos, el panel queda abierto. Útil para sesiones compartidas
+  # del laboratorio.
+  auth_usuario: ""
+  auth_contrasena: ""
+
+# ─── Persistencia SQLite ─────────────────────────────────────────────────────
+# El supervisor guarda cada ejecución en una BD SQLite para que el modo
+# consulta pueda revisarla a posteriori. La BD se crea automáticamente
+# en la ruta indicada si no existe.
+persistencia:
+  ruta_db: "data/supervisor.db"
+  descripcion_sesion: ""
+
+# ─── Perfiles del registro central REST (Nivel 3) ───────────────────────────
+# El supervisor descubre los grupos consultando un registro REST cuya
+# ubicación depende del perfil activo. La elección del perfil es lo
+# único que cambia entre los entornos:
+#
+#   - "docker"   → servicio REST de la pila Docker de
+#                  ssmmaa-infraestructura levantada en el ordenador
+#                  del profesor (puerto reenviado al anfitrión). Es
+#                  el perfil habitual para autoevaluación y
+#                  desarrollo.
+#   - "servidor" → servicio REST del laboratorio docente
+#                  (sinbad2.ujaen.es); el único utilizado el día
+#                  del examen.
+#
+# Detalles del cliente REST (alta, baja, heartbeats, autotoken) en
+# doc/registro_rest_para_clientes.md de la rama desarrollo-nivel3.
+perfiles_registro:
+  docker:
+    url_base: "http://localhost:8020"
+    proyecto: "villa-olivar"
+    timeout_descubrimiento: 5      # segundos
+  servidor:
+    url_base: "http://sinbad2.ujaen.es:8020"
+    proyecto: "villa-olivar"
+    timeout_descubrimiento: 5
+
+# Perfil activo (cambiar según el entorno de ejecución). El argumento
+# de línea de órdenes --perfil-registro de profesor_main.py sobrescribe
+# este valor para una ejecución concreta sin tocar el fichero.
+perfil_registro_activo: "docker"
+
+# ─── Cadencia de las tareas periódicas (segundos) ───────────────────────────
+# Valores conservadores (decisión D7 del plan §11). Pueden ajustarse al
+# alza si las sesiones reales muestran tasas de fallo por tiempo; nunca
+# a la baja sin validación empírica previa.
+cadencias:
+  # Cada cuántos segundos el supervisor consulta el registro REST para
+  # detectar grupos nuevos, caídos o reaparecidos.
+  redescubrimiento: 60
+  # Cada cuántos segundos sondea el estado A2A de los públicos
+  # descubiertos. F2 del plan §12 implementa el sondeo; F1 solo
+  # materializa el descubrimiento.
+  sondeo_grupo: 15
+  # Tiempo de espera de cada consulta A2A de estado (sondeo de un
+  # público).
+  timeout_consulta_estado: 5
+  # Tiempo de espera de cada tasks/send con AlertaEmergencia
+  # (escenario individual).
+  timeout_inyeccion: 180
+  # Ventana colaborativa máxima por defecto entre los tasks/send de un
+  # mismo escenario colaborativo (decisión D7: política conservadora,
+  # se prefiere garantizar el funcionamiento sobre la simulación
+  # realista de simultaneidad). Sobrescribible por escenario.
+  ventana_colaborativa: 10
+  # Tiempo de espera del InformeResolucion en escenarios colaborativos
+  # (un 33 % más que timeout_inyeccion individual porque la
+  # cooperación inter-grupo añade carga conversacional al LLM).
+  timeout_inyeccion_colaborativa: 240
+
+# ─── Inyección automática (opcional, gobernable desde el panel) ─────────────
+# En la primera etapa se deja desactivada: la inyección se gobierna
+# desde el botón "Probar escenario" del panel (plan §7.5 y §8).
+inyeccion:
+  intervalo_segundos: 30
+  automatica: false
+
+# ─── Límites del panel del supervisor ───────────────────────────────────────
+# Tres topes que el profesor puede subir si la sesión es larga o bajar
+# si quiere reducir el consumo de memoria. La BD SQLite sigue teniendo
+# los eventos íntegramente persistidos.
+panel:
+  limites:
+    log_en_memoria: 500
+    log_recientes_panel: 200
+    cola_sse: 50
+
+# ─── Modo de arranque por defecto ────────────────────────────────────────────
+# Se puede sobreescribir desde la línea de órdenes de profesor_main.py.
+# Modos disponibles:
+# - "consulta": no se conecta al registro REST, abre el panel sobre la
+#   BD SQLite y siembra una ejecución de muestra si está vacía. Permite
+#   inspeccionar sesiones anteriores sin necesidad de infraestructura.
+# - "activo":   se conecta al registro REST del perfil activo, descubre
+#   grupos periódicamente, sondea sus públicos y acepta inyecciones de
+#   escenarios desde el panel.
+modo_arranque: "consulta"

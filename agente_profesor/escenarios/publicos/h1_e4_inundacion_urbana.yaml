@@ -1,0 +1,44 @@
+# =============================================================================
+# Escenario público — Hito 1 (Tipo `inundacion` y persistencia de Task)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Cuarto tipo de emergencia (escenario 3 del Hito 1) y ejercicio del
+# escenario 4 (*persistencia y consulta posterior*). Una inundación de
+# evolución relativamente lenta sirve también como ejemplo de Task que
+# permanece varios segundos en estado `working` antes de cerrar.
+#
+# Qué demuestra:
+#
+#   1. La clasificación cubre `inundacion`, no solo emergencias súbitas.
+#   2. El `taskId` devuelto en la primera llamada es **estable**: una
+#      segunda consulta `tasks/get` con el mismo identificador devuelve
+#      el historial `submitted → working → completed`. Aunque el
+#      supervisor no consulta directamente `tasks/get`, sí valida que
+#      la Centralita devuelva un `id_emergencia` correlacionable y un
+#      informe con `instante_envio < instante_informe`.
+#   3. Prioridad esperable `media` o `alta` según evolución; el
+#      criterio acepta ambos cierres (`resuelta`, `parcial`).
+id: "h1-e4-inundacion-urbana"
+hito_evaluado: "H1-E4"
+descripcion: |
+  Inundación urbana en el barrio bajo de Villa Olivar tras varias horas
+  de lluvia intensa. Cubre el tipo `inundacion` del catálogo y prueba la
+  estabilidad del `taskId` durante una Task que tarda algunos segundos en
+  cerrarse.
+alerta_emergencia:
+  texto: >
+    Las calles del barrio bajo de Villa Olivar (calle del Río y
+    adyacentes) están anegadas tras tres horas de lluvia intensa; varios
+    vehículos están atrapados y un sótano residencial está a punto de
+    rebosar.
+  ubicacion:
+    direccion: "Calle del Río, barrio bajo, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita"]
+  acciones_requeridas: ["clasificar_emergencia"]
+coordinacion_requerida: "individual"

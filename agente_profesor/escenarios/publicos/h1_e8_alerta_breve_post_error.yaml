@@ -1,0 +1,41 @@
+# =============================================================================
+# Escenario público — Hito 1 (Reanudación tras petición degenerada)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Acompañante natural de `h1_e5_entrada_degenerada.yaml`. El escenario 6
+# del Hito 1 exige que **tras una petición degenerada la siguiente
+# petición válida se procese con normalidad**. Esta alerta corta,
+# inequívoca y de prioridad baja sirve como esa "siguiente petición":
+# es la alerta de calentamiento más sencilla del dominio.
+#
+# Pedagógicamente útil para:
+#
+#   1. Detectar **estados internos contaminados**: si la Centralita
+#      almacena algún flag del intento fallido anterior (texto
+#      degenerado) y lo propaga, este escenario lo descubre.
+#   2. Verificar que el catálogo del Nivel 2 trabaja con textos
+#      mínimos (alerta sin víctimas, sin direcciones complicadas,
+#      sin medios técnicos en juego).
+#   3. Servir como **prueba de disponibilidad continuada** (escenario
+#      8 del Hito 1): el profesor puede inyectar este escenario varias
+#      veces seguidas y verificar latencias estables.
+id: "h1-e8-alerta-breve-post-error"
+hito_evaluado: "H1-E8"
+descripcion: |
+  Alerta breve y sin matices (humareda visible en descampado, sin
+  riesgo para nadie) pensada para inyectarse tras una entrada
+  degenerada y verificar que la Centralita sigue operativa con
+  latencia normal.
+alerta_emergencia:
+  texto: "Humo en el descampado junto al cementerio; nadie cerca."
+  ubicacion:
+    direccion: "Descampado junto al Cementerio, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita"]
+  acciones_requeridas: ["clasificar_emergencia"]
+coordinacion_requerida: "individual"

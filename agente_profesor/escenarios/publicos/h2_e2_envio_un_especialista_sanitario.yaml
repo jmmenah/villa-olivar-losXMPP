@@ -1,0 +1,42 @@
+# =============================================================================
+# Escenario público — Hito 2 (Envío a un único especialista, complemento)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Variante del escenario 3 del Hito 2 que pone a prueba la **otra** rama
+# del filtrado: ahora la emergencia exige únicamente a Sanitario.
+#
+# Pedagógicamente sirve para:
+#
+#   1. Verificar que la lógica de despacho de la Centralita no está
+#      sesgada hacia Bomberos por haber visto antes un incendio.
+#   2. Garantizar que un caso clínico **sin riesgo de incendio ni
+#      orden público** se canaliza directamente a Sanitario, dejando
+#      al resto de especialistas inactivos.
+#   3. Producir un informe pedagógicamente claro donde solo la
+#      Centralita y Sanitario aparecen en `traza_participacion`.
+#
+# Igual que en H2-E1, si Sanitario es privado en el grupo el flujo
+# pasa por el mecanismo interno de delegación elegido por el grupo;
+# si es público, se observa una llamada A2A real al especialista.
+id: "h2-e2-sintomas-medicos-sanitario"
+hito_evaluado: "H2-E2"
+descripcion: |
+  Persona consciente con dolor torácico súbito en un café del centro.
+  Caso netamente clínico: la Centralita debe activar Sanitario y no
+  invocar a Bomberos, Policía ni Servicios Municipales.
+alerta_emergencia:
+  texto: >
+    Un cliente de unos sesenta años se ha desplomado en el Café del
+    Olivar quejándose de fuerte dolor en el pecho. Está consciente
+    pero sudoroso y respira con dificultad.
+  ubicacion:
+    direccion: "Café del Olivar, Plaza Mayor, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "sanitario"]
+  acciones_requeridas: ["atender_heridos"]
+coordinacion_requerida: "individual"

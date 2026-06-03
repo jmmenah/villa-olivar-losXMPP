@@ -170,8 +170,15 @@ server.db
 
 .runtime/
 
+
 # Entornos virtuales del Nivel 2
 venv-nivel2/
 
 ### Claude Code ###
 .claude
+
+# Persistencia local del agente supervisor del profesor
+data/
+
+# Artefactos de macOS (Finder)
+.DS_Store

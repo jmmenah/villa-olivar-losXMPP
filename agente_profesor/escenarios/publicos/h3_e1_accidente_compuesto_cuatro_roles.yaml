@@ -1,0 +1,55 @@
+# =============================================================================
+# Escenario público — Hito 3 (Escenario integral con cuatro roles)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 3 del Hito 3 (sistema multiagente completo
+# **intra-grupo**). El accidente compuesto exige la intervención de
+# **cuatro de los cinco roles** (Bomberos por la fuga, Sanitario por
+# los heridos, Policía por el perímetro y desvíos, Municipal por la
+# limpieza y la señalización). El quinto rol (el que el grupo prefiera
+# excluir) queda fuera del informe.
+#
+# Lo que prueba el escenario:
+#
+#   1. La **orquestación** de la Centralita produce un `InformeResolucion`
+#      bien agregado a partir de cuatro `InformeActuacion` distintos.
+#   2. El despacho funciona **mezclando públicos y privados** según la
+#      visibilidad declarada por el grupo: dos de los cuatro
+#      especialistas serán necesariamente privados, así que la
+#      Centralita debe activar el mecanismo interno de invocación que
+#      el grupo haya diseñado.
+#   3. La `traza_participacion` final incluye los cinco intervinientes
+#      (Centralita + cuatro especialistas), con timestamps coherentes
+#      con las dependencias declaradas (Bomberos antes que Municipal,
+#      por ejemplo).
+#
+# Este escenario es deliberadamente la **prueba de cabecera del
+# Hito 3**: si pasa, la mayor parte de las pruebas siguientes pasan
+# como consecuencia.
+id: "h3-e1-accidente-compuesto-cuatro-roles"
+hito_evaluado: "H3-E1"
+descripcion: |
+  Accidente complejo en intersección urbana con vehículos, heridos,
+  fuga de combustible y vía bloqueada. Exige la intervención
+  coordinada de Bomberos, Sanitario, Policía y Servicios Municipales.
+alerta_emergencia:
+  texto: >
+    Colisión múltiple en la intersección de la Avenida Principal con
+    la Calle Mayor: tres vehículos involucrados, dos heridos
+    conscientes y uno inconsciente, fuga de combustible bajo uno de
+    los coches y la calzada bloqueada en ambos sentidos.
+  ubicacion:
+    direccion: "Avenida Principal con Calle Mayor, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "bomberos", "sanitario", "policia", "municipal"]
+  acciones_requeridas:
+    - "contener_derrame"
+    - "atender_heridos"
+    - "desviar_trafico"
+    - "limpiar_via"
+coordinacion_requerida: "individual"

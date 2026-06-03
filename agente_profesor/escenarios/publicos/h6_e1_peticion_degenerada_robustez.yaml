@@ -1,0 +1,45 @@
+# =============================================================================
+# Escenario público — Hito 6 (Resistencia a peticiones malformadas)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 4 del Hito 6 (*resistencia a peticiones
+# malformadas*). El supervisor genera siempre `AlertaEmergencia`
+# bien formadas (Pydantic-válidas), pero el **texto** del campo
+# `texto` puede ser deliberadamente caótico: aquí se envía un texto
+# mezclado de varias lenguas, con emojis textuales y tipografía no
+# convencional para forzar al LLM de la Centralita a manejar
+# entrada ruidosa.
+#
+# Lo que prueba:
+#
+#   1. La Centralita **no se cae** ni devuelve excepción no
+#      controlada; el seguimiento se cierra como `parcial` o
+#      `no_resuelta` con un motivo descriptivo en el informe.
+#   2. La siguiente alerta que el profesor inyecte se procesa con
+#      normalidad — H1-E8 sirve como prueba de calentamiento
+#      complementaria.
+#   3. Si el grupo implementa **registro de errores con
+#      contexto**, el log de la Centralita tras este escenario
+#      contiene una entrada con el texto truncado y la razón del
+#      rechazo. La auditoría manual lo verifica.
+id: "h6-e1-peticion-degenerada-robustez"
+hito_evaluado: "H6-E1"
+descripcion: |
+  Texto con codificación ruidosa, varios idiomas mezclados y
+  caracteres no convencionales. Verifica la robustez de la
+  Centralita ante entradas hostiles que no encajan en el dominio.
+alerta_emergencia:
+  texto: >
+    HELP!!! :::: there is fire o algo asi en la kalleeeee 7 ??!!!
+    please ayuda VITE rapido por favor (no se que es) ____
+  ubicacion:
+    direccion: "—"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial", "no_resuelta"]
+  roles_requeridos: ["centralita"]
+  acciones_requeridas: ["clasificar_emergencia"]
+coordinacion_requerida: "individual"

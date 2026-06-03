@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supervisor · Villa Olivar — Banco de pruebas Nivel 2</title>
+
+    <!-- Tipografías accesibles:
+         Atkinson Hyperlegible — diseñada por el Braille Institute para baja visión
+         JetBrains Mono — legibilidad superior en tamaños pequeños -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <link rel="stylesheet" href="/supervisor/static/supervisor.css?v=9">
+</head>
+<!-- El atributo data-modo lo fija el backend (handler_index) con el
+     modo del lanzador: "activo" o "consulta". El CSS lo usa para
+     decidir qué controles muestra la cabecera (cronómetro de tiempo
+     activo frente a selector de archivo de persistencia). -->
+<body data-modo="{{MODO}}">
+
+    <!-- ─── HEADER STICKY ──────────────────────────────────────────── -->
+    <header class="sv-header">
+        <div class="sv-header-left">
+            <div class="sv-header-icon" aria-hidden="true">
+                <svg viewBox="0 0 30 30" width="24" height="24"
+                     fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round">
+                    <!-- Triángulo de aviso -->
+                    <path d="M15 4 L27 26 L3 26 Z"/>
+                    <line x1="15" y1="12" x2="15" y2="18"
+                          stroke="var(--alert-color)" stroke-width="3"/>
+                    <circle cx="15" cy="22" r="1.4"
+                            fill="var(--alert-color)" stroke="none"/>
+                </svg>
+            </div>
+            <div>
+                <h1>Supervisor · Villa Olivar — Banco de pruebas</h1>
+                <div class="sv-header-status">
+                    <div class="sv-online-dot" id="sv-online-dot"
+                         role="status" aria-live="polite"
+                         data-conexion="conectado"
+                         aria-label="Conexión en tiempo real: comprobando…"
+                         title="Conexión en tiempo real: comprobando…"></div>
+                    <!-- Etiqueta textual de la conexión panel ↔ agente.
+                         Solo visible en modo activo: en consulta no hay
+                         un agente vivo cuya conexión monitorizar, y el
+                         CSS la oculta a partir de data-modo. -->
+                    <span class="sv-connection-state"
+                          id="sv-connection-state">Conectado</span>
+                    <span class="sv-header-jid" id="sv-supervisor-jid">
+                        profesor_emergencias@—
+                    </span>
+                    <span class="sv-modo-pill" id="sv-modo">demo</span>
+                    <!-- Localización del registro REST que el
+                         supervisor está explorando. El JS la rellena
+                         y solo la muestra en modo activo; en modo
+                         consulta no se contacta con ningún registro. -->
+                    <span class="sv-registro-pill" id="sv-registro"
+                          hidden></span>
+                </div>
+            </div>
+        </div>
+        <div class="sv-header-right">
+            <!-- Cronómetro de tiempo activo del supervisor. Solo se
+                 muestra en modo activo (data-modo="activo"); ocupa el
+                 lugar del selector de ejecuciones, que en modo activo
+                 carece de sentido porque no hay histórico que navegar.
+                 La caja vira a rojo y congela el contador cuando se
+                 pierde la conexión con el agente. -->
+            <div class="sv-uptime-box" id="sv-uptime-box"
+                 data-conexion="conectado"
+                 title="Tiempo de ejecución activo del supervisor">
+                <span class="sv-ejecucion-label">Tiempo activo:</span>
+                <span class="sv-uptime" id="sv-uptime">--:--:--</span>
+            </div>
+            <!-- Selector de ejecuciones: solo aporta valor en modo
+                 consulta para navegar por el histórico de la BD. El
+                 CSS lo oculta en modo activo. -->
+            <div class="sv-ejecucion-selector" id="sv-ejecucion-selector-box">
+                <label for="sv-ejecucion-select"
+                       class="sv-ejecucion-label">Ejecución:</label>
+                <select id="sv-ejecucion-select"
+                        class="sv-ejecucion-select">
+                    <option value="live" selected>En vivo</option>
+                </select>
+            </div>
+            <span class="sv-clock" id="sv-clock">--:--:--</span>
+            <div class="sv-global-stats" id="sv-global-stats">
+                0 grupos · 0 seguimientos
+            </div>
+            <button class="sv-inyectar-btn" id="sv-inyectar"
+                    title="Abrir el diálogo de pruebas del catálogo">
+                ⚡ Probar escenario
+            </button>
+            <button class="sv-finalizar-btn" id="sv-finalizar"
+                    title="Finalizar el supervisor de forma ordenada">
+                ⏹ Finalizar
+            </button>
+            <button class="sv-theme-toggle" id="theme-toggle"
+                    aria-label="Cambiar tema diurno/nocturno"
+                    title="Cambiar tema">
+                <div class="sv-theme-toggle-knob" id="theme-toggle-knob">
+                    🌙
+                </div>
+            </button>
+            <a class="sv-logout-link" href="/supervisor/logout"
+               id="sv-logout"
+               title="Invalidar las credenciales HTTP Basic en este navegador"
+               rel="nofollow">
+                Cerrar sesión
+            </a>
+        </div>
+    </header>
+
+    <!-- ─── SEGUNDA FILA DE LA CABECERA: selector de archivo de
+         persistencia. Solo se muestra en modo consulta (`!es_vivo`);
+         el JS la oculta cuando hay un supervisor vivo porque entonces
+         la BD la fija el agente y reapuntarla por debajo dejaría sus
+         escrituras colgadas de un handle huérfano. Al elegir otro
+         `.db` se repuebla el selector de ejecuciones con su contenido. -->
+    <div class="sv-header-row-bd hidden" id="sv-header-row-bd">
+        <label for="sv-bd-select"
+               class="sv-bd-label">
+            Archivo de persistencia:
+        </label>
+        <select id="sv-bd-select" class="sv-bd-select"></select>
+        <span class="sv-bd-mensaje" id="sv-bd-mensaje"
+              aria-live="polite"></span>
+    </div>
+
+    <!-- ─── BANNER DE DESCONEXIÓN SSE (H10) ─────────────────────────── -->
+    <!-- Visible cuando el navegador acumula varios reintentos fallidos
+         contra /supervisor/api/stream. El JS lo muestra en
+         conectarSSE/onerror y lo oculta en onopen. -->
+    <div class="sv-banner-desconexion hidden" id="sv-banner-desconexion"
+         role="alert" aria-live="assertive">
+        <span class="sv-banner-icono" aria-hidden="true">⚠</span>
+        <span class="sv-banner-texto">
+            Conexión con el supervisor perdida. Comprueba que el
+            proceso sigue arrancado.
+        </span>
+        <button class="sv-banner-recargar" id="sv-banner-recargar"
+                type="button">
+            Recargar
+        </button>
+    </div>
+
+    <!-- ─── BANNER DEL MODO EXAMEN (§7.5, §8.3) ────────────────────── -->
+    <!-- Aparece cuando el catálogo `agente_profesor/escenarios/examen/`
+         contiene escenarios válidos. El estado viene en `state.examen`
+         (handler `_construir_estado`); el JS muestra/oculta este banner
+         en cada renderizado. -->
+    <div class="sv-banner-examen hidden" id="sv-banner-examen"
+         role="status" aria-live="polite">
+        <span class="sv-banner-examen-icono" aria-hidden="true">▣</span>
+        <span class="sv-banner-examen-texto" id="sv-banner-examen-texto">
+            Modo examen activo
+        </span>
+    </div>
+
+    <!-- ─── DISPOSICIÓN: BARRA LATERAL + ZONA PRINCIPAL ─────────────── -->
+    <div class="sv-layout">
+
+        <!-- ─── BARRA LATERAL: GRUPOS BAJO PRUEBA ───────────────── -->
+        <aside class="sv-sidebar">
+            <div class="sv-sidebar-title">Grupos bajo prueba</div>
+            <div id="sv-grupos-list"></div>
+
+            <div class="sv-sidebar-info">
+                <div class="sv-sidebar-info-title">
+                    Información del supervisor
+                </div>
+                <div class="sv-sidebar-info-text">
+                    Inyecta incidentes a la Centralita de cada grupo
+                    siguiendo el protocolo FIPA-Request. Recoge los
+                    informes de resolución y los expone aquí.
+                </div>
+            </div>
+        </aside>
+
+        <!-- ─── ÁREA PRINCIPAL ─────────────────────────────────────── -->
+        <main class="sv-main" id="sv-main-content">
+
+            <div class="sv-grupo-header">
+                <h2 id="sv-grupo-nombre">Vista general</h2>
+                <div class="sv-grupo-header-desc" id="sv-grupo-desc">
+                    Resumen de la sesión actual
+                </div>
+            </div>
+
+            <!-- Tarjetas de métricas agregadas -->
+            <div class="sv-stats-grid" id="sv-stats"></div>
+
+            <!-- Pestañas: Seguimientos | Estados | Resumen | Registro -->
+            <div class="sv-tabs" id="sv-tabs" role="tablist"
+                 aria-label="Secciones del panel"></div>
+
+            <div id="sv-panel-content" role="tabpanel"
+                 aria-labelledby="sv-tab-seguimientos"
+                 tabindex="0"></div>
+
+            <footer class="sv-footer">
+                <span>
+                    Sistemas Multiagente · Universidad de Jaén
+                    · Departamento de Informática
+                </span>
+                <span>
+                    SPADE · FIPA-ACL · Ontología Villa Olivar
+                </span>
+            </footer>
+        </main>
+    </div>
+
+    <!-- ─── OVERLAY DE FINALIZACIÓN ─────────────────────────────────── -->
+    <div class="sv-fin-overlay hidden" id="sv-fin-overlay" role="alertdialog"
+         aria-modal="true"
+         aria-labelledby="sv-fin-titulo"
+         aria-describedby="sv-fin-mensaje">
+        <div class="sv-fin-card">
+            <div class="sv-fin-icon" aria-hidden="true">⏹</div>
+            <h3 id="sv-fin-titulo">Supervisor finalizado</h3>
+            <p id="sv-fin-mensaje">
+                El servidor ha cerrado la ejecución actual. Puedes
+                cerrar esta pestaña o volver a arrancarlo desde la
+                terminal.
+            </p>
+            <div class="sv-fin-csv hidden" id="sv-fin-csv">
+                <p class="sv-fin-csv-titulo">
+                    Copia automática de los CSV de la sesión:
+                </p>
+                <code class="sv-fin-csv-ruta"></code>
+                <p class="sv-fin-csv-detalle">
+                    Contiene <code>seguimientos.csv</code>,
+                    <code>resumen.csv</code> y <code>log.csv</code>.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ─── DIÁLOGO PROBAR ESCENARIO (§7.5) ──────────────────────────
+         Dos pestañas (Hitos públicos / Modo examen). La de Modo examen
+         solo aparece cuando el cargador del supervisor reporta
+         `modo_examen_activo == true`. El JS construye el contenido en
+         `probar-cuerpo` a partir de `/supervisor/api/catalogo-escenarios`.
+    -->
+    <div class="sv-modal-overlay hidden" id="inyectar-overlay"
+         role="dialog" aria-modal="true"
+         aria-labelledby="inyectar-titulo">
+        <div class="sv-modal sv-modal-form" onclick="event.stopPropagation()">
+            <div class="sv-modal-close-row">
+                <h3 class="sv-modal-title" id="inyectar-titulo">
+                    ⚡ Probar escenario
+                </h3>
+                <div class="sv-modal-actions">
+                    <button type="button" class="sv-btn-secundario"
+                            id="probar-recargar"
+                            title="Vuelve a leer los YAML del catálogo
+                                   sin reiniciar el supervisor">
+                        ↻ Recargar catálogos
+                    </button>
+                    <button class="sv-modal-close" id="inyectar-cerrar"
+                            aria-label="Cerrar diálogo">✕</button>
+                </div>
+            </div>
+            <div class="sv-probar-tabs" id="probar-tabs" role="tablist">
+                <button class="sv-probar-tab active"
+                        id="probar-tab-publicos"
+                        role="tab" aria-selected="true"
+                        data-pestana="publicos">
+                    Hitos públicos
+                </button>
+                <button class="sv-probar-tab hidden"
+                        id="probar-tab-examen"
+                        role="tab" aria-selected="false"
+                        data-pestana="examen">
+                    Modo examen
+                </button>
+            </div>
+            <div class="sv-probar-cuerpo" id="probar-cuerpo"></div>
+            <div class="sv-form-mensaje" id="inyectar-mensaje"
+                 aria-live="polite"></div>
+        </div>
+    </div>
+
+    <!-- ─── VENTANA DE DETALLE DEL SEGUIMIENTO ──────────────────────── -->
+    <!-- ``aria-labelledby`` apunta al heading que ``abrirModalSeguimiento``
+         construye dinámicamente en ``modal-body`` con id="modal-titulo".
+         Sin ese enlace el lector anuncia genérico "diálogo"; con él
+         lee el título del seguimiento concreto. -->
+    <div class="sv-modal-overlay hidden" id="modal-overlay"
+         role="dialog" aria-modal="true"
+         aria-labelledby="modal-titulo">
+        <div class="sv-modal" onclick="event.stopPropagation()">
+            <div class="sv-modal-close-row">
+                <button class="sv-modal-close" id="modal-close"
+                        aria-label="Cerrar detalle">✕</button>
+            </div>
+            <div id="modal-body"></div>
+        </div>
+    </div>
+
+    <script src="/supervisor/static/supervisor.js?v=9"></script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+# =============================================================================
+# Escenario público — Hito 4 (Respuesta con esquema exacto al coordinador)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 5 del Hito 4: una Task con la **firma exacta
+# esperada por el coordinador del profesor** debe procesarse y devolver
+# `completed` con un `InformeResolucion` que pase la validación del
+# esquema. Aquí "firma exacta" significa: alerta con todos los campos
+# habituales rellenos (texto detallado, ubicación con calle y número),
+# tipo de emergencia inequívoco (incendio en vivienda) y un único
+# herido leve.
+#
+# Lo que prueba:
+#
+#   1. El `InformeResolucion` devuelve **todos los campos
+#      contractuales** (`tipo_emergencia`, `prioridad`,
+#      `estado_final`, `traza_participacion`). El criterio del
+#      supervisor exige `acciones_requeridas` específicas y los
+#      dos roles principales.
+#   2. El campo `traza_participacion` está **bien tipado**: cada
+#      entrada incluye `rol` y `accion` con `snake_case` legible.
+#   3. La Centralita cierra la Task en `completed` (que el supervisor
+#      ve como `RESUELTO`) sin requerir intervención adicional del
+#      cliente.
+#
+# Pedagógicamente este es el escenario "limpio" del Hito 4: si no
+# pasa, el contrato `InformeResolucion` del grupo necesita revisión
+# antes de seguir avanzando.
+id: "h4-e3-contrato-estricto-coordinador"
+hito_evaluado: "H4-E3"
+descripcion: |
+  Incendio en vivienda con herido leve perfectamente caracterizado.
+  Verifica que el `InformeResolucion` devuelto cumple el esquema
+  esperado por el coordinador del profesor con todos los campos
+  contractuales rellenos.
+alerta_emergencia:
+  texto: >
+    Fuego en una habitación interior del 4ºB del número 27 de la
+    Calle del Pinar; la vecina del piso superior ha sufrido cortes
+    leves en una mano al cerrar la puerta de incendios y está
+    consciente y estable.
+  ubicacion:
+    direccion: "Calle del Pinar 27, 4ºB, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta"]
+  roles_requeridos: ["centralita", "bomberos", "sanitario"]
+  acciones_requeridas: ["extinguir_incendio", "atender_heridos"]
+coordinacion_requerida: "individual"

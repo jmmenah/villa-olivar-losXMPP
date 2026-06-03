@@ -1,0 +1,47 @@
+# =============================================================================
+# Escenario público — Hito 2 (Envío a un único especialista)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Implementa el escenario 3 del Hito 2: una alerta cuyo tipo se resuelve
+# **íntegramente con un único especialista**. El criterio fuerza
+# explícitamente la presencia de `bomberos` en la `traza_participacion`
+# y deja al grupo libertad sobre si `bomberos` es público o privado: en
+# ambos casos la Centralita debe orquestar la subtarea (delegando al
+# público propio o al privado según corresponda).
+#
+# Qué se prueba:
+#
+#   1. La Centralita filtra correctamente el tipo de emergencia y
+#      decide invocar **solo a Bomberos**, sin contactar al otro
+#      especialista público.
+#   2. El especialista invocado **devuelve un informe parcial** que la
+#      Centralita agrega al `InformeResolucion` final.
+#   3. La cadena `Centralita → Especialista → Centralita` deja
+#      trazabilidad explícita en `traza_participacion`.
+#
+# Si el grupo invoca también a los otros especialistas para un incendio
+# puntual sin víctimas, no se considera error (el criterio solo
+# **exige** `bomberos`), pero indica un filtrado excesivo que se
+# corregiría en escenarios posteriores.
+id: "h2-e1-incendio-puntual-bomberos"
+hito_evaluado: "H2-E1"
+descripcion: |
+  Incendio puntual de un contenedor de basura en zona despejada, sin
+  víctimas ni riesgo para el tráfico. La Centralita debe delegar
+  exclusivamente en Bomberos.
+alerta_emergencia:
+  texto: >
+    Arde un contenedor de basura grande en la rotonda del Cementerio.
+    Se ven llamas de un par de metros pero no hay viviendas próximas
+    ni vehículos afectados.
+  ubicacion:
+    direccion: "Rotonda del Cementerio, Villa Olivar"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["resuelta", "parcial"]
+  roles_requeridos: ["centralita", "bomberos"]
+  acciones_requeridas: ["extinguir_incendio"]
+coordinacion_requerida: "individual"

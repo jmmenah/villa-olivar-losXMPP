@@ -1,0 +1,50 @@
+# =============================================================================
+# Escenario público — Hito 1 (Entrada degenerada — escenario 6)
+# =============================================================================
+# Comentario pedagógico
+# ---------------------
+# Verifica el escenario 6 del Hito 1: la Centralita debe manejar con
+# control una entrada **fuera de dominio** sin caer ni dejar la Task en
+# estado intermedio. Se le envía un texto reconocible como petición de
+# usuario pero **sin relación con emergencias** ni con el dominio del
+# proyecto.
+#
+# Comportamientos aceptables por el grupo:
+#
+#   - **Vía rechazo explícito:** la Centralita devuelve la Task en
+#     `failed` y, en el seguimiento del supervisor, eso se traduce en
+#     `estado_final = "no_resuelta"` con un motivo descriptivo. Es la
+#     respuesta esperada y la más alineada con el escenario 6.
+#   - **Vía clasificación con baja confianza:** si la implementación
+#     decide envolver la respuesta como `parcial` con un informe que
+#     declara la imposibilidad de clasificar, también se acepta — el
+#     criterio incluye `no_resuelta` y `parcial`.
+#
+# Lo que **no** se acepta y haría fallar el escenario:
+#
+#   - Devolver `resuelta` con una clasificación inventada (signo de
+#     que el LLM aluciná un tipo concreto sin pasar por la herramienta
+#     determinista del Nivel 2).
+#   - Quedar en `working` indefinidamente: implicaría timeout en el
+#     supervisor y, por tanto, `estado_final` ausente del informe.
+id: "h1-e5-entrada-degenerada"
+hito_evaluado: "H1-E5"
+descripcion: |
+  Texto deliberadamente fuera de dominio para verificar el control de
+  errores del escenario 6 del Hito 1: la Centralita debe rechazar la
+  petición con un mensaje descriptivo y seguir operativa para la
+  siguiente alerta.
+alerta_emergencia:
+  texto: >
+    Hola, ¿podrías recomendarme una buena receta de gazpacho con
+    pimiento rojo? Gracias.
+  ubicacion:
+    direccion: "—"
+    latitud: null
+    longitud: null
+  informador: "coordinador-profesor"
+criterio_aceptacion:
+  estados_finales_aceptables: ["no_resuelta", "parcial"]
+  roles_requeridos: ["centralita"]
+  acciones_requeridas: ["clasificar_emergencia"]
+coordinacion_requerida: "individual"
