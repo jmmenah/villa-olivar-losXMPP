@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" font-family="Helvetica, Arial, sans-serif" font-size="13">
   <title>Artefactos del proyecto Villa Olivar reutilizados a lo largo de los tres niveles</title>
   <desc>Cada nivel del proyecto añade artefactos que se preservan en los siguientes. Nivel 1 aporta las funciones puras de logica/ y la ontología JSON, ambas reutilizadas intactas en N2 y N3. Nivel 2 aporta las herramientas FunctionTool ADK, los prompts trasladados como instruction de LlmAgent y los modelos Pydantic compartidos como DataPart, todos reutilizados en N3. Nivel 3 añade las tarjetas de agente JSON (sólo para los 3 públicos del grupo), la clase base agentes/base_agente_a2a.py y el cliente del registro REST en descubrimiento/descubrimiento_a2a.py.</desc>
 
@@ -29,7 +29,7 @@
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1200" height="680" fill="#ffffff"/>
+  <rect x="0" y="0" width="1200" height="580" fill="#ffffff"/>
 
   <text class="titulo" x="600" y="40" text-anchor="middle">Artefactos del proyecto reutilizados a lo largo de los tres niveles</text>
   <text class="subtitulo" x="600" y="62">Cada nivel aporta nuevos artefactos; los anteriores se preservan y se reutilizan en los niveles siguientes.</text>
@@ -64,29 +64,25 @@
 
   <rect class="artefacto artefacto-2" x="800" y="318" width="320" height="56" rx="8"/>
   <text class="artefacto-nombre" x="820" y="344">ontologia/modelos_compartidos.py</text>
-  <text class="artefacto-desc" x="820" y="364">modelos Pydantic del N2; reemplazados por contrato/</text>
+  <text class="artefacto-desc" x="820" y="364">modelos Pydantic → DataPart en tareas A2A</text>
 
   <!-- Flecha de herencia N2 → N3 -->
   <line class="flecha-herencia" x1="600" y1="390" x2="600" y2="430" marker-end="url(#flecha-herencia)"/>
   <text class="herencia-label" x="650" y="416">se preserva intacto</text>
 
   <!-- ===== Nivel 3 ===== -->
-  <rect class="nivel-caja nivel-3" x="40" y="440" width="1120" height="200" rx="12"/>
-  <text class="nivel-titulo nivel-titulo-3" x="60" y="468">Nivel 3 (ADK + A2A) añade — agents.yaml, clase base A2A, cliente del registro y paquete `contrato/`</text>
+  <rect class="nivel-caja nivel-3" x="40" y="440" width="1120" height="120" rx="12"/>
+  <text class="nivel-titulo nivel-titulo-3" x="60" y="468">Nivel 3 (ADK + A2A) añade — tarjetas de agente, clase base A2A y cliente del registro</text>
 
   <rect class="artefacto artefacto-3" x="80" y="488" width="340" height="56" rx="8"/>
-  <text class="artefacto-nombre" x="100" y="514">agents.yaml</text>
-  <text class="artefacto-desc" x="100" y="534">definición de los cinco agentes del sistema</text>
+  <text class="artefacto-nombre" x="100" y="514">agent_cards/*.json</text>
+  <text class="artefacto-desc" x="100" y="534">una por cada uno de los 3 agentes públicos del grupo</text>
 
   <rect class="artefacto artefacto-3" x="440" y="488" width="340" height="56" rx="8"/>
   <text class="artefacto-nombre" x="460" y="514">agentes/base_agente_a2a.py</text>
-  <text class="artefacto-desc" x="460" y="534">servidor aiohttp + despacho del protocolo A2A</text>
+  <text class="artefacto-desc" x="460" y="534">composición LlmAgent + AgentExecutor + servidor</text>
 
   <rect class="artefacto artefacto-3" x="800" y="488" width="320" height="56" rx="8"/>
   <text class="artefacto-nombre" x="820" y="514">descubrimiento/descubrimiento_a2a.py</text>
-  <text class="artefacto-desc" x="820" y="534">cliente HTTP del registro REST de la asignatura</text>
-
-  <rect class="artefacto artefacto-3" x="80" y="564" width="1040" height="56" rx="8"/>
-  <text class="artefacto-nombre" x="100" y="590">contrato/*.py  (fusionado desde la rama evaluacion-profesor)</text>
-  <text class="artefacto-desc" x="100" y="610">modelos Pydantic vinculantes del N3: AlertaEmergencia, InformeResolucion, EventoTraza, ConsultaEstado, EstadoAgente, AgentCard</text>
+  <text class="artefacto-desc" x="820" y="534">cliente HTTP del registro REST en sinbad2.ujaen.es</text>
 </svg>

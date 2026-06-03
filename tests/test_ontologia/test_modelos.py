@@ -21,7 +21,6 @@ from pydantic import ValidationError
 
 from ontologia.modelos_compartidos import (
     ConsultaEstado,
-    Coordenadas,
     DatosEmergencia,
     EstadoActuacion,
     EstadoAgente,
@@ -29,7 +28,6 @@ from ontologia.modelos_compartidos import (
     Prioridad,
     RespuestaAgente,
     TipoEmergencia,
-    Ubicacion,
 )
 
 
@@ -39,7 +37,7 @@ def _construir_datos_emergencia(**overrides) -> DatosEmergencia:
     valores_base = {
         "id_emergencia": "EM-001",
         "tipo_emergencia": TipoEmergencia.INCENDIO,
-        "ubicacion": Ubicacion(direccion="C/ Real 12, Villa Olivar"),
+        "ubicacion": "C/ Real 12, Villa Olivar",
         "prioridad": Prioridad.ALTA,
         "descripcion": "Humo visible en planta segunda.",
     }
@@ -91,8 +89,7 @@ def test_datos_emergencia_falta_id_lanza() -> None:
     with pytest.raises(ValidationError):
         DatosEmergencia(
             tipo_emergencia=TipoEmergencia.INCENDIO,
-            ubicacion=Ubicacion(direccion="X"),
-            prioridad=Prioridad.ALTA, descripcion="Y",
+            ubicacion="X", prioridad=Prioridad.ALTA, descripcion="Y",
         )
 
 
@@ -236,39 +233,3 @@ def test_marca_temporal_acepta_datetime_con_zona_horaria() -> None:
     momento = datetime(2026, 5, 6, 17, 30, tzinfo=timezone.utc)
     de = _construir_datos_emergencia(marca_temporal=momento)
     assert de.marca_temporal == momento
-
-
-# ─── Ubicación: estructura objeto y coordenadas opcionales ─────────────────
-
-def test_ubicacion_acepta_solo_direccion() -> None:
-    """`coordenadas` es opcional; el supervisor puede omitirlo."""
-    de = _construir_datos_emergencia(
-        ubicacion=Ubicacion(direccion="Plaza Mayor 1"),
-    )
-    assert de.ubicacion.direccion == "Plaza Mayor 1"
-    assert de.ubicacion.coordenadas is None
-
-
-def test_ubicacion_acepta_coordenadas_opcionales() -> None:
-    de = _construir_datos_emergencia(
-        ubicacion=Ubicacion(
-            direccion="Plaza Mayor 1",
-            coordenadas=Coordenadas(latitud=37.78, longitud=-3.79),
-        ),
-    )
-    assert de.ubicacion.coordenadas is not None
-    assert de.ubicacion.coordenadas.latitud == pytest.approx(37.78)
-
-
-def test_ubicacion_string_plano_es_rechazada() -> None:
-    """Garantiza que ya no se acepta un string plano para `ubicacion`,
-    como exigía el contrato anterior. Si esta prueba se rompe, los
-    grupos están enviando el formato antiguo."""
-    with pytest.raises(ValidationError):
-        DatosEmergencia(
-            id_emergencia="EM-001",
-            tipo_emergencia=TipoEmergencia.INCENDIO,
-            ubicacion="C/ Real 12",
-            prioridad=Prioridad.ALTA,
-            descripcion="Humo",
-        )

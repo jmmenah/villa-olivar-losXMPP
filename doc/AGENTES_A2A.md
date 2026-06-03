@@ -8,22 +8,11 @@
 
 El sistema de emergencias de Villa Olivar consta de **cinco agentes especializados** que cooperan para gestionar incidentes. En el Nivel 3, cada agente se despliega como un **servidor HTTP independiente** sobre el protocolo A2A, escuchando en uno de los puertos del bloque que el grupo tiene asignado dentro del rango `8100-8200` (por ejemplo, G1 → `8110-8114`).
 
-> **Cómo se implementan estos agentes.** Las fichas funcionales
-> de este documento describen *qué* hace cada rol. El *cómo*
-> construirlos sobre el esqueleto común
-> [`agentes/base_agente_a2a.py`](../agentes/base_agente_a2a.py)
-> (composición ADK + A2A, despacho JSON-RPC, ciclo de vida,
-> registro REST, Contract Net) está descrito paso a paso en
-> [`guia_base_agente_a2a.md`](guia_base_agente_a2a.md). Esa guía
-> fija además las convenciones de nombres y firmas que hacen que
-> la migración posterior al esqueleto alternativo
-> `factoria.AgenteA2A` de la rama `examen-alumno` sea mecánica.
-
 Los cinco roles son:
 
 | # | Rol | Función principal |
 |---|-----|-------------------|
-| 1 | **Centralita 112** | Recibe alertas, clasifica, envía a especialistas y agrega informes. Es la entrada principal del sistema. |
+| 1 | **Centralita 112** | Recibe alertas, clasifica, despacha a especialistas y agrega informes. Es la entrada principal del sistema. |
 | 2 | **Bomberos** | Extinción de incendios, control de derrames químicos y operaciones de rescate. |
 | 3 | **Sanitario** | Triaje de víctimas, atención sanitaria y evacuación a hospitales. |
 | 4 | **Policía** | Establecimiento de perímetros, control de tráfico y seguridad ciudadana. |
@@ -45,7 +34,7 @@ Una decisión arquitectónica clave del Nivel 3 es **qué agentes del grupo se p
 
 **Implicaciones técnicas de la elección:**
 
-- Los **públicos** escuchan en la **IP del PC en la red del aula** (alcanzables desde otros PC y otros grupos), publican su tarjeta de agente en `/.well-known/agent.json` y se dan de **alta en el registro** central de `sinbad2.ujaen.es` con su `IP:puerto`. Mientras están operativos mantienen una **señal de vida** (*heartbeat*) contra el registro y al apagarse se dan de **baja**.
+- Los **públicos** escuchan en la **IP del PC en la red del aula** (alcanzables desde otros PC y otros grupos), publican su tarjeta de agente en `/.well-known/agent.json` y se dan de **alta en el registro** central de `sinbad2.ujaen.es` con su `IP:puerto`. Mientras están operativos mantienen un **heartbeat** contra el registro y al apagarse se dan de **baja**.
 - Los **privados** escuchan en `localhost`, no se registran en `sinbad2.ujaen.es` y **se configuran dentro del agente Centralita** del propio grupo (que es el único que necesita su localización para orquestar internamente).
 
 ### 1.2. Mapa de agentes — un ejemplo de configuración
@@ -78,7 +67,7 @@ Las dependencias funcionales entre roles son el motor pedagógico del sistema y 
 
 ### 2.1. Descripción
 
-La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de emergencia del coordinador del profesor (o de otros sistemas), clasifica la emergencia, envía a los especialistas adecuados — públicos y privados, propios y, eventualmente, de otros grupos — y genera un informe de resolución.
+La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de emergencia del coordinador del profesor (o de otros sistemas), clasifica la emergencia, despacha a los especialistas adecuados — públicos y privados, propios y, eventualmente, de otros grupos — y genera un informe de resolución.
 
 **Visibilidad:** **PÚBLICA · obligatoria** en todos los grupos.
 
@@ -89,7 +78,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
 ```json
 {
   "name": "centralita_villa_olivar",
-  "description": "Centralita 112 del sistema de emergencias de Villa Olivar. Recibe alertas, clasifica según tipo y prioridad, envía a especialistas (propios y de otros grupos cuando procede) y coordina la respuesta multiagente.",
+  "description": "Centralita 112 del sistema de emergencias de Villa Olivar. Recibe alertas, clasifica según tipo y prioridad, despacha a especialistas (propios y de otros grupos cuando procede) y coordina la respuesta multiagente.",
   "url": "http://192.168.1.11:8110",
   "version": "1.0.0",
   "capabilities": {
@@ -107,7 +96,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
       "id": "coordinar_respuesta",
       "name": "Coordinación de respuesta",
       "description": "Coordina la respuesta de los agentes especializados: envía alertas, recibe informes de actuación, agrega resultados y genera un informe de resolución completo.",
-      "tags": ["coordinacion", "envio", "informe", "resolucion"]
+      "tags": ["coordinacion", "despacho", "informe", "resolucion"]
     },
     {
       "id": "consultar_estado",
@@ -135,7 +124,7 @@ La Centralita 112 es el **agente coordinador** del sistema. Recibe alertas de em
 La instrucción de la Centralita (en `prompts/centralita.txt`, trasladada como `instruction` del `LlmAgent`) define:
 
 - **Rol:** "Eres la Centralita 112 del sistema de emergencias de Villa Olivar."
-- **Competencias:** clasificar emergencias, asignar prioridades, enviar a especialistas.
+- **Competencias:** clasificar emergencias, asignar prioridades, despachar a especialistas.
 - **Formato de salida:** JSON conforme al modelo `InformeResolucion`.
 - **Coordinación:** con quién se comunica (sus propios especialistas privados y públicos, las Centralitas de otros grupos cuando proceda) y para qué.
 - **Ejemplos:** interacciones completas entrada/salida.
@@ -372,43 +361,45 @@ El agente de Servicios Municipales es el especialista en **infraestructuras, ser
 
 ---
 
-## 7. Definición de los agentes en `agents.yaml`
+## 7. Configuración de la visibilidad en `config.yaml`
 
-La elección de qué dos especialistas son públicos se materializa en el fichero `agents.yaml` del proyecto. Cada agente declara su `rol`, su `visibilidad` y su `puerto`; la Centralita recibe en `parametros.privados` la URL local de los especialistas privados que orquesta directamente:
+La elección de qué dos especialistas son públicos se materializa en la sección de agentes del `config.yaml` del proyecto. Cada agente declara explícitamente su `visibilidad`, y la Centralita lee el bloque `privados` para conocer la URL local de los agentes que orquesta directamente:
 
 ```yaml
-agentes:
-  - identificador: "centralita"
-    rol: "centralita"
-    visibilidad: "publico"        # OBLIGATORIO en todos los grupos
+agentes_a2a:
+  centralita:
+    visibilidad: "publica"     # OBLIGATORIO en todos los grupos
     puerto: 8110
-    modulo: "agentes.agente_centralita"
-    clase: "AgenteCentralita"
-    activo: true
-    parametros:
-      privados:
-        policia: "http://127.0.0.1:8140"
-        municipal: "http://127.0.0.1:8150"
+    card: "agent_cards/card_centralita.json"
+  bomberos:
+    visibilidad: "publica"     # decisión del grupo
+    puerto: 8111
+    card: "agent_cards/card_bomberos.json"
+  sanitario:
+    visibilidad: "publica"     # decisión del grupo
+    puerto: 8112
+    card: "agent_cards/card_sanitario.json"
+  policia:
+    visibilidad: "privada"     # decisión del grupo
+    puerto: 8113
+  municipal:
+    visibilidad: "privada"     # decisión del grupo
+    puerto: 8114
 
-  - identificador: "bomberos"
-    rol: "bomberos"
-    visibilidad: "publico"        # decisión del grupo
-    puerto: 8120
-    modulo: "agentes.agente_bomberos"
-    clase: "AgenteBomberos"
-    activo: true
-
-  # ... sanitario (publico), policia (privado), municipal (privado) ...
+centralita:
+  privados:
+    - rol: "policia"
+      url: "http://localhost:8113"
+    - rol: "municipal"
+      url: "http://localhost:8114"
 ```
 
-**Reglas que el grupo debe respetar:**
+**Reglas que el lanzador debe verificar al arrancar:**
 
-- La Centralita declara siempre `visibilidad: "publico"`.
-- Exactamente **dos** especialistas con `visibilidad: "publico"`.
-- Exactamente **dos** especialistas con `visibilidad: "privado"`.
-- El bloque `parametros.privados` de la Centralita enumera precisamente los dos privados con su URL en `127.0.0.1`.
-
-El host de cada agente lo resuelve `main.py` a partir de la visibilidad y de la sección `a2a` de `config.yaml`; no se declara en `agents.yaml`. La tarjeta de agente no es un fichero JSON: se compone por código en el método `construir_agent_card` (ver `doc/guia_base_agente_a2a.md`).
+- `centralita.visibilidad` debe ser exactamente `"publica"`.
+- Exactamente **dos** especialistas con `visibilidad: "publica"` (además de la Centralita).
+- Exactamente **dos** especialistas con `visibilidad: "privada"`.
+- El bloque `centralita.privados` debe enumerar precisamente los dos privados con su URL en `localhost`.
 
 ---
 
@@ -418,7 +409,7 @@ El host de cada agente lo resuelve `main.py` a partir de la visibilidad y de la 
 
 | Aspecto | Nivel 1 | Nivel 2 | Nivel 3 |
 |---------|---------|---------|---------|
-| **Clase base** | `spade.agent.Agent` | `AgenteVillaOlivarLLM` (→ `LLMAgent`) | `BaseAgenteA2A` (servidor `aiohttp`) + `LlmAgent` ADK |
+| **Clase base** | `spade.agent.Agent` | `AgenteVillaOlivarLLM` (→ `LLMAgent`) | `LlmAgent` ADK + `AgentExecutor` |
 | **Identidad** | JID XMPP | JID XMPP | URL HTTP + tarjeta de agente |
 | **Razonamiento** | `if/elif` determinista | `llm_chat()` con LLM | `LlmAgent` con `instruction` |
 | **Herramientas** | Behaviours SPADE | `FunctionTool` ADK | `FunctionTool` ADK (preservadas) |
@@ -442,7 +433,7 @@ Los escenarios se diseñan teniendo en cuenta la frontera público/privado de ca
 Un escenario completo que involucra a todos los agentes del grupo (públicos y privados):
 
 1. El coordinador del profesor envía `DatosEmergencia` con `tipo_emergencia: "derrame_quimico"` a la Centralita.
-2. La Centralita clasifica como prioridad "crítica" y envía a sus cuatro especialistas (sin importar la visibilidad).
+2. La Centralita clasifica como prioridad "crítica" y despacha a sus cuatro especialistas (sin importar la visibilidad).
 3. Bomberos (público o privado) evalúa el riesgo y planifica la contención.
 4. Bomberos solicita a Policía (vía la Centralita si es privada) el establecimiento de perímetro amplio.
 5. Sanitario evalúa el riesgo de intoxicación y prepara triaje.

@@ -10,7 +10,7 @@
 
 ## 1. Visión general
 
-El sistema multiagente de Villa Olivar modela la coordinación de emergencias en una localidad ficticia. Cinco agentes especializados cooperan para gestionar incidentes: la Centralita 112 recibe y clasifica alertas, enviando a los especialistas (Bomberos, Sanitario, Policía, Servicios Municipales) según el tipo y gravedad de la emergencia.
+El sistema multiagente de Villa Olivar modela la coordinación de emergencias en una localidad ficticia. Cinco agentes especializados cooperan para gestionar incidentes: la Centralita 112 recibe y clasifica alertas, despachando a los especialistas (Bomberos, Sanitario, Policía, Servicios Municipales) según el tipo y gravedad de la emergencia.
 
 A lo largo de los tres niveles de la asignatura, la **arquitectura interna** de cada agente ha evolucionado manteniendo una separación en capas que ha permitido reutilizar el trabajo de cada nivel en el siguiente:
 
@@ -100,7 +100,7 @@ A diferencia de los niveles anteriores donde todos los agentes corrían en un mi
 
 1. El coordinador del profesor envía un Task A2A (`tasks/send`) a la Centralita.
 2. La Centralita actualiza el Task a `working`.
-3. El despacho JSON-RPC de la clase base valida la `AlertaEmergencia` y la entrega al método `manejar_alerta` de la Centralita.
+3. El `AgentExecutor` traduce el Task en una sesión del Runner de ADK.
 4. El `LlmAgent` razona sobre la emergencia y decide qué especialistas contactar.
 5. La Centralita descubre las Agent Cards de los especialistas relevantes.
 6. La Centralita envía Tasks A2A a cada especialista.
@@ -176,7 +176,7 @@ llm:
 
 ![Registro central de agentes públicos en sinbad2.ujaen.es](img/arquitectura_registro.svg)
 
-El servidor `sinbad2.ujaen.es` hospeda un **servicio REST** que actúa como directorio de agentes públicos. Sus extremos (*endpoints*):
+El servidor `sinbad2.ujaen.es` hospeda un **servicio REST** que actúa como directorio de agentes públicos. Sus endpoints:
 
 - `POST /agentes` — alta de un agente público al arrancar.
 - `GET /agentes` — consulta de la lista vigente de agentes públicos registrados.
@@ -200,7 +200,7 @@ La entrada del registro siempre incluye el par **`IP:puerto`** del agente, lo qu
 **Flujo operativo durante la prueba:**
 
 1. **Alta:** al arrancar, cada agente público envía `POST /agentes` con su URL del aula. La conectividad funciona porque el tráfico saliente desde el laboratorio hacia Internet está permitido.
-2. **Señal de vida (*heartbeat*):** el agente público debe **demostrar periódicamente que sigue activo** contra el registro. Si deja de hacerlo en el plazo configurado, el registro **elimina automáticamente** la entrada.
+2. **Heartbeat:** el agente público debe **demostrar periódicamente que sigue activo** contra el registro. Si deja de hacerlo en el plazo configurado, el registro **elimina automáticamente** la entrada.
 3. **Descubrimiento:** cuando un agente necesita cooperar con otros grupos, consulta `GET /agentes` para obtener las URL públicas vigentes en ese momento.
 4. **Cooperación A2A:** con la URL obtenida, los agentes se comunican **directamente** entre sí dentro de la red del aula. `sinbad2.ujaen.es` no participa en el plano de datos.
 5. **Baja:** al apagarse ordenadamente, el agente envía `DELETE /agentes/{id}`.
@@ -243,15 +243,15 @@ Todos los proyectos de los grupos comparten **la misma estructura de `config.yam
 
 | Aspecto | Nivel 1 | Nivel 2 | Nivel 3 |
 |---------|---------|---------|---------|
-| **Framework** | SPADE 4.1.2 | SPADE-LLM + ADK | ADK + aiohttp |
+| **Framework** | SPADE 4.1.2 | SPADE-LLM + ADK | ADK + a2a-sdk |
 | **Transporte** | XMPP (puerto 5222/8022) | XMPP (puerto 5222/8022) | HTTP (puertos 8000-8100) |
 | **Protocolo** | FIPA-ACL | FIPA-ACL | A2A (JSON-RPC 2.0) |
 | **Descubrimiento** | DF + MUC | DF + MUC | Agent Cards |
 | **Razonamiento** | Determinista (if/elif) | LLM (Ollama) | LLM (Ollama) |
 | **Herramientas** | Behaviours | FunctionTool ADK | FunctionTool ADK |
 | **Despliegue** | Proceso único | Proceso único | Servidor HTTP por agente |
-| **Transmisión continua** (*streaming*) | No | No | SSE |
-| **Interoperabilidad** | Mismo servidor XMPP | Mismo servidor XMPP | HTTP estándar (entre grupos) |
+| **Streaming** | No | No | SSE |
+| **Interoperabilidad** | Mismo servidor XMPP | Mismo servidor XMPP | HTTP estándar (cross-group) |
 | **Estándar** | IEEE FIPA (2005) | MCP (Anthropic, 2024) | A2A (Google/LF, 2025) |
 
 ### 6.2. Qué se preserva en cada transición
@@ -259,7 +259,7 @@ Todos los proyectos de los grupos comparten **la misma estructura de `config.yam
 | Transición | Se preserva | Se modifica | Se añade |
 |------------|-------------|-------------|----------|
 | **Nivel 1 → 2** | `logica/*.py`, ontología JSON, behaviours, templates FIPA, descubrimiento | Herencia de agentes (`Agent` → `LLMAgent`), procesamiento de mensajes | `prompts/`, `herramientas/`, `LLMProvider`, Ollama, Docker |
-| **Nivel 2 → 3** | `logica/*.py`, `herramientas/*.py`, `prompts/*.txt`, ontología Pydantic | Agentes (SPADE-LLM → ADK), comunicación (FIPA → A2A), descubrimiento (DF → Cards) | servidor `aiohttp`, despacho JSON-RPC propio, tarjeta de agente por código |
+| **Nivel 2 → 3** | `logica/*.py`, `herramientas/*.py`, `prompts/*.txt`, ontología Pydantic | Agentes (SPADE-LLM → ADK), comunicación (FIPA → A2A), descubrimiento (DF → Cards) | `agent_cards/`, `AgentExecutor`, `A2AStarletteApplication`, `uvicorn` |
 
 ---
 
@@ -278,32 +278,15 @@ Esta separación ha demostrado su valor en cada transición de nivel: el código
 
 ### 7.2. Ontología compartida
 
-La ontología del sistema ha evolucionado tanto en formato como en
-paquete a lo largo de los tres niveles:
+La ontología del sistema ha evolucionado en formato pero no en semántica:
 
-| Nivel | Formato | Paquete y ficheros |
-|-------|---------|--------------------|
+| Nivel | Formato | Fichero |
+|-------|---------|---------|
 | 1 | JSON Schema | `ontologia/esquema_emergencias.json` |
-| 2 | JSON Schema + Pydantic (FIPA-ACL) | `ontologia/esquema_emergencias.json` + `ontologia/modelos_compartidos.py` |
-| 3 | Pydantic A2A en paquete propio (`contrato/`) → DataPart | Paquete `contrato/` de la rama `evaluacion-profesor`, fusionado en `desarrollo-nivel3` y serializado como `DataPart` en los Tasks A2A. |
+| 2 | JSON Schema + Pydantic | `esquema_emergencias.json` + `modelos_compartidos.py` |
+| 3 | Pydantic → DataPart A2A | `modelos_compartidos.py` como DataPart en Tasks |
 
-Los conceptos de dominio (alerta, informe, estado de agente,
-participación) se mantienen a través de los tres niveles. **Lo
-que cambia en el Nivel 3** es:
-
-- Se sustituye el transporte FIPA-ACL/XMPP por HTTP/A2A.
-- Se sustituyen los modelos `DatosEmergencia` / `RespuestaAgente`
-  / `InformeResolucion` del Nivel 2 (en `ontologia/modelos_compartidos.py`)
-  por `AlertaEmergencia` / `InformeActuacion` / `InformeResolucion`
-  del Nivel 3 (en `contrato/`), con campos rediseñados para A2A:
-  la alerta lleva un único `texto` libre (la Centralita
-  clasifica), el informe lleva una `traza_participacion`
-  obligatoria como evidencia para los hitos, y la `Ubicacion`
-  pasa a tener `latitud` / `longitud` como floats opcionales en
-  lugar de un sub-objeto `Coordenadas`.
-- El paquete del Nivel 2 (`ontologia/`) **no se usa** en el
-  contrato externo del Nivel 3; queda como referencia histórica
-  para los proyectos que aún convivan con XMPP.
+Los tipos de mensaje (alerta, informe, solicitud, respuesta) se mantienen a través de los tres niveles. Solo cambia el formato de serialización: de campos FIPA-ACL a JSON-RPC a DataPart.
 
 ### 7.3. Configuración centralizada
 
@@ -313,20 +296,20 @@ El fichero `config.yaml` ha crecido en cada nivel, pero siempre manteniendo la m
 - **Nivel 2:** perfiles XMPP + perfiles LLM.
 - **Nivel 3:** perfiles XMPP (referencia) + perfiles LLM + perfiles A2A.
 
-La regla de oro se mantiene: **ningún agente debe contener URL ni puertos escritos directamente en el código**. Todo se lee de `config.yaml`.
+La regla de oro se mantiene: **ningún agente debe contener URLs ni puertos escritos directamente en el código**. Todo se lee de `config.yaml`.
 
 ---
 
 ## 8. Patrones de coordinación
 
-### 8.1. Patrón de envío
+### 8.1. Patrón de despacho (Dispatch)
 
-La Centralita actúa como coordinador central que recibe emergencias y las envía al especialista adecuado:
+La Centralita actúa como coordinador central que recibe emergencias y las despacha al especialista adecuado:
 
 | Nivel | Implementación |
 |-------|---------------|
 | 1 | `if tipo == "incendio": enviar_a(bomberos)` |
-| 2 | El LLM decide a quién enviar basándose en el prompt y las FunctionTool |
+| 2 | El LLM decide a quién despachar basándose en el prompt y las FunctionTool |
 | 3 | La Centralita descubre Agent Cards y envía Tasks A2A al especialista con skills relevantes |
 
 ### 8.2. Patrón Contract Net

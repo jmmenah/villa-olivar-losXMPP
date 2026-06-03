@@ -34,7 +34,7 @@ A2A resuelve los mismos problemas fundamentales que FIPA resolvió en 1996, pero
 
 ### 2.1. Agent Card
 
-La Agent Card es un documento JSON que describe la identidad, capacidades y extremo (*endpoint*) de un agente. Se publica en la URL estándar `/.well-known/agent.json` para que otros agentes la descubran.
+La Agent Card es un documento JSON que describe la identidad, capacidades y endpoint de un agente. Se publica en la URL estándar `/.well-known/agent.json` para que otros agentes la descubran.
 
 **Estructura de una Agent Card:**
 
@@ -59,7 +59,7 @@ La Agent Card es un documento JSON que describe la identidad, capacidades y extr
       "id": "coordinar_respuesta",
       "name": "Coordinación de respuesta",
       "description": "Coordina la respuesta de los agentes especializados y genera un informe de resolución",
-      "tags": ["coordinacion", "envio", "informe"]
+      "tags": ["coordinacion", "despacho", "informe"]
     }
   ],
   "defaultInputModes": ["application/json", "text/plain"],
@@ -105,19 +105,9 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
         {
           "type": "data",
           "data": {
-            "id_emergencia": "2efae4fb-ef5e-5920-989d-957b9a511bff",
-            "tipo_emergencia": "incendio",
-            "prioridad": "alta",
-            "estado_final": "resuelta",
-            "informes_especialistas": [
-              {"rol": "bomberos", "completado": true, "acciones_realizadas": []},
-              {"rol": "sanitario", "completado": true, "acciones_realizadas": []}
-            ],
-            "traza_participacion": [
-              {"instante": "2026-05-30T17:32:11.300Z", "agente_id": "centralita_fenix",
-               "rol": "centralita", "visibilidad": "publico",
-               "accion": "recibir_alerta", "detalle": "Alerta recibida"}
-            ]
+            "id_emergencia": "EMG-2026-001",
+            "resultado": "resuelta",
+            "agentes_participantes": ["bomberos", "sanitario"]
           }
         }
       ]
@@ -130,9 +120,9 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
         {
           "type": "data",
           "data": {
-            "id_emergencia": "2efae4fb-ef5e-5920-989d-957b9a511bff",
-            "texto": "Incendio en calle Mayor 5, Villa Olivar",
-            "ubicacion": {"direccion": "Calle Mayor 5, Villa Olivar"}
+            "tipo_emergencia": "incendio",
+            "ubicacion": {"direccion": "Calle Mayor 5, Villa Olivar"},
+            "prioridad": "alta"
           }
         }
       ]
@@ -140,13 +130,6 @@ Un **Task** es la unidad de trabajo en A2A. Equivale a un intercambio de mensaje
   ]
 }
 ```
-
-> Los campos del `DataPart` siguen los modelos Pydantic
-> `AlertaEmergencia` e `InformeResolucion` del paquete
-> [`contrato/`](../contrato/) (rama `evaluacion-profesor`). La
-> Centralita es responsable de la clasificación
-> (`tipo_emergencia`, `prioridad`) a partir del campo `texto` de
-> la alerta; el contrato del Nivel 3 no acepta pre-clasificación.
 
 ### 2.3. Ciclo de vida de un Task
 
@@ -183,37 +166,31 @@ Cada mensaje dentro de un Task tiene un `role` (`user` o `agent`) y una lista de
 | Tipo de Part | Descripción | Uso en Villa Olivar |
 |-------------|-------------|---------------------|
 | `TextPart` | Texto libre | Descripciones en lenguaje natural de emergencias |
-| `DataPart` | Datos estructurados (JSON) | Modelos Pydantic del paquete `contrato/`: `AlertaEmergencia`, `InformeResolucion`, `ConsultaEstado`, `EstadoAgente` |
+| `DataPart` | Datos estructurados (JSON) | Modelos Pydantic: `DatosEmergencia`, `InformeResolucion` |
 | `FilePart` | Archivos binarios | No utilizado en este proyecto |
 
-Los modelos Pydantic vinculantes del Nivel 3 viven en el paquete
-[`contrato/`](../contrato/) de la rama `evaluacion-profesor`
-(`AlertaEmergencia`, `InformeResolucion`, `InformeActuacion`,
-`EventoTraza`, `ConsultaEstado`, `EstadoAgente`, `AgentCard`).
-El antiguo paquete `ontologia/modelos_compartidos.py` (Nivel 2)
-**no se usa** en el contrato externo del Nivel 3: sus modelos
-están pensados para FIPA-ACL sobre XMPP y son incompatibles con
-A2A.
+Los modelos Pydantic de `ontologia/modelos_compartidos.py` se serializan como `DataPart`:
 
 ```python
-from uuid import uuid4
-from contrato.alerta_emergencia import AlertaEmergencia, Ubicacion
+from ontologia.modelos_compartidos import DatosEmergencia
 
-datos = AlertaEmergencia(
-    id_emergencia=uuid4(),
-    texto="Incendio en vivienda de dos plantas, calle Mayor 5",
-    ubicacion=Ubicacion(direccion="Calle Mayor 5"),
+datos = DatosEmergencia(
+    id_emergencia="EMG-2026-001",
+    tipo_emergencia="incendio",
+    ubicacion={"direccion": "Calle Mayor 5"},
+    prioridad="alta",
+    descripcion="Incendio en vivienda de dos plantas"
 )
 
 # Se envía como DataPart en un Task A2A
-part = {"type": "data", "data": datos.model_dump(mode="json")}
+part = {"type": "data", "data": datos.model_dump()}
 ```
 
 ---
 
 ## 3. Operaciones JSON-RPC
 
-A2A utiliza **JSON-RPC 2.0** como protocolo de transporte. Todas las operaciones se envían como peticiones POST al extremo raíz del agente.
+A2A utiliza **JSON-RPC 2.0** como protocolo de transporte. Todas las operaciones se envían como peticiones POST al endpoint raíz del agente.
 
 ### 3.1. `tasks/send` — Enviar un Task
 
@@ -233,9 +210,10 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
         {
           "type": "data",
           "data": {
-            "id_emergencia": "8c5b3e1f-0a1b-4c2d-9e3f-5a6b7c8d9e0f",
-            "texto": "Derrame de ácido sulfúrico en nave industrial",
-            "ubicacion": {"direccion": "Polígono Industrial, nave 7"}
+            "tipo_emergencia": "derrame_quimico",
+            "ubicacion": {"direccion": "Polígono Industrial, nave 7"},
+            "prioridad": "critica",
+            "descripcion": "Derrame de ácido sulfúrico en nave industrial"
           }
         }
       ]
@@ -260,23 +238,10 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
           {
             "type": "data",
             "data": {
-              "id_emergencia": "8c5b3e1f-0a1b-4c2d-9e3f-5a6b7c8d9e0f",
-              "tipo_emergencia": "derrame_quimico",
-              "prioridad": "critica",
-              "estado_final": "resuelta",
-              "resumen": "Derrame contenido. Perímetro asegurado. 2 heridos leves atendidos.",
-              "informes_especialistas": [
-                {"rol": "bomberos", "completado": true},
-                {"rol": "sanitario", "completado": true},
-                {"rol": "policia", "completado": true}
-              ],
-              "traza_participacion": [
-                {"instante": "2026-05-30T17:32:11.300Z",
-                 "agente_id": "centralita_fenix",
-                 "rol": "centralita", "visibilidad": "publico",
-                 "accion": "recibir_alerta",
-                 "detalle": "Alerta recibida vía A2A"}
-              ]
+              "id_emergencia": "EMG-2026-002",
+              "resultado": "resuelta",
+              "agentes_participantes": ["bomberos", "sanitario", "policia"],
+              "informe": "Derrame contenido. Perímetro asegurado. 2 heridos leves atendidos."
             }
           }
         ]
@@ -287,7 +252,7 @@ Envía un mensaje a un agente y espera la respuesta completa (síncrono).
 }
 ```
 
-### 3.2. `tasks/sendSubscribe` — Enviar con transmisión continua (*streaming*) SSE
+### 3.2. `tasks/sendSubscribe` — Enviar con streaming SSE
 
 Similar a `tasks/send`, pero devuelve actualizaciones en tiempo real mediante Server-Sent Events (SSE). El agente puede enviar actualizaciones intermedias mientras procesa:
 
@@ -491,7 +456,7 @@ async def enviar_task_robusto(url, mensaje, timeout=30):
 
 ### 7.2. SDKs y herramientas
 
-- **SDK Python A2A de referencia:** https://github.com/a2aproject/a2a-python — referencia de la especificación. El proyecto Villa Olivar **no usa este SDK**: implementa el transporte A2A con `aiohttp` (véase `doc/guia_base_agente_a2a.md` §4).
+- **SDK Python A2A:** `pip install "a2a-sdk[http-server]"` — https://github.com/a2aproject/a2a-python
 - **Tutorial Python (8 partes):** https://a2a-protocol.org/latest/tutorials/python/1-introduction/
 - **ADK con A2A:** https://google.github.io/adk-docs/a2a/quickstart-exposing/
 
