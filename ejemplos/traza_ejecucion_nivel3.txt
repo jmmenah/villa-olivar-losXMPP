@@ -1,0 +1,116 @@
+$ python main.py
+
+[INFO] Cargando configuracion desde config.yaml...
+[INFO] Perfil A2A activo: local (localhost, puerto base: 8010)
+[INFO] Modelo LLM: ollama/llama3.2:3b (http://localhost:11434)
+
+[INFO] Arrancando agente centralita en http://localhost:8010 ...
+[INFO]   Agent Card publicada en http://localhost:8010/.well-known/agent.json
+[INFO] Arrancando agente bomberos en http://localhost:8011 ...
+[INFO]   Agent Card publicada en http://localhost:8011/.well-known/agent.json
+[INFO] Arrancando agente sanitario en http://localhost:8012 ...
+[INFO]   Agent Card publicada en http://localhost:8012/.well-known/agent.json
+[INFO] Arrancando agente policia en http://localhost:8013 ...
+[INFO]   Agent Card publicada en http://localhost:8013/.well-known/agent.json
+[INFO] Arrancando agente municipal en http://localhost:8014 ...
+[INFO]   Agent Card publicada en http://localhost:8014/.well-known/agent.json
+
+[INFO] Todos los agentes A2A activos. Esperando peticiones...
+
+================= NUEVA EMERGENCIA (via A2A) =================
+
+[Centralita] Task recibido: test-emergencia-001 (estado: submitted)
+[Centralita] Task en progreso (estado: working)
+[Centralita] Procesando alerta: "Derrame quimico en Av. Constitucion 42"
+[Centralita] LlmAgent → clasificacion: tipo=derrame_quimico, prioridad=alta
+[Centralita] Generado id_emergencia: INC-2026-042
+
+[Centralita] Descubriendo Agent Cards de especialistas...
+[Centralita]   GET http://localhost:8011/.well-known/agent.json → bomberos_villa_olivar (2 skills)
+[Centralita]   GET http://localhost:8012/.well-known/agent.json → sanitario_villa_olivar (2 skills)
+[Centralita]   GET http://localhost:8013/.well-known/agent.json → policia_villa_olivar (2 skills)
+[Centralita]   GET http://localhost:8014/.well-known/agent.json → municipal_villa_olivar (2 skills)
+
+[Centralita] Enviando Task A2A a bomberos (http://localhost:8011)...
+[Centralita] Enviando Task A2A a policia (http://localhost:8013)...
+[Centralita] Enviando Task A2A a sanitario (http://localhost:8012)...
+[Centralita] Enviando Task A2A a municipal (http://localhost:8014)...
+
+[Bomberos] Task recibido de Centralita: INC-2026-042 (estado: submitted → working)
+[Bomberos] LlmAgent → evaluacion de riesgo: sustancia=amoniaco, nivel=alto, radio=500m
+[Bomberos] Necesita perimetro de seguridad → enviando Task A2A a policia (http://localhost:8013)
+[Bomberos] Necesita corte de gas → enviando Task A2A a municipal (http://localhost:8014)
+
+[Policia] Task recibido de Centralita: INC-2026-042 (estado: submitted → working)
+[Policia] LlmAgent → plan de seguridad: perimetro 500m, cortes de trafico
+[Policia] Task recibido de Bomberos: solicitud de perimetro (estado: submitted → working)
+[Policia] Estableciendo perimetro de 500m en Av. Constitucion 42
+[Policia] Necesita cortes de trafico → enviando Task A2A a municipal (http://localhost:8014)
+[Policia] Respondiendo a Bomberos: Task completed (perimetro establecido)
+[Policia] Respondiendo a Centralita: Task completed (estado: actuando)
+
+[Municipal] Task recibido de Centralita: INC-2026-042 (estado: submitted → working)
+[Municipal] LlmAgent → plan de servicios: corte de gas, senalizacion
+[Municipal] Task recibido de Bomberos: solicitud de corte de gas (estado: submitted → working)
+[Municipal] Cortando suministro de gas en Av. Constitucion 40-50
+[Municipal] Respondiendo a Bomberos: Task completed (gas cortado)
+[Municipal] Task recibido de Policia: solicitud de cortes de trafico (estado: submitted → working)
+[Municipal] Senalizacion de desvio instalada en rotonda norte
+[Municipal] Respondiendo a Policia: Task completed (desvio senalizado)
+[Municipal] Respondiendo a Centralita: Task completed (estado: actuando)
+
+[Sanitario] Task recibido de Centralita: INC-2026-042 (estado: submitted → working)
+[Sanitario] LlmAgent → evaluacion sanitaria: posibles afectados por inhalacion
+[Sanitario] Consultando a Bomberos si la zona es segura → enviando Task A2A (http://localhost:8011)
+[Sanitario] Respuesta de Bomberos: zona NO segura todavia (estado: input-required)
+[Sanitario] Ambulancias en espera fuera del perimetro
+
+[Bomberos] Perimetro confirmado por Policia. Gas cortado por Municipal.
+[Bomberos] LlmAgent → plan de intervencion: equipo NBQR, neutralizacion de amoniaco
+[Bomberos] Desplegando equipo NBQR. Neutralizando amoniaco...
+[Bomberos] Respondiendo a Centralita: Task completed (estado: actuando)
+
+================= EMERGENCIA EN CURSO =================
+
+[Bomberos] Sustancia neutralizada. Zona segura.
+[Bomberos] Informando a Sanitario via Task A2A: zona SEGURA
+[Bomberos] Actualizando Task de Centralita: estado finalizado
+
+[Sanitario] Notificacion de Bomberos: zona segura (Task completed)
+[Sanitario] Entrando a atender heridos.
+[Sanitario] LlmAgent → triaje: 3 heridos leves (inhalacion), 1 herido grave
+[Sanitario] Necesita ambulancia adicional → enviando Task A2A a municipal (http://localhost:8014)
+[Municipal] Task recibido de Sanitario: solicitud de ambulancia (estado: submitted → working)
+[Municipal] Ambulancia adicional enviada a Av. Constitucion 42
+[Municipal] Respondiendo a Sanitario: Task completed (ambulancia en camino)
+[Sanitario] Trasladando herido grave al hospital comarcal
+[Sanitario] Respondiendo a Centralita: Task completed (estado: finalizado)
+
+[Policia] Recibida confirmacion de zona segura. Retirando perimetro.
+[Policia] Actualizando Task de Centralita: estado finalizado
+
+[Municipal] Restaurando suministro de gas. Retirando senalizacion.
+[Municipal] Actualizando Task de Centralita: estado finalizado
+
+[Centralita] Todos los especialistas han finalizado.
+[Centralita] LlmAgent → generando InformeResolucion para INC-2026-042
+[Centralita] InformeResolucion:
+  {
+    "id_emergencia": "INC-2026-042",
+    "tipo_emergencia": "derrame_quimico",
+    "prioridad": "alta",
+    "agentes_participantes": ["bomberos", "sanitario", "policia", "municipal"],
+    "resumen": "Derrame de amoniaco neutralizado por equipo NBQR. Perimetro de 500m establecido. 4 afectados atendidos (3 leves, 1 grave trasladado). Servicios restaurados.",
+    "estado_final": "finalizado",
+    "marca_temporal_cierre": "2026-04-12T10:47:32Z"
+  }
+[Centralita] Task completado: test-emergencia-001 (estado: completed)
+
+================= EMERGENCIA CERRADA =================
+
+--- Metricas de la emergencia ---
+Tiempo total:       17.3 s
+Tasks A2A enviados: 12
+Tasks completados:  12
+Tasks fallidos:     0
+Agentes contactados: 4/4

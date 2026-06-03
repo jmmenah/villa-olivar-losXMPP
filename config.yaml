@@ -1,112 +1,114 @@
 # =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 2)
+# config.yaml — Configuración centralizada del Sistema de Emergencias
+# Villa Olivar (Nivel 3 — A2A sobre HTTP)
 # =============================================================================
-# Este fichero centraliza toda la configuración del proyecto.
-# NUNCA se deben escribir directamente en el código URLs, puertos,
-# credenciales ni nombres de servidor: siempre leer de aquí.
-
-# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
-# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
-# y "servidor" para ejecución en el laboratorio con el servidor del grupo
-# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
-# ─── Perfiles de conexión XMPP ──────────────────────────────────────────────
-# Se definen dos perfiles: "local" para desarrollo en el ordenador del alumno
-# y "servidor" para ejecución en el laboratorio con el servidor del grupo
-# Sinbad2. Cambiar "perfil_xmpp_activo" según el entorno.
-perfiles_xmpp:
-  local:
-    servidor: "localhost"
-    puerto: 5222
-    registro_automatico: true
-    verificar_seguridad: false
-  servidor:
-    servidor: "sinbad2.ujaen.es"
-    puerto: 8022
-    registro_automatico: true
-    verificar_seguridad: false
-
-# Perfil activo (cambiar según el entorno de ejecución)
-perfil_xmpp_activo: "local"
-
-# ─── Perfiles de conexión LLM (Nivel 2) ─────────────────────────────────────
-perfiles_llm:
-  local:
-    modelo: "llama3.2:3b"
-    url_base: "http://localhost:11434"
-  servidor:
-    modelo: "llama3:8b"
-    url_base: "http://sinbad2ia.ujaen.es:8050"
-
-perfil_llm_activo: "local"
-
-# ─── Monitorización web SPADE ───────────────────────────────────────────────
-# Configuración de la interfaz web de monitorización de agentes.
-monitorizacion_web:
-  habilitada: true
-  hostname: "127.0.0.1"
-  puerto: 10000
+# Este fichero es la ÚNICA fuente de verdad para los datos de conexión.
+# Ningún módulo del proyecto debe fijar literalmente en el código una URL,
+# un puerto, un host ni una ruta del registro REST: todo se lee de aquí.
+#
+# El lanzador `main.py` lee este fichero junto con `agents.yaml` (que
+# define QUÉ agentes se crean) y construye una `EspecificacionAgente` por
+# agente.
+#
+# Estructura:
+#   1. red          — registro REST del aula y perfil de despliegue
+#   2. a2a          — parámetros comunes del transporte HTTP
+#   3. llm          — perfiles de modelo de lenguaje (Ollama / Gemini)
+#   4. lanzamiento  — comportamiento del lanzador main.py
+#   5. sistema      — parámetros generales
+#
+# Para alternar entre el entorno de ensayo (Docker local) y el aula real
+# basta con cambiar `red.perfil_activo`; no hay que tocar ningún fichero
+# de código fuente.
+#
+# Documentación de referencia:
+#   - doc/ARQUITECTURA.md §5.2 (topología) · §5.3 (LLM) · §5.4 (registro)
+#   - doc/guia_base_agente_a2a.md §9 (ciclo de vida y registro REST)
 
 
-# ─── Agentes del sistema ─────────────────────────────────────────────────────
+# ─── 1. Perfiles de red — registro REST ──────────────────────────────────────
+# El registro REST del aula se documenta en doc/registro_rest_para_clientes.md.
+# Cada agente público se inscribe al arrancar (POST /agentes), mantiene una
+# señal de vida periódica y se da de baja al apagarse. La Centralita consulta
+# el registro para descubrir agentes públicos de otros grupos (Hito 5).
 #
-# ¡¡ IMPORTANTE — LEER ANTES DE DESCOMENTAR !!
-#
-# Cada grupo DEBE personalizar los nombres de usuario de sus agentes
-# añadiendo un SUFIJO con la denominación que el grupo elija, para
-# evitar colisiones con los agentes de otros grupos cuando se trabaje
-# en el servidor compartido (sinbad2.ujaen.es). Todos los grupos
-# comparten el mismo servidor XMPP, así que si dos grupos usan
-# "centralita" como usuario, sus agentes entrarán en conflicto.
-#
-# Formato obligatorio:  <rol>_<denominacion_del_grupo>
-#
-# La denominación debe ser breve, sin espacios ni caracteres especiales,
-# en minúsculas. Puede ser un nombre, un acrónimo o cualquier
-# identificador que el grupo acuerde.
-#
-# Ejemplos para un grupo que se denomine "fenix":
-#   centralita_fenix, bomberos_fenix, sanitario_fenix, policia_fenix, municipal_fenix
-#
-# Ejemplos para un grupo que se denomine "olivar42":
-#   centralita_olivar42, bomberos_olivar42, sanitario_olivar42, ...
-#
-# El JID completo se construirá automáticamente como:
-#   centralita_fenix@localhost           (perfil local)
-#   centralita_fenix@sinbad2.ujaen.es   (perfil servidor)
-#
-# Para activar los agentes: descomentar las líneas eliminando el "#"
-# y sustituir "MIGRUPO" por la denominación elegida por vuestro grupo.
-#
-# ─── Descomentar y personalizar a partir de aquí ─────────────────────────────
+# Perfiles disponibles:
+#   - local:    despliegue Docker local; permite probar en casa antes del
+#               examen sin acceso al aula (recomendado durante el desarrollo).
+#   - servidor: aula real; el registro y la IP de publicación se ajustan a la
+#               red del aula.
+red:
+  perfil_activo: "local"             # "local" | "servidor"
 
-agentes:
-  centralita:
-    usuario: "centralita_losxmpp"
-    contrasena: "centralita_losxmpp_pass"
-    modulo: "agentes.agente_centralita"
-    clase: "AgenteCentralita"
-    activo: true
-  bomberos:
-    usuario: "bomberos_losxmpp"
-    contrasena: "bomberos_losxmpp_pass"
-    modulo: "agentes.agente_bomberos"
-    clase: "AgenteBomberos"
-    activo: true
-  sanitario:
-    usuario: "sanitario_losxmpp"
-    contrasena: "sanitario_losxmpp_pass"
-    modulo: "agentes.agente_sanitario"
-    clase: "AgenteSanitario"
-    activo: true
-  policia:
-    usuario: "policia_losxmpp"
-    contrasena: "policia_losxmpp_pass"
-    modulo: "agentes.agente_policia"
-    clase: "AgentePolicia"
-    activo: true
-  municipal:
-    usuario: "municipal_losxmpp"
-    contrasena: "municipal_losxmpp_pass"
-    modulo: "agentes.agente_municipal"
-    clase: "AgenteMunicipal"
-    activo: true
+  perfiles:
+    local:
+      registro_central: "http://localhost:8020"
+      tiempo_espera_segundos: 30
+    servidor:
+      registro_central: "http://sinbad2.ujaen.es:8020"
+      tiempo_espera_segundos: 60
+
+  proyecto: "villa-olivar"           # espacio de nombres del registro
+                                     # multiproyecto; debe coincidir con una
+                                     # clave declarada en el servidor.
+  heartbeat_segundos: 30             # frecuencia de la señal de vida
+  ttl_segundos: 90                   # margen antes de la baja automática
+
+
+# ─── 2. Capa A2A — transporte HTTP ───────────────────────────────────────────
+# `host_por_defecto` es la interfaz en la que escuchan los agentes PÚBLICOS y
+# la dirección que publican en su tarjeta de agente. En desarrollo basta con
+# `127.0.0.1`; el día del examen se sustituye por la IP privada del PC del
+# aula para que otros grupos puedan alcanzarlos.
+#
+# Los agentes PRIVADOS escuchan siempre en `host_privados` (`127.0.0.1`):
+# solo son alcanzables por procesos del propio PC, nunca desde el aula.
+a2a:
+  host_por_defecto: "127.0.0.1"      # IP del PC del aula el día del examen
+  host_privados: "127.0.0.1"         # los privados nunca salen del PC
+  ruta_agent_card: "/.well-known/agent.json"
+
+
+# ─── 3. Perfiles del modelo de lenguaje (LLM) ────────────────────────────────
+# El razonamiento de cada agente reutiliza el LLM del Nivel 2 a través de ADK.
+# El lanzador inyecta el perfil activo en cada agente; la subclase construye
+# con él su `LlmAgent`.
+#
+# Perfiles disponibles (ver doc/ARQUITECTURA.md §5.3):
+#   - ollama_local:    Ollama en Docker local (baja latencia).
+#   - ollama_servidor: Ollama en sinbad2ia.ujaen.es (modelos grandes).
+#   - gemini:          API de Gemini en la nube; opción por defecto en la
+#                      prueba evaluativa para garantizar EQUIDAD entre grupos.
+#
+# IMPORTANTE: para usar Gemini hay que exportar previamente la variable de
+# entorno indicada en `api_key_env`. Sin esa variable, la conexión fallará.
+llm:
+  perfil_activo: "gemini"            # "ollama_local" | "ollama_servidor" | "gemini"
+
+  perfiles:
+    ollama_local:
+      base_url: "http://localhost:11434"
+      modelo: "ollama/llama3.2:3b"
+      timeout_segundos: 120
+    ollama_servidor:
+      base_url: "http://sinbad2ia.ujaen.es:8050"
+      modelo: "ollama/llama3:8b"
+      timeout_segundos: 180
+    gemini:
+      api_key_env: "GOOGLE_API_KEY"  # variable de entorno con la clave de API
+      modelo: "gemini/gemini-2.5-flash"
+      timeout_segundos: 120
+
+
+# ─── 4. Lanzamiento — comportamiento de main.py ──────────────────────────────
+lanzamiento:
+  archivo_agentes: "agents.yaml"     # fichero con la definición de los agentes
+  orden_aleatorio: true              # barajar el orden de arranque (deliberado:
+                                     # un SMA bien diseñado no depende del orden
+                                     # de arranque de los agentes).
+  pausa_entre_agentes: 0.5           # segundos de pausa entre arranques
+
+
+# ─── 5. Parámetros generales del sistema ─────────────────────────────────────
+sistema:
+  nivel_log: "INFO"                  # DEBUG | INFO | WARNING | ERROR

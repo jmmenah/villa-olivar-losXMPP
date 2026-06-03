@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Ontología del supervisor del profesor — Villa Olivar (Nivel 2)",
-  "description": "Esquema JSON de los cuatro tipos de mensaje que viajan entre el agente supervisor del profesor y los agentes del grupo. Este fichero complementa esquema_emergencias.json, que describe la mensajería interna del grupo. Aquí solo se describe la frontera supervisor ↔ grupo. La fuente de verdad son los modelos Pydantic de ontologia/modelos_compartidos.py; este JSON-Schema replica esos modelos para que los grupos puedan validar sin depender de Python. El contrato textual (performativas FIPA-ACL, plazos, cabeceras, criterios de corrección) vive en docs/contrato_supervisor.md.",
+  "description": "Esquema JSON de los cuatro tipos de mensaje que viajan entre el agente supervisor del profesor y los agentes del grupo. Este fichero complementa esquema_emergencias.json, que describe la mensajería interna del grupo. Aquí solo se describe la frontera supervisor ↔ grupo. La fuente de verdad son los modelos Pydantic de ontologia/modelos_compartidos.py; este JSON-Schema replica esos modelos para que los grupos puedan validar sin depender de Python. El contrato textual (performativas FIPA-ACL, plazos, cabeceras, criterios de corrección) vive en docs/contrato_supervisor.md, disponible en las ramas desarrollo-nivel2 y agente-profesor-emergencias.",
 
   "definitions": {
 
@@ -23,8 +23,24 @@
           "enum": ["incendio", "derrame_quimico", "accidente_trafico", "inundacion", "derrumbe", "otro"]
         },
         "ubicacion": {
-          "type": "string",
-          "description": "Dirección textual del incidente."
+          "type": "object",
+          "description": "Ubicación del incidente: dirección textual y, opcionalmente, coordenadas geográficas.",
+          "properties": {
+            "direccion": {
+              "type": "string",
+              "description": "Dirección en texto libre."
+            },
+            "coordenadas": {
+              "type": ["object", "null"],
+              "description": "Opcional: si Pydantic serializa con coordenadas=None, el campo viaja como null y debe seguir siendo válido.",
+              "properties": {
+                "latitud": { "type": "number" },
+                "longitud": { "type": "number" }
+              },
+              "required": ["latitud", "longitud"]
+            }
+          },
+          "required": ["direccion"]
         },
         "prioridad": {
           "type": "string",

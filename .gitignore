@@ -1,3 +1,7 @@
+### macOS
+.DS_Store
+**/.DS_Store
+
 ### Python template
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -164,6 +168,7 @@ cython_debug/
 .idea/
 server.db
 
+.runtime/
 
 # Entornos virtuales del Nivel 2
 venv-nivel2/
