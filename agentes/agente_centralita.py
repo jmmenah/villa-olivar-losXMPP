@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from aiohttp import web
+import aiohttp
 from spade.agent import Agent
 from spade.behaviour import FSMBehaviour, State
 from spade.message import Message
@@ -211,6 +212,60 @@ class AgenteCentralita(AgenteVillaOlivarLLM):
 
             self.agent.inicio_seguimiento = asyncio.get_running_loop().time()
             self.set_next_state(AgenteCentralita.ESTADO_SEGUIMIENTO)
+
+
+        async def ejecutar_contract_net_a2a(self,especialista_urls, alerta):
+            """
+            Implementación del flujo Contract Net A2A.
+
+            Args:
+                especialista_urls: Lista de URLs descubiertas en el registro
+            """
+
+            anuncio = {
+                "jsonrpc": "2.0",
+                "method": "tasks/send",
+                "params": {
+                    "task": alerta.model_dump(),
+                    "type": "cfp"
+                },
+                "id": alerta.id_emergencia
+            }
+
+            async with aiohttp.ClientSession() as session:
+                tareas_cfp = [session.post(url,json=anuncio) for url in especialista_urls]
+                respuestas = await asyncio.gather(*tareas_cfp, return_exceptions=True)
+
+                agentes_disponibles = []
+
+                for url, resp in zip(especialista_urls, respuestas):
+                    if not isinstance(resp, Exception) and resp.status == 200:
+                        data = await resp.json()
+                        # Verifica que el agente acepta/puja por la tarea
+                        if data.get("result",{}).get("status") == "accepted":
+                            agentes_disponibles.append(url)
+
+
+                if not agentes_disponibles:
+                    logging.warning("Ningún agente ha aceptado la tarea. Fallo con Contract Net")
+                    return
+
+                # Ahora momento accept/reject, se asigna el mejor y se cancela el resto
+                mejor_agente = agentes_disponibles[0]
+                otros_agentes = agentes_disponibles[1:]
+
+                logging.info(f"Asignando tarea {alerta.id_emergencia} a {mejor_agente}")
+
+                # Mensaje tasks/cancel para los perdedores que no se les ha dado la tarea
+                cancel = {
+                    "jsonrpc": "2.0",
+                    "method": "tasks/cancel",
+                    "params": {"task_id": alerta.id_emergencia},
+                    "id": f"cancel_{alerta.id_emergencia}"
+                }
+
+                tareas_cancel = [session.post(url,json=cancel) for url in otros_agentes]
+                await asyncio.gather(*tareas_cancel)
 
     class EstadoSeguimiento(State):
         async def run(self) -> None:
