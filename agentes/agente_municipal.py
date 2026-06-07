@@ -1,89 +1,84 @@
 """
-Agente Municipal - Villa Olivar (Nivel 2).
+Agente Municipal — Villa Olivar (Nivel 3).
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es)
 Grupo: LosXMPP
 """
 import logging
+from datetime import datetime, timezone
 
-from spade.message import Message
-from spade.behaviour import CyclicBehaviour
-from spade.template import Template
+from google.adk.agents import LlmAgent
 
-from descubrimiento.muc import DescubridorMUC
-from agentes.base_agente_llm import AgenteVillaOlivarLLM
+from agentes.base_agente_a2a import BaseAgenteA2A, EspecificacionAgente
+from agentes.razonador_llm import RazonadorLLM
+from contrato.agent_card import AgentCard, Habilidad
+from contrato.alerta_emergencia import AlertaEmergencia
+from contrato.informe_resolucion import InformeResolucion
+from contrato.tipos import RolEspecialista, EstadoFinal, TipoEmergencia, Prioridad
+from contrato.traza import EventoTraza, RolAgente, VisibilidadAgente
 from herramientas.herramientas_municipal import herramientas_municipal
-from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
 
 
-class AgenteMunicipal(AgenteVillaOlivarLLM):
+class AgenteMunicipal(BaseAgenteA2A):
 
-    def __init__(self, jid, password, config_llm, verify_security, auto_register=True, *args, **kwargs):
-        super().__init__(
-            jid,
-            password,
-            rol="municipal",
-            config_llm=config_llm,
-            verify_security=verify_security,
-            *args,
-            **kwargs
+    def __init__(self, especificacion):
+        super().__init__(especificacion)
+        self._razonador = RazonadorLLM(especificacion, herramientas_municipal)
+        self._llm = LlmAgent(
+            name="municipal_villa_olivar",
+            instruction=self._razonador.leer_prompt("municipal"),
+            tools=herramientas_municipal,
+            model=self._razonador.configurar_modelo(),
         )
-        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
-        self.auto_register = auto_register
-        self.descubridor = None
-        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
 
+    def construir_agent_card(self):
+        return AgentCard(
+            name=self.especificacion.identificador,
+            description="Agente de Servicios Municipales: gestión de infraestructuras, cortes de suministros, limpieza de zonas afectadas y apoyo logístico.",
+            url=self._url_publica(),
+            version="1.0.0",
+            skills=[
+                Habilidad(
+                    id="gestionar_suministros",
+                    name="Gestión de suministros",
+                    description="Coordina cortes y restauración de suministros en la zona afectada.",
+                    tags=["suministros", "agua", "gas", "electricidad", "corte"],
+                ),
+                Habilidad(
+                    id="planificar_limpieza",
+                    name="Planificación de limpieza",
+                    description="Planifica la limpieza y descontaminación de la zona afectada.",
+                    tags=["limpieza", "descontaminacion", "residuos", "restauracion"],
+                ),
+                Habilidad(
+                    id="apoyo_logistico",
+                    name="Apoyo logístico",
+                    description="Proporciona maquinaria pesada, señalización y refugio temporal.",
+                    tags=["logistica", "maquinaria", "señalizacion", "refugio"],
+                ),
+            ],
+        )
 
-    class AtenderMensajes(CyclicBehaviour):
-        """Behaviour ciclico que delega el procesamiento en el LLM."""
-
-        async def run(self):
-            msg = await self.receive(timeout=10)
-            if msg:
-                respuesta_llm = await self.agent.llm_chat(msg.body)
-                if not respuesta_llm:
-                    logger.warning("[MUNICIPAL] Respuesta LLM vacia.")
-                    return
-
-                respuesta = Message(to=str(msg.sender))
-                respuesta.set_metadata("performative", "inform")
-                respuesta.body = respuesta_llm
-                await self.send(respuesta)
-
-    async def setup(self):
-        logger.info(f"[{self.name}] Inicializando agente LLM...")
-        await super().setup()
-
-        servidor = str(self.jid).split("@")[1]
-        sala_muc = f"emergencias@conference.{servidor}"
-
-        self.descubridor = DescubridorMUC(self, sala_muc)
-
-        conectado = await self.descubridor.iniciar("municipal")
-
-        if conectado:
-            logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
-        else:
-            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
-
-        herramientas_adaptadas = [
-            self.adaptar_herramienta_adk(h) for h in herramientas_municipal
-        ]
-        self.tools = herramientas_adaptadas
-
-        plantilla_request = Template()
-        plantilla_request.set_metadata("performative", "request")
-        self.add_behaviour(self.AtenderMensajes(), plantilla_request)
-
-        plantilla_inform = Template()
-        plantilla_inform.set_metadata("performative", "inform")
-        self.add_behaviour(self.AtenderMensajes(), plantilla_inform)
-
-    async def stop(self):
-        """Se ejecuta cuando el agente se va a detener."""
-        if hasattr(self, "descubridor") and self.is_alive():
-            await self.descubridor.dar_baja_servicio()
-
-        await super().stop()
+    async def manejar_alerta(self, alerta):
+        actuacion = await self._razonador.razonar(self._llm, alerta, RolEspecialista.MUNICIPAL)
+        return InformeResolucion(
+            id_emergencia=alerta.id_emergencia,
+            tipo_emergencia=TipoEmergencia.OTRO,
+            prioridad=Prioridad.MEDIA,
+            ubicacion=alerta.ubicacion,
+            informes_especialistas=[actuacion],
+            estado_final=EstadoFinal.RESUELTA if actuacion.completado else EstadoFinal.PARCIAL,
+            resumen=actuacion.observaciones or "Servicios municipales completados.",
+            traza_participacion=[
+                EventoTraza(
+                    instante=datetime.now(timezone.utc),
+                    agente_id=self.especificacion.identificador,
+                    rol=RolAgente.MUNICIPAL,
+                    visibilidad=VisibilidadAgente(self.especificacion.visibilidad),
+                    accion="manejar_alerta",
+                    detalle=f"Emergencia {alerta.id_emergencia} atendida por municipal.",
+                )
+            ],
+        )
