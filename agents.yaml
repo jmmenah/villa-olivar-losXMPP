@@ -55,6 +55,12 @@ agentes:
       privados:
         policia: "http://127.0.0.1:8140"
         municipal: "http://127.0.0.1:8150"
+      # URL locales de los especialistas públicos propios del grupo.
+      # Se usan como fallback cuando el registro REST no está disponible
+      # (desarrollo local). En el aula se descubren también vía registro.
+      publicos_propios:
+        bomberos: "http://127.0.0.1:8120"
+        sanitario: "http://127.0.0.1:8130"
 
   # ───────────────────────────────────────────────────────────────────────────
   # Especialistas PÚBLICOS — exactamente DOS (decisión del grupo).

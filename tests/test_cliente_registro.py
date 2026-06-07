@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import httpx
@@ -62,6 +63,7 @@ async def test_token_se_genera_la_primera_vez(tmp_path: Path) -> None:
     assert len(token) >= 32
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod 0o600 no tiene efecto en Windows")
 @pytest.mark.asyncio
 async def test_token_persistido_tiene_permisos_0600(tmp_path: Path) -> None:
     cliente = ClienteRegistro(

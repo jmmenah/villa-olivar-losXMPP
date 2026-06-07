@@ -38,7 +38,8 @@ class AgenteCentralita(BaseAgenteA2A):
             tools=herramientas_centralita,
             model=self._razonador.configurar_modelo(),
         )
-        self._urls_especialistas = especificacion.parametros.get("privados") or {}
+        self._urls_privados: dict = especificacion.parametros.get("privados") or {}
+        self._urls_publicos: dict = especificacion.parametros.get("publicos_propios") or {}
         self._cliente_registro: Optional[ClienteRegistro] = None
 
     async def arrancar(self) -> None:
@@ -126,7 +127,7 @@ class AgenteCentralita(BaseAgenteA2A):
             datos_clas = {
                 "tipo_emergencia": "otro",
                 "prioridad": "media",
-                "servicios": list(self._urls_especialistas.keys()),
+                "servicios": list({**self._urls_privados, **self._urls_publicos}.keys()),
             }
 
         try:
@@ -139,7 +140,7 @@ class AgenteCentralita(BaseAgenteA2A):
         except ValueError:
             prioridad = Prioridad.MEDIA
 
-        servicios = datos_clas.get("servicios") or list(self._urls_especialistas.keys())
+        servicios = datos_clas.get("servicios") or list({**self._urls_privados, **self._urls_publicos}.keys())
 
         traza.append(EventoTraza(
             instante=ahora(),
@@ -166,11 +167,13 @@ class AgenteCentralita(BaseAgenteA2A):
             }
         }
 
-        tareas = [
-            self._enviar_tarea_a2a(servicio, payload, traza)
-            for servicio in servicios
-            if servicio in self._urls_especialistas
-        ]
+        tareas = []
+        for servicio in servicios:
+            url = await self._url_para_rol(servicio)
+            if url:
+                tareas.append(self._enviar_tarea_a2a(servicio, url, payload, traza))
+            else:
+                logger.warning("[CENTRALITA] No se encontró URL para el servicio '%s'; se omite.", servicio)
         resultados = await asyncio.gather(*tareas, return_exceptions=True)
         informes = [r for r in resultados if isinstance(r, InformeActuacion)]
 
@@ -205,9 +208,35 @@ class AgenteCentralita(BaseAgenteA2A):
             traza_participacion=traza,
         )
 
-    async def _enviar_tarea_a2a(self, servicio, payload, traza):
+    async def _url_para_rol(self, rol: str) -> Optional[str]:
+        """Resuelve la URL HTTP de un especialista según el rol.
+
+        Orden de búsqueda:
+          1. Agentes privados propios  (agents.yaml → parametros.privados)
+          2. Agentes públicos propios  (agents.yaml → parametros.publicos_propios)
+          3. Registro REST             (descubrir(rol), excluyendo el grupo propio)
+        """
+        url = self._urls_privados.get(rol) or self._urls_publicos.get(rol)
+        if url:
+            return url
+
+        if self._cliente_registro is not None:
+            cfg = self.especificacion.parametros.get("registro") or {}
+            grupo_propio = cfg.get("grupo", "")
+            try:
+                agentes = await self._cliente_registro.descubrir(rol=rol)
+                externos = [a for a in agentes if a.get("grupo") != grupo_propio]
+                if externos:
+                    url_ext = externos[0]["url_a2a"]
+                    logger.info("[CENTRALITA] '%s' descubierto vía registro: %s", rol, url_ext)
+                    return url_ext
+            except Exception:
+                logger.warning("[CENTRALITA] Fallo al consultar el registro para '%s'.", rol)
+
+        return None
+
+    async def _enviar_tarea_a2a(self, servicio, url, payload, traza):
         """Manda una tarea A2A a un especialista y devuelve su InformeActuacion."""
-        url = self._urls_especialistas[servicio]
         ahora = lambda: datetime.now(timezone.utc)
         cuerpo_rpc = {
             "jsonrpc": "2.0",
