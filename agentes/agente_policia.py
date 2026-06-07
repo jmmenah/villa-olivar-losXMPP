@@ -1,89 +1,84 @@
 """
-Agente Policia - Villa Olivar (Nivel 2).
+Agente Policía — Villa Olivar (Nivel 3).
 
-Autor(es): Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
+Autor(es): Javier Lara Gaitán (jlg00063@red.ujaen.es)
 Grupo: LosXMPP
 """
 import logging
+from datetime import datetime, timezone
 
-from spade.message import Message
-from spade.behaviour import CyclicBehaviour
-from spade.template import Template
+from google.adk.agents import LlmAgent
 
-from descubrimiento.muc import DescubridorMUC
-from agentes.base_agente_llm import AgenteVillaOlivarLLM
+from agentes.base_agente_a2a import BaseAgenteA2A, EspecificacionAgente
+from agentes.razonador_llm import RazonadorLLM
+from contrato.agent_card import AgentCard, Habilidad
+from contrato.alerta_emergencia import AlertaEmergencia
+from contrato.informe_resolucion import InformeResolucion
+from contrato.tipos import RolEspecialista, EstadoFinal, TipoEmergencia, Prioridad
+from contrato.traza import EventoTraza, RolAgente, VisibilidadAgente
 from herramientas.herramientas_policia import herramientas_policia
-from ontologia.ontology_manager import OntologyManager
 
 logger = logging.getLogger(__name__)
 
 
-class AgentePolicia(AgenteVillaOlivarLLM):
+class AgentePolicia(BaseAgenteA2A):
 
-    def __init__(self, jid, password, config_llm, verify_security, auto_register=True, *args, **kwargs):
-        super().__init__(
-            jid,
-            password,
-            rol="policia",
-            config_llm=config_llm,
-            verify_security=verify_security,
-            *args,
-            **kwargs
+    def __init__(self, especificacion):
+        super().__init__(especificacion)
+        self._razonador = RazonadorLLM(especificacion, herramientas_policia)
+        self._llm = LlmAgent(
+            name="policia_villa_olivar",
+            instruction=self._razonador.leer_prompt("policia"),
+            tools=herramientas_policia,
+            model=self._razonador.configurar_modelo(),
         )
-        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
-        self.auto_register = auto_register
-        self.descubridor = None
-        self.gestor_ontologia = OntologyManager("emergencias-villa-olivar")
 
-    class AtenderMensajes(CyclicBehaviour):
-        """Behaviour ciclico que delega el procesamiento en el LLM."""
+    def construir_agent_card(self):
+        return AgentCard(
+            name=self.especificacion.identificador,
+            description="Agente especialista en seguridad pública: establecimiento de perímetros, control de accesos, gestión de tráfico y protección de la zona de emergencia.",
+            url=self._url_publica(),
+            version="1.0.0",
+            skills=[
+                Habilidad(
+                    id="establecer_perimetro",
+                    name="Establecimiento de perímetro",
+                    description="Define y establece un perímetro de seguridad alrededor de la zona de emergencia.",
+                    tags=["seguridad", "perimetro", "control", "acceso"],
+                ),
+                Habilidad(
+                    id="gestionar_trafico",
+                    name="Gestión de tráfico",
+                    description="Planifica desvíos de tráfico y carriles de emergencia.",
+                    tags=["trafico", "desvio", "ruta", "emergencia"],
+                ),
+                Habilidad(
+                    id="coordinar_evacuacion_civil",
+                    name="Evacuación civil",
+                    description="Coordina la evacuación de civiles de la zona afectada.",
+                    tags=["evacuacion", "civiles", "reunion", "seguridad"],
+                ),
+            ],
+        )
 
-        async def run(self):
-            msg = await self.receive(timeout=10)
-            if msg:
-                respuesta_llm = await self.agent.llm_chat(msg.body)
-                if not respuesta_llm:
-                    logger.warning("[POLICIA] Respuesta LLM vacia.")
-                    return
-
-                respuesta = Message(to=str(msg.sender))
-                respuesta.set_metadata("performative", "inform")
-                respuesta.body = respuesta_llm
-                await self.send(respuesta)
-
-    async def setup(self):
-        logger.info(f"[{self.name}] Inicializando agente LLM...")
-        await super().setup()
-
-        # Construir dinamicamente el JID de la sala MUC.
-        servidor = str(self.jid).split("@")[1]
-        sala_muc = f"emergencias@conference.{servidor}"
-
-        self.descubridor = DescubridorMUC(self, sala_muc)
-
-        conectado = await self.descubridor.iniciar("policia")
-
-        if conectado:
-            logger.info(f"[{self.name}] Sistema de descubrimiento MUC iniciado correctamente.")
-        else:
-            logger.error(f"[{self.name}] Fallo al iniciar el descubrimiento MUC.")
-
-        herramientas_adaptadas = [
-            self.adaptar_herramienta_adk(h) for h in herramientas_policia
-        ]
-        self.tools = herramientas_adaptadas
-
-        plantilla_request = Template()
-        plantilla_request.set_metadata("performative", "request")
-        self.add_behaviour(self.AtenderMensajes(), plantilla_request)
-
-        plantilla_inform = Template()
-        plantilla_inform.set_metadata("performative", "inform")
-        self.add_behaviour(self.AtenderMensajes(), plantilla_inform)
-
-    async def stop(self):
-        """Se ejecuta cuando el agente se va a detener."""
-        if hasattr(self, "descubridor") and self.is_alive():
-            await self.descubridor.dar_baja_servicio()
-
-        await super().stop()
+    async def manejar_alerta(self, alerta):
+        actuacion = await self._razonador.razonar(self._llm, alerta, RolEspecialista.POLICIA)
+        return InformeResolucion(
+            id_emergencia=alerta.id_emergencia,
+            tipo_emergencia=TipoEmergencia.OTRO,
+            prioridad=Prioridad.MEDIA,
+            ubicacion=alerta.ubicacion,
+            informes_especialistas=[actuacion],
+            estado_final=EstadoFinal.RESUELTA if actuacion.completado else EstadoFinal.PARCIAL,
+            resumen=actuacion.observaciones or "Intervención policial completada.",
+            traza_participacion=[
+                EventoTraza(
+                    instante=datetime.now(timezone.utc),
+                    agente_id=self.especificacion.identificador,
+                    rol=RolAgente.POLICIA,
+                    visibilidad=VisibilidadAgente(self.especificacion.visibilidad),
+                    accion="manejar_alerta",
+                    detalle=f"Emergencia {alerta.id_emergencia} atendida por policía.",
+                )
+            ],
+        )

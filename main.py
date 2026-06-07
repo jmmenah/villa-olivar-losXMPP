@@ -150,6 +150,7 @@ def obtener_config_registro(config: dict[str, Any]) -> dict[str, Any]:
     config_registro = {
         "base_url": perfil.get("registro_central", ""),
         "proyecto": bloque_red.get("proyecto", ""),
+        "grupo": bloque_red.get("grupo", ""),
         "heartbeat_segundos": bloque_red.get("heartbeat_segundos", 30),
         "ttl_segundos": bloque_red.get("ttl_segundos", 90),
         "tiempo_espera_segundos": perfil.get("tiempo_espera_segundos", 30),

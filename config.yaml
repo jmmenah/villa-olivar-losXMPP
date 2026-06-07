@@ -51,6 +51,7 @@ red:
   proyecto: "villa-olivar"           # espacio de nombres del registro
                                      # multiproyecto; debe coincidir con una
                                      # clave declarada en el servidor.
+  grupo: "losxmpp"                   # identificador del grupo dentro del proyecto
   heartbeat_segundos: 30             # frecuencia de la señal de vida
   ttl_segundos: 90                   # margen antes de la baja automática
 
