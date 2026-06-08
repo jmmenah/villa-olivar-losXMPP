@@ -141,6 +141,18 @@ class ClienteRegistro:
         cliente_http = await self._cliente_http()
         ruta = f"/proyectos/{self._proyecto}/agentes"
         respuesta = await cliente_http.post(ruta, json=cuerpo)
+
+        if respuesta.status_code == 409:
+            # Ya registrado (ejecución anterior sin baja). Reutilizamos el id
+            # existente para poder seguir enviando heartbeats con el mismo token.
+            self._id_registrado = f"{grupo}.{self._nombre_agente}"
+            logger.warning(
+                "Agente %s ya registrado; reutilizando id=%s.",
+                self._nombre_agente,
+                self._id_registrado,
+            )
+            return {"id": self._id_registrado}
+
         if respuesta.status_code != 201:
             raise ErrorRegistro(
                 f"Alta fallida con código {respuesta.status_code}: "

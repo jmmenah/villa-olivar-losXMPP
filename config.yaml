@@ -38,7 +38,7 @@
 #   - servidor: aula real; el registro y la IP de publicación se ajustan a la
 #               red del aula.
 red:
-  perfil_activo: "local"             # "local" | "servidor"
+  perfil_activo: "servidor"             # "local" | "servidor"
 
   perfiles:
     local:
@@ -84,7 +84,7 @@ a2a:
 # IMPORTANTE: para usar Gemini hay que exportar previamente la variable de
 # entorno indicada en `api_key_env`. Sin esa variable, la conexión fallará.
 llm:
-  perfil_activo: "gemini"            # "ollama_local" | "ollama_servidor" | "gemini"
+  perfil_activo: "ollama_servidor"         # "ollama_local" | "ollama_servidor" | "gemini"
 
   perfiles:
     ollama_local:

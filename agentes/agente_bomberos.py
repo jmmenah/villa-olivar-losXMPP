@@ -4,6 +4,7 @@ Agente Bomberos — Villa Olivar (Nivel 3).
 Autor(es): Javier Lara Gaitán (jlg00063@ujaen.es), Juan Manuel Mena Hernández (jmmh0005@red.ujaen.es)
 Grupo: LosXMPP
 """
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -28,13 +29,18 @@ class AgenteBomberos(BaseAgenteA2A):
     def __init__(self, especificacion):
         super().__init__(especificacion)
         self._razonador = RazonadorLLM(especificacion, herramientas_bomberos)
-        self._llm = LlmAgent(
-            name="bomberos_villa_olivar",
-            instruction=self._razonador.leer_prompt("bomberos"),
-            tools=herramientas_bomberos,
-            model=self._razonador.configurar_modelo(),
-        )
+        self._llm: Optional[LlmAgent] = None
         self._cliente_registro: Optional[ClienteRegistro] = None
+
+    def _llm_agente(self) -> LlmAgent:
+        if self._llm is None:
+            self._llm = LlmAgent(
+                name="bomberos_villa_olivar",
+                instruction=self._razonador.leer_prompt("bomberos"),
+                tools=herramientas_bomberos,
+                model=self._razonador.configurar_modelo(),
+            )
+        return self._llm
 
     async def arrancar(self) -> None:
         await super().arrancar()
@@ -56,6 +62,8 @@ class AgenteBomberos(BaseAgenteA2A):
                     url_agent_card=f"{url}/.well-known/agent.json",
                 )
                 await self._cliente_registro.arrancar_heartbeats()
+            except asyncio.CancelledError:
+                raise
             except Exception:
                 logger.exception("[BOMBEROS] Registro REST no disponible; el agente sigue operativo.")
 
@@ -99,7 +107,9 @@ class AgenteBomberos(BaseAgenteA2A):
         )
 
     async def manejar_alerta(self, alerta):
-        actuacion = await self._razonador.razonar(self._llm, alerta, RolEspecialista.BOMBEROS)
+        logger.info("[BOMBEROS] ► Alerta recibida | hito=%s | %s", alerta.hito_evaluado or "-", alerta.texto)
+        actuacion = await self._razonador.razonar(self._llm_agente(), alerta, RolEspecialista.BOMBEROS)
+        logger.info("[BOMBEROS] ◄ Informe | completado=%s | %s", actuacion.completado, actuacion.observaciones or "")
         return InformeResolucion(
             id_emergencia=alerta.id_emergencia,
             tipo_emergencia=TipoEmergencia.OTRO,

@@ -49,12 +49,15 @@ def especificaciones(config, agentes_brutos):
 # ─── Construcción de especificaciones ────────────────────────────────────────
 
 def test_construye_cinco_especificaciones(especificaciones):
-    assert len(especificaciones) == 5
+    # el emisor local (puerto 8160) se añade para pruebas; el core son 5 + 1
+    ids_core = {"centralita", "bomberos", "sanitario", "policia", "municipal"}
+    ids_activos = {e.identificador for e in especificaciones}
+    assert ids_core.issubset(ids_activos)
 
 
 def test_identificadores_esperados(especificaciones):
     ids = {e.identificador for e in especificaciones}
-    assert ids == {"centralita", "bomberos", "sanitario", "policia", "municipal"}
+    assert {"centralita", "bomberos", "sanitario", "policia", "municipal"}.issubset(ids)
 
 
 @pytest.mark.parametrize("identificador,puerto", [
@@ -121,22 +124,23 @@ def test_resolver_host_privado_devuelve_host_privados(config):
 # ─── Importación dinámica de clases ──────────────────────────────────────────
 
 @pytest.mark.parametrize("modulo,clase", [
-    ("agentes.agente_centralita", "AgenteCentralita"),
-    ("agentes.agente_bomberos",   "AgenteBomberos"),
-    ("agentes.agente_sanitario",  "AgenteSanitario"),
-    ("agentes.agente_policia",    "AgentePolicia"),
-    ("agentes.agente_municipal",  "AgenteMunicipal"),
+    ("agentes.agente_centralita",       "AgenteCentralita"),
+    ("agentes.agente_bomberos",         "AgenteBomberos"),
+    ("agentes.agente_sanitario",        "AgenteSanitario"),
+    ("agentes.agente_policia",          "AgentePolicia"),
+    ("agentes.agente_municipal",        "AgenteMunicipal"),
+    ("agentes.agente_emisorEmergencia", "EmisorEmergencia"),
 ])
 def test_importar_clase_es_subclase_de_base(modulo, clase):
     cls = importar_clase(modulo, clase)
     assert issubclass(cls, BaseAgenteA2A)
 
 
-# ─── Arranque y parada de los 5 servidores HTTP ──────────────────────────────
+# ─── Arranque y parada de los agentes HTTP ───────────────────────────────────
 
 @pytest.mark.asyncio
 async def test_cinco_servidores_responden_agent_card(especificaciones):
-    """Levanta los 5 agentes y verifica que /.well-known/agent.json responde."""
+    """Levanta todos los agentes activos y verifica que /.well-known/agent.json responde."""
     agentes: list[BaseAgenteA2A] = []
     for spec in especificaciones:
         cls = importar_clase(spec.modulo, spec.clase)

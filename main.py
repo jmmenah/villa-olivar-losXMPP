@@ -70,6 +70,8 @@ logger = logging.getLogger("main")
 logging.getLogger("spade").setLevel(logging.WARNING)
 logging.getLogger("aiohttp").setLevel(logging.WARNING)
 logging.getLogger("slixmpp").setLevel(logging.WARNING)
+logging.getLogger("LiteLLM").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def cargar_yaml(ruta: Path) -> dict[str, Any]:
@@ -285,17 +287,22 @@ async def arrancar_sistema(
         clase = importar_clase(especificacion.modulo, especificacion.clase)
         agentes.append(clase(especificacion))
 
-    for agente in agentes:
-        await agente.arrancar()
-        await asyncio.sleep(pausa)
+    arrancados: list[BaseAgenteA2A] = []
+    try:
+        for agente in agentes:
+            await agente.arrancar()
+            arrancados.append(agente)
+            await asyncio.sleep(pausa)
 
-    await esperar_senal_parada()
-
-    logger.info("Deteniendo el sistema...")
-    # Se detiene en orden inverso al de arranque.
-    for agente in reversed(agentes):
-        await agente.detener()
-    logger.info("Sistema finalizado.")
+        await esperar_senal_parada()
+    finally:
+        logger.info("Deteniendo el sistema...")
+        for agente in reversed(arrancados):
+            try:
+                await agente.detener()
+            except Exception:
+                logger.exception("Error al detener el agente '%s'.", agente.especificacion.identificador)
+        logger.info("Sistema finalizado.")
 
 
 async def main() -> None:

@@ -12,15 +12,16 @@ def clasificar_emergencia(tipo_emergencia: str, descripcion: str = "", heridos_e
     """Clasifica la prioridad de la emergencia en funcion de su tipo y contexto."""
     tipo = (tipo_emergencia or "").strip().lower()
     texto = (descripcion or "").lower()
+    heridos = int(heridos_estimados) if heridos_estimados else 0
 
     if tipo == "derrame_quimico":
         return "critica" if "toxico" in texto or "amoniaco" in texto else "alta"
 
     if tipo == "incendio":
-        return "alta" if heridos_estimados <= 0 else "critica"
+        return "alta" if heridos <= 0 else "critica"
 
     if tipo == "accidente_trafico":
-        return "baja" if heridos_estimados <= 0 else "media"
+        return "baja" if heridos <= 0 else "media"
 
     if tipo in {"inundacion", "derrumbe"}:
         return "alta"
@@ -74,5 +75,10 @@ def debe_forzar_cierre_por_timeout(inicio_seguimiento: float | None, ahora: floa
 
 def generar_id_emergencia(secuencial: int, fecha: datetime | None = None) -> str:
     """Genera un identificador con formato INC-AAAA-NNN."""
+    if isinstance(fecha, str):
+        try:
+            fecha = datetime.fromisoformat(fecha)
+        except (ValueError, TypeError):
+            fecha = None
     fecha_base = fecha or datetime.utcnow()
-    return f"INC-{fecha_base.year}-{secuencial:03d}"
+    return f"INC-{fecha_base.year}-{int(secuencial):03d}"

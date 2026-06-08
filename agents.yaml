@@ -100,3 +100,21 @@ agentes:
     modulo: "agentes.agente_municipal"
     clase: "AgenteMunicipal"
     activo: true
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Emisor de emergencias — SOLO para pruebas locales.
+  # Genera alertas A2A hacia la Centralita simulando el rol del supervisor.
+  # Poner activo: false antes de la entrega o el día del examen.
+  # ───────────────────────────────────────────────────────────────────────────
+  - identificador: "emisor"
+    rol: "municipal"
+    visibilidad: "privado"
+    puerto: 8160
+    modulo: "agentes.agente_emisorEmergencia"
+    clase: "EmisorEmergencia"
+    activo: true
+    parametros:
+      emisor:
+        url_centralita: "http://127.0.0.1:8110"
+        intervalo_segundos: 60   # segundos entre alertas
+        max_alertas: 5           # 0 = sin límite; 5 para un ciclo corto de prueba

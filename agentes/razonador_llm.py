@@ -10,6 +10,7 @@ Grupo: LosXMPP
 """
 import json
 import logging
+import os
 from pathlib import Path
 
 from google.adk.runners import Runner
@@ -17,6 +18,7 @@ from google.adk.sessions import InMemorySessionService
 from google.genai.types import Content, Part
 
 from contrato.informe_actuacion import InformeActuacion
+from contrato.tipos import RolEspecialista
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,11 @@ class RazonadorLLM:
     def __init__(self, especificacion, herramientas_adk):
         self._especificacion = especificacion
         self._herramientas_adk = herramientas_adk
+        config_llm = especificacion.parametros.get("llm") or {}
+        base_url = config_llm.get("base_url", "")
+        modelo = config_llm.get("modelo", "")
+        if base_url and modelo.startswith("ollama/"):
+            os.environ["OLLAMA_API_BASE"] = base_url
 
     def leer_prompt(self, rol):
         """Lee el prompt del fichero prompts/<rol>.txt."""
@@ -47,7 +54,7 @@ class RazonadorLLM:
         config_llm = self._especificacion.parametros.get("llm") or {}
         modelo = config_llm.get("modelo", "gemini-2.0-flash")
 
-        return modelo.removeprefix("ollama/")
+        return modelo
 
     async def razonar(self, llm_agent, alerta, rol_especialista):
         """
@@ -89,7 +96,7 @@ class RazonadorLLM:
             if evento.is_final_response() and evento.content and evento.content.parts:
                 respuesta_texto = evento.content.parts[0].text or ""
 
-        logger.info(f"[{llm_agent.name.upper()}] Respuesta del LLM: {respuesta_texto[:200]}")
+        logger.info("[%s] Respuesta LLM: %s", llm_agent.name.upper(), respuesta_texto or "(sin respuesta de texto)")
 
         try:
             texto_limpio = (
@@ -105,9 +112,9 @@ class RazonadorLLM:
             datos = {}
 
         return InformeActuacion(
-            rol=rol_especialista,
+            rol=rol_especialista or RolEspecialista.MUNICIPAL,
             completado=bool(datos.get("completado", True)),
             acciones_realizadas=datos.get("acciones_realizadas") or [],
             recursos_empleados=datos.get("recursos_empleados") or [],
-            observaciones=datos.get("observaciones") or datos.get("detalle") or respuesta_texto[:200],
+            observaciones=datos.get("observaciones") or datos.get("detalle") or respuesta_texto,
         )

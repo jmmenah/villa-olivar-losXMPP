@@ -21,7 +21,7 @@ from contrato.alerta_emergencia import AlertaEmergencia
 from contrato.informe_actuacion import InformeActuacion
 from contrato.informe_resolucion import InformeResolucion
 from contrato.traza import EventoTraza, RolAgente, VisibilidadAgente
-from contrato.tipos import EstadoFinal, Prioridad, TipoEmergencia
+from contrato.tipos import EstadoFinal, Prioridad, RolEspecialista, TipoEmergencia
 from herramientas.herramientas_centralita import herramientas_centralita
 
 logger = logging.getLogger(__name__)
@@ -32,15 +32,20 @@ class AgenteCentralita(BaseAgenteA2A):
     def __init__(self, especificacion):
         super().__init__(especificacion)
         self._razonador = RazonadorLLM(especificacion, herramientas_centralita)
-        self._llm = LlmAgent(
-            name="centralita_villa_olivar",
-            instruction=self._razonador.leer_prompt("centralita"),
-            tools=herramientas_centralita,
-            model=self._razonador.configurar_modelo(),
-        )
+        self._llm: Optional[LlmAgent] = None
         self._urls_privados: dict = especificacion.parametros.get("privados") or {}
         self._urls_publicos: dict = especificacion.parametros.get("publicos_propios") or {}
         self._cliente_registro: Optional[ClienteRegistro] = None
+
+    def _llm_agente(self) -> LlmAgent:
+        if self._llm is None:
+            self._llm = LlmAgent(
+                name="centralita_villa_olivar",
+                instruction=self._razonador.leer_prompt("centralita"),
+                tools=herramientas_centralita,
+                model=self._razonador.configurar_modelo(),
+            )
+        return self._llm
 
     async def arrancar(self) -> None:
         await super().arrancar()
@@ -62,6 +67,8 @@ class AgenteCentralita(BaseAgenteA2A):
                     url_agent_card=f"{url}/.well-known/agent.json",
                 )
                 await self._cliente_registro.arrancar_heartbeats()
+            except asyncio.CancelledError:
+                raise
             except Exception:
                 logger.exception("[CENTRALITA] Registro REST no disponible; el agente sigue operativo.")
 
@@ -108,17 +115,23 @@ class AgenteCentralita(BaseAgenteA2A):
         traza = []
         ahora = lambda: datetime.now(timezone.utc)
 
+        logger.info(
+            "[CENTRALITA] ► Alerta recibida | hito=%s | %s",
+            alerta.hito_evaluado or "-",
+            alerta.texto,
+        )
+
         traza.append(EventoTraza(
             instante=ahora(),
             agente_id=self.especificacion.identificador,
             rol=RolAgente.CENTRALITA,
             visibilidad=VisibilidadAgente.PUBLICO,
             accion="recibir_alerta",
-            detalle=f"Alerta recibida: {alerta.texto[:120]}",
+            detalle=f"Alerta recibida: {alerta.texto}",
         ))
 
         # Pedimos al LLM que clasifique la emergencia y decida a qué servicios avisar
-        clasificacion = await self._razonador.razonar(self._llm, alerta, None)
+        clasificacion = await self._razonador.razonar(self._llm_agente(), alerta, None)
         respuesta_texto = clasificacion.observaciones or ""
 
         try:
@@ -141,6 +154,13 @@ class AgenteCentralita(BaseAgenteA2A):
             prioridad = Prioridad.MEDIA
 
         servicios = datos_clas.get("servicios") or list({**self._urls_privados, **self._urls_publicos}.keys())
+
+        logger.info(
+            "[CENTRALITA] ◆ Clasificación | tipo=%s | prioridad=%s | servicios=%s",
+            tipo_emergencia.value,
+            prioridad.value,
+            servicios,
+        )
 
         traza.append(EventoTraza(
             instante=ahora(),
@@ -187,6 +207,13 @@ class AgenteCentralita(BaseAgenteA2A):
             f"{inf.rol}: {'OK' if inf.completado else 'FALLO'}"
             for inf in informes
         ) or "Emergencia gestionada sin informes de especialistas."
+
+        logger.info(
+            "[CENTRALITA] ◄ Resolución | estado=%s | especialistas=%d | %s",
+            estado_final.value,
+            len(informes),
+            resumen,
+        )
 
         traza.append(EventoTraza(
             instante=ahora(),
@@ -237,6 +264,7 @@ class AgenteCentralita(BaseAgenteA2A):
 
     async def _enviar_tarea_a2a(self, servicio, url, payload, traza):
         """Manda una tarea A2A a un especialista y devuelve su InformeActuacion."""
+        logger.info("[CENTRALITA] → Despachando a '%s' en %s", servicio, url)
         ahora = lambda: datetime.now(timezone.utc)
         cuerpo_rpc = {
             "jsonrpc": "2.0",
@@ -260,7 +288,26 @@ class AgenteCentralita(BaseAgenteA2A):
                     None,
                 )
                 if parte:
-                    informe = InformeActuacion.model_validate(parte["data"])
+                    datos_parte = parte["data"]
+                    try:
+                        resolucion = InformeResolucion.model_validate(datos_parte)
+                        if resolucion.informes_especialistas:
+                            informe = resolucion.informes_especialistas[0]
+                        else:
+                            rol = RolEspecialista(servicio) if servicio in [e.value for e in RolEspecialista] else RolEspecialista.MUNICIPAL
+                            informe = InformeActuacion(
+                                rol=rol,
+                                completado=resolucion.estado_final == EstadoFinal.RESUELTA,
+                                observaciones=resolucion.resumen,
+                            )
+                    except Exception:
+                        informe = InformeActuacion.model_validate(datos_parte)
+                    logger.info(
+                        "[CENTRALITA] ← %s respondió | completado=%s | %s",
+                        servicio,
+                        informe.completado,
+                        informe.observaciones or "",
+                    )
                     traza.append(EventoTraza(
                         instante=ahora(),
                         agente_id=servicio,

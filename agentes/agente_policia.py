@@ -6,6 +6,7 @@ Grupo: LosXMPP
 """
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 from google.adk.agents import LlmAgent
 
@@ -26,12 +27,17 @@ class AgentePolicia(BaseAgenteA2A):
     def __init__(self, especificacion):
         super().__init__(especificacion)
         self._razonador = RazonadorLLM(especificacion, herramientas_policia)
-        self._llm = LlmAgent(
-            name="policia_villa_olivar",
-            instruction=self._razonador.leer_prompt("policia"),
-            tools=herramientas_policia,
-            model=self._razonador.configurar_modelo(),
-        )
+        self._llm: Optional[LlmAgent] = None
+
+    def _llm_agente(self) -> LlmAgent:
+        if self._llm is None:
+            self._llm = LlmAgent(
+                name="policia_villa_olivar",
+                instruction=self._razonador.leer_prompt("policia"),
+                tools=herramientas_policia,
+                model=self._razonador.configurar_modelo(),
+            )
+        return self._llm
 
     def construir_agent_card(self):
         return AgentCard(
@@ -62,7 +68,9 @@ class AgentePolicia(BaseAgenteA2A):
         )
 
     async def manejar_alerta(self, alerta):
-        actuacion = await self._razonador.razonar(self._llm, alerta, RolEspecialista.POLICIA)
+        logger.info("[POLICIA] ► Alerta recibida | hito=%s | %s", alerta.hito_evaluado or "-", alerta.texto)
+        actuacion = await self._razonador.razonar(self._llm_agente(), alerta, RolEspecialista.POLICIA)
+        logger.info("[POLICIA] ◄ Informe | completado=%s | %s", actuacion.completado, actuacion.observaciones or "")
         return InformeResolucion(
             id_emergencia=alerta.id_emergencia,
             tipo_emergencia=TipoEmergencia.OTRO,
