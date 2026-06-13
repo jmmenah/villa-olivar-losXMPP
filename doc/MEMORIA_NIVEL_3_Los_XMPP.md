@@ -47,6 +47,11 @@ El problema aborda la creación de un sistema de coordinación de emergencias pa
 * **Recursos gestionados:** Lógica de dominio, servidor HTTP (para recibir `tasks/send`), y control de estado de la tarea en ejecución.
 * **Dependencias e Información necesaria:** Dependen de la Centralita (u otro especialista público) para recibir la invocación de la tarea con los parámetros de la emergencia.
 
+**Decisión de Visibilidad (Pública vs Privada):**
+Según la regla de diseño definida para el Nivel 3, se ha determinado la siguiente topología de visibilidad:
+* **Agentes Públicos:** Bomberos y Sanitario. **Justificación:** Son servicios de respuesta crítica que a menudo requieren apoyo inter-municipal. Exponerlos en el registro REST permite la cooperación cruzada si la Centralita de otro grupo se ve desbordada y necesita asistencia externa inmediata.
+* **Agentes Privados:** Policía y Servicios Municipales. **Justificación:** Operan bajo una jurisdicción estrictamente local. La gestión del tráfico o los cortes de suministro son competencias exclusivas del municipio, por lo que la Centralita gestiona estas peticiones internamente sin exponerlos al ecosistema global.
+
 #### 4.3. Registro Central (Infraestructura, no agente)
 * **Propósito:** Actuar como directorio (Páginas Amarillas) en `sinbad2.ujaen.es:8020`.
 * **Información necesaria:** Requiere que todos los agentes públicos le envíen peticiones POST para darse de alta (con su tarjeta de agente) y *heartbeats* periódicos para mantener su presencia activa.
@@ -66,13 +71,21 @@ El problema aborda la creación de un sistema de coordinación de emergencias pa
 **Justificación de tipos y Concurrencia:**
 En la arquitectura A2A del Nivel 3, el patrón de comportamientos cíclicos de SPADE se sustituye por el modelo asíncrono de manejo de peticiones de `aiohttp`. La concurrencia viene garantizada por el bucle de eventos (`asyncio`), permitiendo a la Centralita atender múltiples llamadas HTTP `tasks/get` mientras su LLM sigue procesando la lógica de la emergencia en un hilo o corrutina separada.
 
+**Evolución del Razonamiento y Comportamientos (Nivel 1 y 2):**
+* **Nivel 1 (SPADE FIPA):** El razonamiento era estrictamente determinista y reactivo. Se utilizaron comportamientos `CyclicBehaviour` para la escucha constante del bus XMPP y `FSMBehaviour` (Máquinas de Estados Finitos) para controlar el ciclo de vida de la emergencia (Espera -> Despacho -> Seguimiento -> Cierre).
+* **Nivel 2 (MCP / ADK + SPADE-LLM):** Se delegó el razonamiento a un LLM (`llm_chat()`). Los agentes dejaron de parsear parámetros de forma rígida; en su lugar, utilizaban comprensión del lenguaje natural instruida por `prompts/{rol}.txt`. A través del Agent Development Kit (ADK), el LLM decidía qué `FunctionTool` ejecutar de la capa lógica para resolver la emergencia, actuando el agente SPADE como mero puente de comunicaciones.
+
 ---
 
 ## FASE DE DISEÑO
 
 ### 6. Arquitectura del sistema
 
-La arquitectura transiciona a un modelo federado, con una **Etapa de Descubrimiento (Registro REST)** y una **Etapa de Ejecución (Punto a Punto HTTP)**.
+**Arquitectura en Niveles Previos:**
+* **Nivel 1 (XMPP/FIPA):** Topología en estrella puramente centralizada. Todos los agentes (nodos) dependían del servidor Prosody (`localhost:5222`) para rutear la mensajería FIPA-ACL.
+* **Nivel 2 (Capa Cognitiva):** Conservando el bus XMPP, se insertó una capa cognitiva intermedia donde los agentes se comunicaban asíncronamente con la API del LLM (ej. Ollama en `localhost:11434`), aislando la toma de decisiones complejas de la ejecución de herramientas.
+
+La arquitectura actual transiciona a un modelo federado, con una **Etapa de Descubrimiento (Registro REST)** y una **Etapa de Ejecución (Punto a Punto HTTP)**.
 
 ```mermaid
 graph TD
@@ -134,6 +147,15 @@ La comunicación en la etapa de ejecución abandona XMPP/FIPA-ACL por el **Proto
 | **Centralita** | **Especialista** | `tasks/get` | `{"task_id": "12345"}` | Consultar el estado y/o resultado de la tarea (`pending`, `completed`). |
 | **Centralita** | **Especialista** | `tasks/sendSubscribe` | `{"task": {...}, "webhook": "url_centralita"}` | Delegar tarea y suscribirse a notificaciones de finalización. |
 | **Centralita** | **Especialista** | `tasks/cancel` | `{"task_id": "12345"}` | Abortar una emergencia en curso. |
+
+**Protocolo FIPA-ACL (Niveles 1 y 2)**
+| Emisor | Receptor | Performativa FIPA | Contenido | Propósito |
+|:---|:---|:---|:---|:---|
+| Supervisor | Centralita | `REQUEST` | JSON (Alerta) | Inyectar una alerta de emergencia simulada en el sistema. |
+| Centralita | Especialista | `CFP` | JSON | Petición (*Call For Proposal*) para buscar especialistas disponibles. |
+| Especialista | Centralita | `PROPOSE` / `REFUSE` | JSON | Respuesta de disponibilidad al Contract Net. |
+| Centralita | Especialista | `ACCEPT-PROPOSAL` | JSON | Asignación en firme de la tarea al especialista. |
+| Especialista | Centralita | `INFORM` | JSON | Devolución del `InformeActuacion` tras finalizar el trabajo. |
 
 ---
 
@@ -198,6 +220,27 @@ sequenceDiagram
     Note over B1: B1 ejecuta lógica ADK y LLM
 ```
 
+#### 8.3. Cooperación cruzada con grupo externo (Nivel 3)
+Flujo donde la Centralita delega una tarea a un especialista de otro grupo mediante el Registro REST.
+
+```mermaid
+sequenceDiagram
+    participant CL as Centralita (Local)
+    participant R as Registro REST
+    participant BE as Bomberos (Grupo Externo)
+
+    Note over CL: Emergencia sobrepasa<br>capacidad local
+    CL->>R: GET /agents?role=bomberos
+    R-->>CL: 200 OK (Devuelve AgentCard Grupo Externo)
+    
+    CL->>BE: POST (tasks/send) {"task": "apoyo_extincion"}
+    BE-->>CL: 200 OK (task_id: EXT-99)
+    
+    Note over CL, BE: Polling asíncrono
+    CL->>BE: POST (tasks/get) {"task_id": "EXT-99"}
+    BE-->>CL: {"status": "completed"}
+```
+
 ---
 
 ### 9. Ontología y validación
@@ -252,3 +295,34 @@ A diferencia del Nivel 1 donde se usaban interfaces gráficas centralizadas, el 
 
 #### 11.2. Monitorización y Trazabilidad (Trazas Live)
 El archivo `trazas-live.html` (o equivalente actualizado en `tests/` o herramientas externas como cURL/Postman) actúa como auditor del sistema. Observa los logs estructurados y permite ver las transiciones del Contract Net, detallando qué LLM tomó cada decisión y qué *AgentCard* se resolvió en la federación. Todo registro de acciones y fallos de validación Pydantic se escribe en el *stream* de consola para su depuración en los laboratorios.
+
+---
+
+### 12. Despliegue en el Laboratorio (Nivel 3)
+El despliegue físico del sistema A2A en el aula se orquesta a través del archivo `config.yaml`, que actúa como fuente única de verdad para la red y el LLM:
+* **Topología de Red:** Los agentes públicos exponen sus servidores HTTP (`aiohttp`) en la IP local del PC de laboratorio configurada en `a2a.host_por_defecto`. Los agentes privados escuchan estrictamente en `127.0.0.1` (`a2a.host_privados`).
+* **LLM Activo:** Se ha configurado el uso de Ollama Servidor mediante la directiva `llm.perfil_activo: "ollama_servidor"`, balanceando entre privacidad de datos y equidad de rendimiento.
+* **Registro Central:** El alta se realiza en `sinbad2.ujaen.es:8020` de forma transparente al arranque. Si el sistema se levanta en un entorno doméstico, se modifica el perfil a `docker` para que apunte al contenedor de infraestructura local.
+
+### 13. Mapeo Conceptual Transversal FIPA → MCP → A2A
+La siguiente tabla ilustra cómo los conceptos fundamentales de los sistemas multiagente se han adaptado a los tres paradigmas estudiados:
+
+| Concepto | Nivel 1: FIPA-ACL | Nivel 2: MCP / ADK | Nivel 3: A2A |
+|:---|:---|:---|:---|
+| **Unidad de Funcionalidad** | `Behaviour` (Cyclic, FSM) | `FunctionTool` (Python puro) | Servicio Web / Herramienta REST |
+| **Transporte de Mensajes** | XMPP (Prosody) | XMPP (Prosody) | HTTP/REST Punto a Punto |
+| **Intención / Acción** | Performativa FIPA (ej. `REQUEST`) | Inferencia del Modelo (Prompt) | Método JSON-RPC (`tasks/send`) |
+| **Descubrimiento** | Directorio estático o P2P | Directorio estático | Páginas Amarillas (Directorio REST) |
+| **Validación de Datos** | Manual / Custom | `Structured Outputs` | Esquemas Pydantic interceptados |
+
+### 14. Fase de Reflexión y Trazabilidad
+
+#### 14.1. Lecciones Aprendidas y Dificultades
+A lo largo del proyecto, la transición entre arquitecturas ha evidenciado ventajas y retos:
+* **Migración a LLM (N1 a N2):** La principal dificultad fue el manejo de las alucinaciones y asegurar que el formato de salida fuera un JSON analizable. Se aprendió la importancia del *prompt engineering* y de forzar el tipado estricto.
+* **Descentralización (N2 a N3):** Eliminar el cuello de botella del servidor XMPP aumentó la complejidad en el manejo de timeouts y peticiones asíncronas HTTP, pero aportó una flexibilidad fundamental para el descubrimiento dinámico.
+
+#### 14.2. Trazabilidad de la Implementación
+En relación al código desarrollado en el repositorio (rama `desarrollo-nivel3`), el grupo ha alcanzado el **Hito 1** de implementación:
+* **Nivel 1 y 2:** Implementación completa.
+* **Nivel 3:** Se ha integrado el esqueleto base, configurado `agents.yaml` y superado con éxito las pruebas unitarias hasta el hito indicado (`test_hito1_centralita_operativa`), verificando la conexión de la Centralita pública y el ciclo de vida local. El resto de interacciones documentadas reflejan el diseño teórico propuesto para escalar el sistema.
