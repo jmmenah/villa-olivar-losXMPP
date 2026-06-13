@@ -1,43 +1,43 @@
-"""Infraestructura común y tabla resumen de la serie de validación del supervisor.
+"""Tabla resumen e indicaciones de corrección de la batería del alumno.
 
-Este conftest se aplica a todos los tests del proyecto Villa Olivar
-y cumple dos funciones, replicando el diseño pedagógico aplicado al
-supervisor del proyecto TicTacToe (`tests/conftest.py` de esa
-práctica):
+Este conftest se aplica a todos los tests del proyecto: los del
+profesor en ``tests/profesor/`` y los que el grupo añada en otras
+carpetas de ``tests/``. Adapta el diseño pedagógico de la rama
+hermana ``agente-profesor-emergencias-nivel3`` (donde el supervisor
+lo usa para sus propias series de validación) a las necesidades
+del alumno: el cuerpo del run muestra una línea por test gracias a
+``--tb=line`` (declarado en ``pytest.ini``) y este conftest añade
+al final una tabla resumen por bloque con indicaciones accionables
+para cada incidencia, de modo que la salida no quede sepultada por
+los tracebacks largos de ``httpx``/``aiohttp``.
 
-1. **Higiene de la base de datos de integración.** Elimina, antes de
-   cada sesión, los residuos SQLite que una ejecución interrumpida
-   de forma brusca pudo dejar a medias (``*.db-journal``,
-   ``*.db-wal``, ``*.db-shm``), evitando fallos en cascada como
-   ``database is locked``.
+Funcionalidades:
 
-2. **Tratamiento de errores y tabla resumen final.** La serie de
-   validación del supervisor tiene muchos tests y la salida estándar
-   de pytest resulta difícil de interpretar de un vistazo. Estos
-   *hooks* añaden:
+1. **Tolerancia a la interrupción.** Cada test seleccionado se
+   pre-registra en estado ``PEND`` (pendiente) en
+   ``pytest_collection_finish``. Si la sesión termina antes de
+   tiempo (``Ctrl+C``, error de colección), los tests que no
+   llegaron a ejecutarse quedan reflejados como ``PEND`` en lugar
+   de desaparecer sin dejar rastro.
 
-   * **Tolerancia a la interrupción.** Cada test seleccionado se
-     pre-registra en estado ``PEND`` (pendiente) en
-     ``pytest_collection_finish``. Si la sesión termina antes de
-     tiempo (``Ctrl+C``, error de colección, aborto del intérprete),
-     los tests que no llegaron a ejecutarse quedan reflejados como
-     ``PEND`` en lugar de desaparecer sin dejar rastro.
-   * **Tabla resumen por bloques.** Al cierre de la sesión,
-     ``pytest_terminal_summary`` imprime una tabla con una fila por
-     **bloque** (cada fichero de test es un bloque) y columnas que
-     suman los tests correctos, los que han tenido incidencias y los
-     omitidos. Una fila final agrega los totales de la serie.
-   * **Indicaciones de corrección.** Si algún bloque presenta
-     incidencias, se imprime un detalle por test problemático con
-     pasos concretos para diagnosticarlas y resolverlas, adaptados
-     a los errores frecuentes del Nivel 3 del supervisor (registro
-     REST no accesible, Centralita HTTP no alcanzable, fichero
-     SQLite bloqueado, etc.).
+2. **Tabla resumen por bloques.** Al cierre de la sesión,
+   ``pytest_terminal_summary`` imprime una tabla con una fila por
+   **bloque** (cada fichero de test es un bloque) y columnas que
+   suman tests correctos, con incidencia y omitidos. Una fila
+   final agrega los totales de la serie.
+
+3. **Indicaciones de corrección.** Si algún bloque presenta
+   incidencias, se imprime un detalle por test problemático con
+   pasos concretos para diagnosticarlas, adaptados a los errores
+   frecuentes del alumno: Centralita no arrancada, bloque
+   ``evaluacion:`` sin descomentar en ``config/config.yaml``,
+   agente del grupo que no devuelve ``InformeResolucion`` válido,
+   etc.
 
 Los errores de un test no abortan la sesión: pytest continúa con
 el resto y la tabla final recoge todos los resultados.
 """
-import os
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -45,54 +45,17 @@ import pytest
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  Higiene de la base de datos de integración
-# ═══════════════════════════════════════════════════════════════════
-#
-# Los tests de integración del supervisor del profesor reutilizan
-# un único fichero SQLite bajo ``data/`` para no contaminar las
-# bases de datos de producción del modo consulta (``data/supervisor.db``).
-# Si una ejecución previa fue interrumpida (por ejemplo con SIGKILL
-# o al cerrar el terminal), SQLite puede dejar un fichero
-# ``*.db-journal`` con una transacción a medias que bloquea toda
-# escritura posterior hasta su eliminación. Este fixture garantiza
-# que la sesión arranca siempre desde un estado limpio.
-
-# Ruta del fichero SQLite usado por los tests de integración del
-# supervisor. Debe coincidir con la constante que se declare en
-# ``tests/agente_profesor/test_integracion_*.py``.
-_RUTA_DB_INTEGRACION = "data/integracion.db"
-
-
-@pytest.fixture(scope="session", autouse=True)
-def limpiar_db_integracion_al_inicio():
-    """Elimina residuos de la BD de integración antes de cada sesión.
-
-    Solo afecta a los ficheros de tests de integración; las bases
-    de datos de producción (``data/supervisor.db``) no se tocan.
-    """
-    for sufijo in ("", "-journal", "-wal", "-shm"):
-        fichero = _RUTA_DB_INTEGRACION + sufijo
-        if os.path.exists(fichero):
-            try:
-                os.remove(fichero)
-            except OSError:
-                pass
-    yield
-
-
-# ═══════════════════════════════════════════════════════════════════
 #  Estado compartido para la tabla resumen final
 # ═══════════════════════════════════════════════════════════════════
 
 # Estado de un test que pytest ha seleccionado pero todavía no ha
-# llegado a ejecutar. Si la sesión termina antes de emitir su informe,
-# el test conserva este estado y queda reflejado como pendiente.
+# llegado a ejecutar. Si la sesión termina antes de emitir su
+# informe, el test conserva este estado y queda reflejado como
+# pendiente.
 ESTADO_PENDIENTE = "PEND"
 
-# Clasificación de cada estado en una de las tres columnas de la tabla.
-#   correctos    → el test pasó.
-#   incidencias  → el test falló, dio error de accesorio o no se ejecutó.
-#   omitidos     → el test se saltó por una precondición no cumplida.
+# Clasificación de cada estado en una de las tres columnas de la
+# tabla resumen.
 _ESTADOS_CORRECTOS = frozenset({"PASS"})
 _ESTADOS_INCIDENCIA = frozenset({"FAIL", "ERROR", ESTADO_PENDIENTE})
 _ESTADOS_OMITIDO = frozenset({"SKIP", "XFAIL"})
@@ -100,14 +63,7 @@ _ESTADOS_OMITIDO = frozenset({"SKIP", "XFAIL"})
 
 @dataclass
 class _ResumenTest:
-    """Registro de un test para la tabla resumen final.
-
-    El campo ``nombre`` guarda el nodeid de pytest (útil para volver
-    a lanzar el test de forma puntual). El campo ``grupo`` identifica
-    el bloque temático —el fichero de test— al que pertenece. El
-    campo ``motivo`` lleva el tipo de excepción y el mensaje cuando
-    hubo incidencia.
-    """
+    """Registro de un test para la tabla resumen final."""
 
     nombre: str
     estado: str
@@ -117,11 +73,7 @@ class _ResumenTest:
 
 @dataclass
 class _EstadoSesion:
-    """Estado agregado de la sesión de pytest para la tabla resumen.
-
-    Se mantiene como variable a nivel de módulo para que los hooks
-    lo consulten y lo actualicen sin pasarlo por argumentos.
-    """
+    """Estado agregado de la sesión de pytest para la tabla resumen."""
 
     resultados: list = field(default_factory=list)
 
@@ -134,8 +86,7 @@ def _grupo_legible(item) -> str:
 
     Se construye a partir del nombre del fichero de test: se quita
     el prefijo ``test_``, se sustituyen los guiones bajos por
-    espacios y se pone la primera letra en mayúscula. Así la tabla
-    agrupa los tests por fichero con un encabezado legible.
+    espacios y se pone la primera letra en mayúscula.
     """
     ruta = getattr(item, "fspath", None) or getattr(item, "path", None)
     nombre_fichero = Path(str(ruta)).stem if ruta else "desconocido"
@@ -150,11 +101,7 @@ def _grupo_legible(item) -> str:
 
 
 def _extraer_motivo_skip(report) -> str:
-    """Extrae el motivo de un informe ``skipped`` para la tabla.
-
-    El informe de pytest guarda el motivo como tupla
-    ``(fichero, línea, motivo)`` o como atributo ``wasxfail``.
-    """
+    """Extrae el motivo de un informe ``skipped`` para la tabla."""
     motivo = ""
     if hasattr(report, "wasxfail") and report.wasxfail:
         motivo = str(report.wasxfail)
@@ -168,12 +115,7 @@ def _extraer_motivo_skip(report) -> str:
 def _registrar_resultado(
     nodeid: str, estado: str, grupo: str, motivo: str,
 ) -> None:
-    """Inserta o actualiza el registro de un test en el estado de sesión.
-
-    Si el test ya estaba registrado (por ejemplo, pre-registrado como
-    ``PEND`` o con un fallo previo de accesorio), se actualiza su
-    estado y su motivo en lugar de duplicar la entrada.
-    """
+    """Inserta o actualiza el registro de un test en el estado de sesión."""
     existente = next(
         (r for r in _ESTADO_SESION.resultados if r.nombre == nodeid),
         None,
@@ -197,16 +139,7 @@ def _registrar_resultado(
 # ═══════════════════════════════════════════════════════════════════
 
 def pytest_collection_finish(session) -> None:
-    """Pre-registra cada test seleccionado en estado ``PEND``.
-
-    Se ejecuta cuando ``session.items`` ya contiene la lista
-    definitiva de tests que pytest va a ejecutar (filtrada por
-    ``-m``, ``-k`` y rutas). Conforme ``pytest_runtest_makereport``
-    recibe los informes, cada registro se actualiza a su estado
-    real. Los tests que no lleguen a ejecutarse conservan ``PEND``,
-    lo que deja constancia en la tabla resumen de qué quedó sin
-    ejecutar.
-    """
+    """Pre-registra cada test seleccionado en estado ``PEND``."""
     for item in session.items:
         ya_registrado = any(
             registro.nombre == item.nodeid
@@ -223,14 +156,7 @@ def pytest_collection_finish(session) -> None:
 
 
 def pytest_collectreport(report) -> None:
-    """Registra como incidencia los ficheros que fallan al recolectarse.
-
-    Si un fichero de test no se puede importar (dependencia ausente,
-    error de sintaxis, fallo en el módulo), pytest emite un informe
-    de colección con error. Sin este hook, ese fichero no aparecería
-    en la tabla resumen. Aquí se registra como un bloque con una
-    incidencia de tipo ``ERROR`` para que quede visible.
-    """
+    """Registra como incidencia los ficheros que fallan al recolectarse."""
     if report.failed:
         ruta = str(report.fspath) if report.fspath else report.nodeid
         nombre_fichero = Path(ruta).stem or "desconocido"
@@ -250,21 +176,7 @@ def pytest_collectreport(report) -> None:
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
-    """Captura el resultado de cada fase de cada test.
-
-    Es un hook envolvente (``hookwrapper=True``): deja que pytest
-    construya el ``TestReport`` con normalidad y luego lo posprocesa
-    para actualizar la tabla resumen. Se distinguen las fases:
-
-    * ``setup``  → un fallo aquí es un ``ERROR`` de accesorio; un
-      salto es un ``SKIP``.
-    * ``call``   → un fallo es ``FAIL``; un salto, ``SKIP`` o
-      ``XFAIL``.
-
-    El estado de la fase ``call`` prevalece sobre el de ``setup``
-    cuando ambos producen información (un test que pasa el setup y
-    luego falla figura como ``FAIL``).
-    """
+    """Captura el resultado de cada fase de cada test."""
     salida = yield
     report = salida.get_result()
 
@@ -309,79 +221,50 @@ def pytest_runtest_makereport(item, call):
 def _pasos_recuperacion(estado: str, motivo: str) -> list:
     """Devuelve los pasos sugeridos para diagnosticar una incidencia.
 
-    El estado y el motivo se inspeccionan con coincidencias textuales
-    sobre los errores frecuentes de este proyecto en el Nivel 3
-    (registro REST no accesible, Centralita HTTP no alcanzable, base
-    de datos bloqueada, puerto ocupado, dependencias ausentes, etc.).
-    Cada rama devuelve una lista de pasos accionables que se imprimen
-    bajo el test en el bloque «Detalle de incidencias».
+    Las ramas se inspeccionan con coincidencias textuales sobre los
+    errores frecuentes del alumno en la rama ``examen-alumno``:
+    sistema multiagente no arrancado, bloque ``evaluacion:`` sin
+    descomentar, agente del grupo con respuesta inválida, etc.
     """
     texto = (motivo or "").lower()
     pasos: list = []
 
     if estado == ESTADO_PENDIENTE:
         pasos = [
-            "El test estaba seleccionado pero nunca llegó a ejecutarse.",
+            "El test estaba seleccionado pero nunca llegó a "
+            "ejecutarse.",
             "Causa habitual: la sesión se interrumpió (Ctrl+C) o un "
             "fallo previo abortó el intérprete.",
-            "Para aislarlo, relanzarlo por su nodeid: "
-            "pytest <ruta>::<Clase>::<test> -v",
-        ]
-    elif "database is locked" in texto or "db-journal" in texto:
-        pasos = [
-            "La base de datos SQLite quedó bloqueada por una sesión "
-            "anterior interrumpida.",
-            "Eliminar los ficheros residuales: "
-            "rm -f data/*.db data/*.db-*",
-            "Volver a lanzar la serie de validación: el fixture de "
-            "sesión limpia data/integracion.db automáticamente al "
-            "arrancar.",
-        ]
-    elif "errno 48" in texto or "address already in use" in texto:
-        pasos = [
-            "Un proceso anterior sigue escuchando en el puerto del "
-            "panel web del supervisor (10100 por defecto).",
-            "Identificarlo: lsof -nP -iTCP:10100 -sTCP:LISTEN",
-            "Terminarlo: kill -9 <PID> y relanzar la serie de "
-            "validación.",
-        ]
-    elif "modulenotfounderror" in texto or "importerror" in texto:
-        pasos = [
-            "Falta una dependencia o pytest no se ejecuta desde la "
-            "raíz del proyecto.",
-            "Reinstalar dependencias: pip install -r requirements.txt",
-            "Comprobar que pytest se lanza desde el directorio que "
-            "contiene agente_profesor/, profesor_main.py y "
-            "config/config.yaml.",
-            "Si el test importa de `contrato/`, asegurarse de que la "
-            "rama `evaluacion-profesor` está fusionada en tu árbol.",
+            "Para aislarlo, relanzarlo por su nodeid con traza "
+            "completa: pytest --tb=long <ruta>::<Clase>::<test>",
         ]
     elif (
-        "registro rest" in texto
-        and ("no accesible" in texto or "no responde" in texto)
+        "connecterror" in texto
+        or "connection refused" in texto
+        or "all connection attempts failed" in texto
     ):
         pasos = [
-            "El test necesita el registro REST de agentes y el del "
-            "perfil activo no respondió, así que se ha omitido.",
-            "Perfil 'docker': levantar la pila Docker del repositorio "
-            "ssmmaa-infraestructura (registro REST en el puerto "
-            "declarado por config/config.yaml).",
-            "Perfil 'servidor': comprobar conectividad con la red "
-            "del laboratorio o VPN.",
-            "Si no se necesita ejecutar integración, esta omisión "
-            "es esperada: usar pytest -m \"not integration\".",
+            "El sistema multiagente del grupo no está arrancado en "
+            "la URL declarada, o la URL declarada no coincide con "
+            "la del agente.",
+            "Comprobar que `python main.py` está corriendo en otra "
+            "terminal.",
+            "Verificar la coherencia entre `config/agents.yaml` "
+            "(puerto de cada agente) y el bloque `evaluacion:` de "
+            "`config/config.yaml` (URL declarada para las pruebas).",
+            "Comprobar manualmente con curl: "
+            "curl http://localhost:8110/.well-known/agent.json",
         ]
-    elif (
-        "centralita" in texto
-        and ("no alcanzable" in texto or "no responde" in texto)
-    ):
+    elif "timeout" in texto or "timed out" in texto:
         pasos = [
-            "El test esperaba alcanzar la Centralita pública A2A de "
-            "un grupo y no la encontró.",
-            "Verificar que el grupo está registrado en el registro "
-            "REST con url_a2a apuntando a un servidor HTTP en marcha.",
-            "Comprobar manualmente: "
-            "curl -s http://<ip>:<puerto>/.well-known/agent.json",
+            "Una operación HTTP superó el tiempo de espera.",
+            "Si es por el LLM, comprobar el perfil activo en "
+            "`config/config.yaml` (`llm.perfil_activo`) y que el "
+            "modelo está descargado (`make pull-modelo` en el repo "
+            "de infraestructura).",
+            "Relanzar el test aislado con traza completa para ver "
+            "dónde se bloquea: "
+            "pytest --tb=long <ruta>::<Clase>::<test>",
         ]
     elif (
         "task" in texto
@@ -390,33 +273,51 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
         pasos = [
             "Una Task A2A terminó en estado 'failed' o 'rejected' "
             "cuando se esperaba 'completed'.",
-            "Revisar el log del agente que procesó la Task para ver "
-            "el motivo (clasificación errónea, esquema inválido, etc.).",
-            "Relanzar el test aislado con traza completa: "
-            "pytest --tb=long <ruta>::<Clase>::<test>",
+            "Revisar el log del agente que procesó la Task: el "
+            "agente puede estar rechazando la alerta por validación "
+            "Pydantic, clasificación errónea o error interno.",
+            "El cuerpo de error suele venir en el campo "
+            "status.message de la respuesta JSON-RPC.",
         ]
-    elif "connection refused" in texto or "connectionrefusederror" in texto:
+    elif (
+        "informe" in texto
+        and ("none" in texto or "no se localizó" in texto)
+    ):
         pasos = [
-            "No se pudo conectar con un servicio HTTP (registro REST, "
-            "Centralita o panel del supervisor).",
-            "Verificar el perfil activo en config/config.yaml "
-            "(perfil_registro_activo) y la disponibilidad real del "
-            "servicio en la URL declarada por ese perfil.",
+            "La Task completó pero no se encontró un "
+            "`InformeResolucion` válido en `artifacts[].parts[]`.",
+            "Verificar que el agente emite el informe como DataPart "
+            "(type: data) y que el JSON respeta el esquema Pydantic "
+            "de `contrato/informe_resolucion.py`.",
+            "El campo `tipo_emergencia` es la marca distintiva que "
+            "el cliente usa para localizar el informe entre las "
+            "partes.",
         ]
-    elif "timeout" in texto or "timed out" in texto:
+    elif "validationerror" in texto or "pydantic" in texto:
         pasos = [
-            "Una operación superó el tiempo de espera configurado.",
-            "Si es un test de integración, el servidor A2A puede "
-            "estar lento o saturado: reintentar la prueba aislada.",
-            "Relanzar con traza completa para ver dónde se bloquea: "
-            "pytest --tb=long <ruta>::<Clase>::<test>",
+            "Una estructura no respeta el contrato Pydantic.",
+            "El mensaje detalla el campo concreto: el agente debe "
+            "ajustar su salida al modelo afectado en `contrato/`.",
+            "Atender especialmente a `id_emergencia` (debe coincidir "
+            "con la alerta) y a `traza_participacion` (lista no "
+            "vacía con eventos completos).",
+        ]
+    elif "modulenotfounderror" in texto or "importerror" in texto:
+        pasos = [
+            "Falta una dependencia o pytest no se ejecuta desde la "
+            "raíz del proyecto.",
+            "Reinstalar dependencias: pip install -r requirements.txt",
+            "Comprobar que pytest se lanza desde el directorio que "
+            "contiene `main.py`, `factoria/` y `config/`.",
         ]
     elif estado == "ERROR":
         pasos = [
             "El fallo se produjo en la fase de preparación "
             "(accesorio), no en el cuerpo del test.",
-            "Revisar el accesorio implicado y los ficheros que "
-            "carga (config/config.yaml, ficheros del catálogo).",
+            "Revisar el accesorio implicado (típicamente "
+            "`configuracion_grupo` de `tests/profesor/integracion/"
+            "conftest.py`) y los ficheros que carga "
+            "(`config/config.yaml`).",
             "Relanzar el bloque aislado con traza completa: "
             "pytest --tb=long <ruta_del_fichero>",
         ]
@@ -427,83 +328,84 @@ def _pasos_recuperacion(estado: str, motivo: str) -> list:
             "Relanzar este test aislado con traza completa para ver "
             "el punto exacto del fallo: "
             "pytest --tb=long <ruta>::<Clase>::<test>",
-            "Comprobar que la configuración de config/config.yaml "
-            "es coherente con el entorno (perfil activo del registro "
-            "REST).",
+            "Comprobar la coherencia entre `config/agents.yaml` y "
+            "el bloque `evaluacion:` de `config/config.yaml`.",
         ]
 
     return pasos
 
 
 def _pasos_recuperacion_omitido(motivo: str) -> list:
-    """Devuelve los pasos sugeridos para reactivar una prueba que se
-    ha omitido por una precondición no cumplida.
+    """Pasos sugeridos para reactivar una prueba omitida.
 
-    La función se invoca tanto desde ``_pasos_recuperacion`` (para
-    omitidos individuales) como desde el bloque «Detalle de pruebas
-    omitidas» del resumen final, que agrupa por motivo. Los textos
-    son acciones concretas que dependen del motivo concreto del
-    ``skipif``: registro REST no accesible, configuración inválida,
-    clave del modo examen ausente, etc.
+    Las acciones dependen del motivo concreto del ``skipif``:
+    bloque ``evaluacion:`` sin completar, rol no declarado por el
+    grupo, etc.
     """
     texto = (motivo or "").lower()
     pasos: list = []
 
-    if "no se pudo cargar la configuración" in texto:
+    if (
+        "bomberos como público" in texto
+        or "bomberos como publico" in texto
+    ):
         pasos = [
-            "El YAML de configuración no se ha podido cargar: "
-            "revisar 'perfil_registro_activo' en config/config.yaml.",
-            "El perfil activo debe coincidir exactamente con uno de "
-            "los nombres definidos en 'perfiles_registro' "
-            "(típicamente 'docker' o 'servidor'); cualquier "
-            "otro valor aborta la carga.",
-            "Tras corregir el fichero, volver a lanzar la batería de "
-            "tests; no es necesario reiniciar nada.",
+            "El test del Hito 5 necesita la URL de un especialista "
+            "público con rol 'bomberos' y el grupo no lo ha "
+            "declarado en `config/config.yaml`.",
+            "Si el grupo expone bomberos como público, descomentar "
+            "el bloque `evaluacion:` de `config/config.yaml` y "
+            "añadir la URL en `publicos.bomberos`.",
+            "Si el grupo NO expone bomberos como público, esta "
+            "omisión es esperada.",
         ]
     elif (
-        "registro rest" in texto
-        and ("no accesible" in texto or "no disponible" in texto)
+        "agente privado" in texto
+        or "url de agente privado" in texto
     ):
         pasos = [
-            "Las pruebas necesitan el registro REST en marcha y el "
-            "del perfil activo no respondió.",
-            "Perfil 'docker': arrancar la pila Docker del repositorio "
-            "ssmmaa-infraestructura.",
-            "Perfil 'servidor': comprobar conectividad con la red "
-            "del laboratorio o VPN.",
+            "El test verifica el aislamiento de un privado y el "
+            "grupo no ha declarado ninguna URL local de privado.",
+            "En `config/config.yaml`, descomentar el bloque "
+            "`evaluacion.privados` y añadir la URL local de al "
+            "menos uno de los privados.",
+            "Si el grupo no expone los privados en URL locales "
+            "(viven dentro del proceso de la Centralita), la "
+            "omisión es esperada.",
         ]
-    elif "supervisor_clave_examen" in texto:
+    elif "url_registro_doblado_en_grupo" in texto:
         pasos = [
-            "Las pruebas del modo examen exigen la clave del profesor "
-            "en la variable de entorno SUPERVISOR_CLAVE_EXAMEN.",
-            "Para ejecutar las pruebas del catálogo privado: "
-            "export SUPERVISOR_CLAVE_EXAMEN='clave_fuerte' antes de "
-            "lanzar pytest.",
-            "Los alumnos no tienen acceso al catálogo privado; estas "
-            "pruebas se omiten en su entorno y es comportamiento "
-            "esperado.",
+            "El test requiere que el grupo haya arrancado su "
+            "sistema apuntando al doble del registro REST que "
+            "aporta la batería (escenarios H5 de cooperación con "
+            "grupo simulado y de modalidad A sin tráfico).",
+            "Exportar URL_REGISTRO_DOBLADO_EN_GRUPO=true antes de "
+            "arrancar `main.py` para confirmar la configuración.",
+            "Esta prueba es opcional para aprobar; aspira a "
+            "verificar el Hito 5 en profundidad.",
         ]
-    elif "contrato" in texto and (
-        "no integrado" in texto or "no fusionado" in texto
-        or "modulenotfounderror" in texto
-    ):
+    elif "registro rest no alcanzable" in texto:
         pasos = [
-            "Los tests requieren el paquete `contrato/` (rama "
-            "`evaluacion-profesor`) y no está integrado en tu árbol.",
-            "Fusionar la rama evaluacion-profesor: "
-            "git merge evaluacion-profesor",
-            "Verificar el import: python -c "
-            "'from contrato.alerta_emergencia import AlertaEmergencia; "
-            "print(\"OK\")'",
+            "La prueba consulta el registro REST y este no "
+            "respondió.",
+            "Levantar la pila Docker del repositorio "
+            "`ssmmaa-infraestructura` (`make up`) y comprobar "
+            "`curl http://localhost:8020/agentes`.",
+        ]
+    elif "no hay agentes" in texto or "registro está accesible" in texto:
+        pasos = [
+            "El registro REST responde pero está vacío.",
+            "Verificar que `python main.py` está corriendo y que "
+            "los agentes públicos se inscriben al arrancar.",
         ]
     else:
         pasos = [
             "Precondición declarada explícitamente con "
-            "pytest.mark.skipif; el motivo (línea anterior) indica "
-            "cuál es.",
-            "Revisar la sección correspondiente del tests/README.md "
-            "para reactivar las pruebas (integración, modo examen, "
-            "etc.).",
+            "`pytest.mark.skipif`; el motivo (línea anterior) "
+            "indica cuál es.",
+            "Revisar `doc/PRUEBAS_PREVIAS_AL_EXAMEN.md` para saber "
+            "cómo activar las pruebas que dependen de declaraciones "
+            "del grupo.",
         ]
     return pasos
 
@@ -512,7 +414,7 @@ def _pasos_recuperacion_omitido(motivo: str) -> list:
 #  Tabla resumen final — hook terminal_summary
 # ═══════════════════════════════════════════════════════════════════
 
-_ANCHO_BLOQUE = 26
+_ANCHO_BLOQUE = 30
 _ANCHO_NUMERO = 11
 _LIMITE_MOTIVO = 200
 
@@ -532,7 +434,7 @@ def _fila_tabla(
     bloque: str, correctos: int, incidencias: int,
     omitidos: int, total: int,
 ) -> str:
-    """Compone una fila de la tabla resumen con el formato de columnas fijo."""
+    """Compone una fila de la tabla resumen con el formato fijo."""
     fila = (
         f"│ {bloque:<{_ANCHO_BLOQUE}} "
         f"│ {correctos:>{_ANCHO_NUMERO}} "
@@ -547,25 +449,22 @@ def pytest_terminal_summary(terminalreporter, exitstatus) -> None:
     """Imprime la tabla resumen por bloques al final de la sesión.
 
     La tabla muestra una fila por **bloque** (fichero de test) con
-    cuatro columnas numéricas: tests correctos, tests con incidencia
-    (fallos, errores de accesorio y pruebas que no se ejecutaron),
-    tests omitidos y total del bloque. Una fila final agrega los
-    totales de toda la serie.
+    cuatro columnas: tests correctos, tests con incidencia, tests
+    omitidos y total. Una fila final agrega los totales.
 
-    Si algún bloque tiene incidencias, debajo de la tabla se imprime
-    un detalle por test problemático con su motivo y una lista de
+    Si algún bloque tiene incidencias, debajo de la tabla se
+    imprime un detalle por test problemático con su motivo y los
     pasos concretos para corregirlo.
     """
-    # En una recolección en seco ('pytest --collect-only') no se
-    # ejecuta ningún test: todos quedarían en estado PEND y la tabla
-    # daría una imagen engañosa. En ese caso no se imprime el resumen.
+    # En una recolección en seco no se ejecuta ningún test; no
+    # tiene sentido imprimir la tabla.
     if terminalreporter.config.getoption("collectonly", default=False):
         return
 
     resultados = _ESTADO_SESION.resultados
 
     terminalreporter.write_sep(
-        "=", "Tabla resumen de la serie de validación del supervisor",
+        "=", "Tabla resumen de la batería de pruebas",
     )
 
     if not resultados:
@@ -587,7 +486,6 @@ def pytest_terminal_summary(terminalreporter, exitstatus) -> None:
             }
         conteo_por_bloque[resultado.grupo][_clasificar(resultado.estado)] += 1
 
-    # Bordes de la tabla, ajustados a los anchos de columna fijos.
     ancho_num = _ANCHO_NUMERO + 2
     borde_sup = (
         "┌" + "─" * (_ANCHO_BLOQUE + 2)
@@ -644,9 +542,6 @@ def pytest_terminal_summary(terminalreporter, exitstatus) -> None:
     )
     terminalreporter.write_line(borde_inf)
 
-    # Veredicto de una línea: la serie es satisfactoria si no hay
-    # ningún test con incidencia (los omitidos son precondiciones no
-    # cumplidas, no fallos del supervisor).
     if total_incidencias == 0:
         terminalreporter.write_line(
             f"Veredicto: OK — {total_correctos} test(s) correctos, "
@@ -680,12 +575,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus) -> None:
             ):
                 terminalreporter.write_line(f"          • {paso}")
 
-    # Detalle de omisiones agrupado por motivo. Cuando un módulo
-    # entero se omite con un mismo ``skipif`` (caso típico de las
-    # baterías 'integration' cuando el registro REST no está activo),
-    # todos los tests del módulo comparten motivo: mostrarlo una sola
-    # vez con el listado de tests afectados es mucho más legible que
-    # repetirlo línea a línea.
+    # Detalle de omisiones agrupado por motivo.
     omitidos = [
         r for r in resultados if r.estado in _ESTADOS_OMITIDO
     ]

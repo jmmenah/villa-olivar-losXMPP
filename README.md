@@ -1,4 +1,4 @@
-# Agente Supervisor del profesor — Villa Olivar (Nivel 3)
+# Examen del Nivel 3 — Material del alumno (Villa Olivar)
 
 **Asignatura:** Sistemas Multiagente — Grado en Ingeniería
 Informática
@@ -12,222 +12,327 @@ A2A sobre HTTP)
 
 ---
 
+> ## ⚠ Esta rama determina la nota del proyecto
+>
+> La nota final del Nivel 3 se construye sobre **dos evidencias
+> complementarias** que el grupo prepara sobre esta misma rama:
+>
+> 1. **La sesión presencial del examen.** El día del examen el
+>    grupo arranca su sistema en el aula, demuestra su
+>    funcionamiento ante el profesor y puede aún realizar
+>    **modificaciones en directo** que se vean en la sesión. Lo
+>    observado se incorpora a la nota.
+> 2. **La evaluación automática posterior.** Tras la sesión, el
+>    Coordinador del profesor ejecuta sobre el repositorio del
+>    grupo —en el estado en que quedó al cierre del examen— la
+>    **serie de validación** que está aquí (`tests/profesor/`). El
+>    resultado de esa evaluación es la segunda evidencia.
+>
+> Las dos evidencias se combinan para fijar la nota final del
+> proyecto. Por eso no es una rama que convenga preparar con
+> prisa la víspera del examen:
+>
+> - **Tómate el tiempo necesario** para integrar bien los modelos
+>   del contrato, adaptar los agentes a la factoría y depurar las
+>   incidencias con la pila Docker en casa.
+> - **Ejecuta la serie de validación del profesor con frecuencia** durante el
+>   desarrollo (cada cambio significativo) en lugar de dejarla
+>   para el final: cada test que pasa documenta una propiedad ya
+>   garantizada.
+> - **Escribe los tests del propio grupo** (los enumerados en
+>   [`doc/ESCENARIOS_TESTS_OBLIGATORIOS.md`](doc/ESCENARIOS_TESTS_OBLIGATORIOS.md))
+>   en paralelo con la implementación, no a posteriori.
+> - **Verifica antes de la sesión** que el sistema arranca limpio
+>   en el modo Docker desde una clonación nueva del repositorio.
+>
+> Lo que el profesor evalúa después del aula es exactamente lo
+> que el grupo puede comprobar en casa con esta rama. No hay
+> sorpresas: el contrato está fijado, los tests son los que son
+> y los escenarios obligatorios están enumerados. La nota
+> automática depende de cuántos escenarios y cuántos tests del
+> profesor estén pasando cuando se ejecute la evaluación; lo
+> demostrado en vivo durante la sesión la complementa.
+
+---
+
 ## 1. Qué es esta rama
 
-Esta rama (`agente-profesor-emergencias-nivel3`) es la **rama de
-diseño e implementación** del agente Supervisor del profesor para
-el Nivel 3 del proyecto Villa Olivar. Reúne:
+Esta rama reúne **todo lo que el alumno necesita** para preparar
+la entrega del Nivel 3 del proyecto Villa Olivar y para
+verificar su propio sistema con las mismas pruebas que el
+Coordinador del profesor usará el día del examen.
 
-- El **paquete `agente_profesor/`** con la implementación
-  completa del Supervisor (autómata de seguimientos,
-  comportamientos asíncronos, persistencia SQLite, panel web
-  aiohttp, cargador de escenarios, orquestador de inyección).
-- El **lanzador `profesor_main.py`** que arranca el Supervisor
-  en uno de sus dos modos (`consulta` y `activo`).
-- El **plan de adaptación al Nivel 3** y la documentación de
-  diseño en `docs/agente_profesor/`.
-- Los **modelos Pydantic del contrato externo** en `contrato/`,
-  importados desde la rama del coordinador del profesor para que
-  el Supervisor los use en las dos fronteras A2A (inyector y
-  sondeo).
-- El módulo `herramientas/`, **heredado del Nivel 2**, que se
-  conserva como referencia. El lanzador, la configuración y los
-  paquetes ya vacíos propios del Nivel 1/2 (`main.py`, `config.yaml`,
-  `agentes/`, `logica/`, `descubrimiento/`, `prompts/`) se han
-  retirado: el supervisor del Nivel 3 funciona íntegramente sobre
-  HTTP/A2A y toda su configuración vive en un único fichero,
-  `config/config.yaml`.
+Contiene:
 
-No es una rama operativa para los alumnos. Los dos artefactos
-operativos del bloque de evaluación del Nivel 3 viven en ramas
-hermanas (ver §5).
+- **`contrato/`** — Modelos Pydantic del contrato externo del
+  proyecto: `AgentCard`, `AlertaEmergencia`, `InformeActuacion`,
+  `InformeResolucion`, `EventoTraza`, etc.
+- **`tests/profesor/`** — 118 tests pytest (62 unitarios del
+  contrato, 7 unitarios del cliente A2A y 49 de integración en
+  caja negra) que verifican el cumplimiento del contrato. Son
+  los mismos tests que el Coordinador del profesor ejecutará el
+  día del examen; el alumno los hereda y no los modifica. **No
+  sustituyen** a los tests que el grupo debe escribir sobre su
+  propio código (ver §4).
+- **`factoria/`** — Clase base `AgenteA2A` y lanzador
+  homogéneo. Garantiza que todos los grupos arranquen sus
+  agentes con la misma estructura externa, condición necesaria
+  para que el Coordinador del profesor pueda evaluarlos a todos
+  con la misma serie de validación.
+- **`config/`** — Toda la configuración del alumno vive aquí.
+  El directorio contiene dos ficheros, con roles distintos:
+  - `config.yaml` (**configuración activa**, se edita
+    in-situ): perfiles `local`/`servidor` (red, capa A2A, LLM)
+    y, al final, el **bloque `evaluacion:` comentado** con el
+    mapa rol → URL que las pruebas del profesor leen. El
+    alumno descomenta y ajusta ese bloque antes de lanzar la
+    serie de validación.
+  - `agents.yaml.ejemplo` (**plantilla**, se copia a
+    `agents.yaml` y se ajusta): declaración homogénea de los
+    cinco agentes (Centralita + 2 públicos + 2 privados).
+- **`cliente_pruebas/cliente.py`** — Cliente A2A asíncrono que las
+  pruebas usan internamente.
+- **`doc/`** — Toda la documentación que afecta al alumno (los
+  documentos que describen el diseño del lado del profesor viven
+  en la rama `coordinador-profesor`, no aquí):
+  - [`doc/PREPARACION_EXAMEN_ALUMNO.md`](doc/PREPARACION_EXAMEN_ALUMNO.md)
+  - [`doc/PRUEBAS_PREVIAS_AL_EXAMEN.md`](doc/PRUEBAS_PREVIAS_AL_EXAMEN.md)
+  - [`doc/ESCENARIOS_TESTS_OBLIGATORIOS.md`](doc/ESCENARIOS_TESTS_OBLIGATORIOS.md)
+  - [`doc/MODO_DOCKER.md`](doc/MODO_DOCKER.md)
+  - [`doc/GUIA_FACTORIA_NIVEL3.md`](doc/GUIA_FACTORIA_NIVEL3.md)
+    — *guía de adaptación con el mínimo cambio posible*: cómo
+    apoyarse en `factoria.AgenteA2A` para implementar los seis
+    hitos del Nivel 3 reutilizando la lógica, las herramientas y
+    los prompts que ya se tienen en `desarrollo-nivel3`. Incluye
+    la comparativa "antes/después" lado a lado de un especialista
+    y de la Centralita.
+  - [`doc/resolucion_a2a_porque_no_acepta_tareas.md`](doc/resolucion_a2a_porque_no_acepta_tareas.md)
+    — *error común durante la implementación*: el agente publica
+    su Agent Card y responde a `curl`, pero rechaza las tareas
+    A2A (`tasks/send`). Recorre el cuerpo JSON-RPC mínimo, las
+    siete causas más frecuentes y la tabla de códigos de error.
 
----
+Esta rama y la rama hermana `coordinador-profesor` se publican
+**simultáneamente** en la última sesión de prácticas. Las dos
+contienen los mismos tests, los mismos modelos Pydantic y el
+mismo cliente A2A; lo que cambia entre ellas es:
 
-## 2. Componente principal: el Supervisor
-
-El agente `profesor_emergencias` es el **banco de pruebas** que el
-profesor utiliza para corregir las entregas del Nivel 3. Inyecta
-incidentes a la Centralita pública de cada grupo, recoge los
-informes de resolución y expone una interfaz web (panel) que
-permite revisar en tiempo real o a posteriori el comportamiento
-de cada grupo.
-
-A diferencia del Nivel 2, donde todos los agentes eran observables
-por XMPP/FIPA-ACL, en el Nivel 3 cada grupo expone **tres agentes
-públicos** (Centralita + dos especialistas) sobre HTTP/A2A y
-mantiene **dos agentes privados** accesibles únicamente a través
-de su Centralita. El Supervisor descubre los grupos consultando
-un **registro central REST** y observa los públicos directamente;
-los privados quedan como información de composición, sin sondeo.
-
-La documentación técnica detallada del paquete (responsabilidades
-internas, modelo de datos, flujos) vive en
-[`agente_profesor/README.md`](agente_profesor/README.md).
-
----
-
-## 3. Estructura del repositorio
-
-```
-.
-├── README.md                              # Este documento
-├── profesor_main.py                       # Lanzador del Supervisor
-│
-├── config/                                # ◆ Configuración unificada del proyecto ◆
-│   └── config.yaml                        # Único fichero de configuración
-│
-├── agente_profesor/                       # ◆ Supervisor del profesor (Nivel 3) ◆
-│   ├── README.md
-│   ├── agente_supervisor.py               # SupervisorEmergencias (modo activo)
-│   ├── agente_consulta.py                 # AgenteConsulta (modo consulta)
-│   ├── comportamientos/                   # descubrimiento, inyector, sondeo, vigilante
-│   ├── dominio/                           # Escenario, GrupoEvaluado
-│   ├── escenarios/                        # Cargador YAML + catálogos público/examen
-│   ├── persistencia/                      # AlmacenSupervisor (SQLite)
-│   ├── seguimientos.py                    # Autómata de seguimientos
-│   └── web/                               # Panel aiohttp (handlers, SSE)
-│
-├── contrato/                              # Modelos Pydantic compartidos
-│   ├── agent_card.py
-│   ├── alerta_emergencia.py
-│   ├── informe_actuacion.py
-│   ├── informe_resolucion.py
-│   ├── traza.py
-│   └── ...
-│
-├── coordinador/                           # Cliente A2A (importado desde la rama hermana)
-│   └── cliente.py
-│
-├── docs/agente_profesor/                  # Plan y documentación de diseño
-│   ├── plan_adaptacion_nivel3.md
-│   ├── diseno_inicial.md
-│   ├── auditoria_panel_supervisor.md
-│   ├── behaviours_profesor.md
-│   ├── caracteristicas_para_tests_grupo.md
-│   ├── escenarios_tests_integracion.md
-│   └── testing_profesor.md
-│
-├── tests/                                 # Tests del Supervisor y del contrato
-│   ├── agente_profesor/                   # Tests del paquete (escenarios, behaviours, etc.)
-│   ├── profesor/                          # Tests del contrato y del cliente A2A
-│   └── ...
-│
-└── herramientas/                          # Utilidad de diagnóstico SSE (heredada del Nivel 2)
-```
+- En `coordinador-profesor`: el lanzador `coordinador_main.py`
+  y la lista del aula `config/config.yaml` con los grupos a
+  evaluar.
+- En `examen-alumno` (esta rama): la factoría `factoria/`, el
+  lanzador `main.py`, la configuración del alumno
+  (`config/config.yaml` activo y la plantilla
+  `config/agents.yaml.ejemplo`) y la documentación específica
+  del alumno.
 
 ---
 
-## 4. Arranque del Supervisor
+## 2. Procedimiento recomendado
 
-### 4.1. Instalación
+El alumno debería seguir estos cinco pasos, en este orden:
+
+1. **Leer**
+   [`doc/PREPARACION_EXAMEN_ALUMNO.md`](doc/PREPARACION_EXAMEN_ALUMNO.md)
+   para entender qué fusionar en su `desarrollo-nivel3` y qué
+   debe respetar del contrato externo.
+
+2. **Preparar el modo Docker** siguiendo
+   [`doc/MODO_DOCKER.md`](doc/MODO_DOCKER.md) para tener un
+   registro REST y un LLM locales antes de tocar nada del
+   sistema multiagente.
+
+3. **Adaptar sus agentes a la factoría**: cada agente del Nivel 2
+   se convierte en una subclase de `factoria.AgenteA2A` que
+   implementa `manejar_alerta` y, opcionalmente, registra
+   handlers Contract Net adicionales.
+
+4. **Escribir los tests del propio grupo** que cubran los
+   escenarios obligatorios enumerados en
+   [`doc/ESCENARIOS_TESTS_OBLIGATORIOS.md`](doc/ESCENARIOS_TESTS_OBLIGATORIOS.md).
+   No son los tests del profesor (que ya están en
+   `tests/profesor/`), sino tests sobre el código interno del
+   grupo: validan unidades pequeñas con mocks y combinaciones
+   de componentes propios. La lista de escenarios no es
+   opcional: cada hito al que el grupo aspire fija un mínimo
+   exigible.
+
+5. **Ejecutar la serie de validación del profesor** con la
+   frecuencia que considere oportuna, siguiendo
+   [`doc/PRUEBAS_PREVIAS_AL_EXAMEN.md`](doc/PRUEBAS_PREVIAS_AL_EXAMEN.md).
+   El objetivo es llegar al examen con la mayor parte de los
+   tests en verde.
+
+---
+
+## 3. Arranque rápido
+
+### 3.1. Instalación
+
+Se asume que el grupo ya trabaja en un **entorno virtual
+Python** activo (heredado del Nivel 2 o creado para esta
+rama). Con el entorno activado:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4.2. Modos del lanzador
-
-El lanzador `profesor_main.py` admite dos modos:
-
-```bash
-# Modo CONSULTA (por defecto): solo panel web sobre la BD SQLite,
-# sin conexión A2A ni descubrimiento. Si la BD está vacía, se
-# siembra automáticamente con una ejecución de demostración para
-# explorar la interfaz.
-python profesor_main.py
-
-# Modo ACTIVO: arranca las cinco piezas del Supervisor (cargador
-# de escenarios, panel web, orquestador de inyección, descubrimiento
-# y sondeo). Crea una nueva ejecución en la BD y queda preparado
-# para inyectar incidentes a los grupos descubiertos en el registro
-# central.
-python profesor_main.py --modo activo
-
-# Opciones útiles
-python profesor_main.py --puerto 10100 --no-abrir-navegador
-```
-
-Toda la configuración del Supervisor vive en el fichero unificado
-`config/config.yaml`. Para más detalle, ver
-[`agente_profesor/README.md`](agente_profesor/README.md).
-
-### 4.3. Verificación
+Si no se dispone aún de un entorno virtual, crear y activar
+uno antes de la instalación:
 
 ```bash
-# Suite completa (paquete + contrato + cliente A2A)
-pytest tests/ -v
+# Solo si no hay entorno virtual previo:
+python -m venv .venv
+source .venv/bin/activate          # Linux/macOS
+# .venv\Scripts\activate           # Windows
+```
+
+### 3.2. Preparar la configuración
+
+El alumno parte de los dos ficheros existentes en `config/`:
+
+1. **`config/agents.yaml`** se crea copiando la plantilla y
+   ajustando los puertos, módulos y clases concretas de los
+   agentes del grupo:
+
+   ```bash
+   cp config/agents.yaml.ejemplo config/agents.yaml
+   ```
+
+2. **`config/config.yaml`** se edita in-situ para descomentar
+   el bloque `evaluacion:` al final del fichero y ajustar las
+   URL si los puertos difieren del ejemplo (por defecto, los
+   del rango 81xx documentado en el propio fichero). El perfil
+   de red activo (`red.perfil_activo`) se cambia también aquí
+   para alternar entre `local` (Docker) y `servidor` (aula).
+
+### 3.3. Levantar la infraestructura local
+
+Consultar [`doc/MODO_DOCKER.md`](doc/MODO_DOCKER.md). Resumen:
+
+```bash
+git clone https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura.git
+cd ssmmaa-infraestructura && make build && make up && make pull-modelo
+```
+
+### 3.4. Arrancar el sistema multiagente
+
+Desde la raíz de esta rama:
+
+```bash
+python main.py
+```
+
+### 3.5. Lanzar la serie de validación del profesor en otra terminal
+
+```bash
+pytest tests/profesor/integracion/ -v
+```
+
+### 3.6. Lanzar los tests del propio grupo
+
+Los tests que el grupo escribe sobre su código (unitarios y de
+integración) viven en `tests/unidad/` y `tests/integracion/`
+(o donde el grupo prefiera, siempre que `pytest` los encuentre):
+
+```bash
+pytest tests/unidad/ tests/integracion/ -v
 ```
 
 ---
 
-## 5. Ramas hermanas
+## 4. Tests obligatorios del propio grupo
 
-Esta rama de diseño tiene dos descendientes en producción que se
-publican simultáneamente en la última sesión de prácticas:
+Los tests de `tests/profesor/` validan el **contrato externo** y
+son necesarios pero no suficientes. El grupo **debe escribir sus
+propios tests** sobre su código interno, organizados en dos
+categorías:
 
-| Rama | Contenido | Uso |
-|------|-----------|-----|
-| `coordinador-profesor` | Cliente A2A (`coordinador/`), 118 tests (modelos, cliente, integración caja negra), `coordinador_main.py` (lanzador CLI) y `config/config.yaml` con la lista del aula. | Lo arranca el profesor el día del examen para evaluar a los grupos con la batería de integración. |
-| `examen-alumno` | Mismos modelos Pydantic, mismos tests, factoría homogénea de agentes A2A (`factoria/`), lanzador modelo (`main.py`) y configuración con perfil Docker para que el alumno ensaye en casa. | Lo integra cada grupo en su `desarrollo-nivel3` para ajustarse al contrato y verificarse antes del examen. |
+- **Unitarios** del grupo: funciones de dominio, validadores,
+  lógica de selección Contract Net, agregación de informes…
+  Sin red, sin LLM real, sin agentes arrancados.
+- **Integración** del grupo: combinaciones de componentes
+  propios (Centralita + un especialista, factoría + registro
+  local, CNP entre dos unidades del mismo rol). No dependen
+  del Coordinador del profesor.
 
-Y una rama del alumno separada:
+La lista concreta de escenarios mínimos exigibles, organizada
+por hito, está en
+[`doc/ESCENARIOS_TESTS_OBLIGATORIOS.md`](doc/ESCENARIOS_TESTS_OBLIGATORIOS.md).
+Saltar un escenario obligatorio del hito al que se aspira
+reduce proporcionalmente la nota del bloque de calidad de
+código y documentación.
 
-| Rama | Contenido | Uso |
-|------|-----------|-----|
-| `desarrollo-nivel3` | Rama de trabajo de cada grupo (publicada por el profesor como base inicial; el grupo fusiona después `examen-alumno`). | La trabaja el alumno durante todo el Nivel 3. |
-
-El Supervisor implementado en esta rama **no** se publica al alumno
-ni al coordinador: vive aquí como herramienta de diseño y como
-referencia de implementación.
-
----
-
-## 6. Documentación complementaria
-
-### Diseño e implementación del Supervisor
-
-- [`agente_profesor/README.md`](agente_profesor/README.md) —
-  README técnico del paquete (responsabilidades internas, modelo
-  de datos, flujos).
-- [`docs/agente_profesor/plan_adaptacion_nivel3.md`](docs/agente_profesor/plan_adaptacion_nivel3.md) —
-  Plan operativo de la migración por fases (F0–F6).
-- [`docs/agente_profesor/diseno_inicial.md`](docs/agente_profesor/diseno_inicial.md) —
-  Diseño inicial y decisiones de arquitectura.
-- [`docs/agente_profesor/behaviours_profesor.md`](docs/agente_profesor/behaviours_profesor.md) —
-  Behaviours del Supervisor (descubrimiento, inyector, sondeo,
-  vigilante).
-- [`docs/agente_profesor/auditoria_panel_supervisor.md`](docs/agente_profesor/auditoria_panel_supervisor.md) —
-  Auditoría del panel web.
-- [`docs/agente_profesor/testing_profesor.md`](docs/agente_profesor/testing_profesor.md) —
-  Estrategia de pruebas del Supervisor.
-
-### Escenarios y tests para los grupos
-
-- [`docs/agente_profesor/caracteristicas_para_tests_grupo.md`](docs/agente_profesor/caracteristicas_para_tests_grupo.md)
-- [`docs/agente_profesor/escenarios_tests_integracion.md`](docs/agente_profesor/escenarios_tests_integracion.md)
-
-### Infraestructura compartida
-
-La pila Docker (Prosody + registro REST + Ollama) que el
-Supervisor usa para sus ensayos locales se mantiene en el
-repositorio externo
-[`ssmmaa-infraestructura`](https://gitlab.com/ssmmaa/infraestructurassmmaa/ssmmaa-infraestructura).
+Las **pruebas de despliegue** son las que ejecuta el
+Coordinador del profesor el día del examen: ya están en
+`tests/profesor/` y el grupo no las escribe.
 
 ---
 
-## 7. Estado de la migración
+## 5. Lo que NO se debe modificar
 
-La migración del Supervisor al Nivel 3 se cerró en el commit
-`5190e0b`. Las fases del plan están todas completadas:
+Tres elementos forman parte del contrato y no se pueden alterar
+sin romper la compatibilidad con el Coordinador del profesor:
 
-- **F0–F4**: planificación, descubrimiento, sondeo, inyección,
-  catálogos y orquestación de escenarios.
-- **F5**: refactor a Pydantic en las dos fronteras A2A (inyector y
-  sondeo).
-- **F6**: integración completa de las cinco piezas en
-  `python profesor_main.py --modo activo`.
+- **`contrato/`** — Modelos Pydantic. Añadir campos opcionales
+  está bien; cambiar los obligatorios rompe la entrega.
+- **`tests/profesor/`** — Los mismos tests que ejecutará el
+  profesor. Modificarlos o comentarlos no aumenta la nota.
+- **`factoria/agente_a2a.py`** — La firma del extremo HTTP y el
+  esquema de la Agent Card. La factoría está diseñada para
+  extenderse por composición (sobrescribir
+  `manejar_alerta`, registrar handlers, ampliar la Agent Card),
+  no para modificarse. En particular, el extremo JSON-RPC se
+  atiende en **`POST /` y en `POST /a2a`** (el mismo manejador en
+  ambas rutas, para ser verificable por el coordinador y por el
+  supervisor del profesor); no elimines ninguna de las dos rutas.
+  El detalle está en `doc/GUIA_FACTORIA_NIVEL3.md`, §2.1.
 
-El detalle de qué se hizo en cada fase está en el plan
-([`docs/agente_profesor/plan_adaptacion_nivel3.md`](docs/agente_profesor/plan_adaptacion_nivel3.md)).
+Todo lo demás (`config/agents.yaml`, el bloque `evaluacion`
+de `config/config.yaml`, las clases concretas de `agentes/`,
+los prompts, las `FunctionTool`) es del grupo.
+
+---
+
+## 6. Rama hermana del profesor
+
+La rama `coordinador-profesor` contiene el lanzador
+`coordinador_main.py` con el que el profesor ejecuta esta misma
+serie de validación contra los grupos del aula el día del examen. El alumno
+no necesita acceder a ella para preparar la entrega: todo lo
+relevante está duplicado aquí.
+
+---
+
+## 7. Documentación complementaria
+
+Toda la documentación dirigida al alumno vive en `doc/`:
+
+- [`doc/PREPARACION_EXAMEN_ALUMNO.md`](doc/PREPARACION_EXAMEN_ALUMNO.md)
+- [`doc/ESCENARIOS_TESTS_OBLIGATORIOS.md`](doc/ESCENARIOS_TESTS_OBLIGATORIOS.md)
+- [`doc/PRUEBAS_PREVIAS_AL_EXAMEN.md`](doc/PRUEBAS_PREVIAS_AL_EXAMEN.md)
+- [`doc/MODO_DOCKER.md`](doc/MODO_DOCKER.md)
+- [`doc/GUIA_FACTORIA_NIVEL3.md`](doc/GUIA_FACTORIA_NIVEL3.md)
+  — **adaptación al Nivel 3 con el mínimo cambio posible**.
+  Explica cómo apoyarse en `factoria.AgenteA2A` para cumplir los
+  seis hitos del Nivel 3 reutilizando lo que el grupo ya tiene en
+  `desarrollo-nivel3` (lógica, herramientas, prompts, ontología,
+  cliente del registro REST). Incluye la receta del diff mínimo
+  por agente, comparativa "antes/después" para un especialista y
+  para la Centralita, integración LLM (Gemini/Ollama), Contract
+  Net (Hito 4), cooperación cruzada (Hitos 5-6), inscripción REST
+  y el mapeo Hito a Hito de "qué tienes que escribir tú".
+- [`doc/resolucion_a2a_porque_no_acepta_tareas.md`](doc/resolucion_a2a_porque_no_acepta_tareas.md)
+  — **errores comunes en la implementación A2A**: qué hacer
+  cuando el agente acepta `curl` sobre el Agent Card pero
+  rechaza las tareas `tasks/send`. Catálogo de las siete causas
+  más frecuentes (envoltura JSON-RPC, URL del Agent Card,
+  cabeceras, nombre del método, estructura de `parts`,
+  validación Pydantic del cuerpo, handler no registrado) y
+  procedimiento de depuración paso a paso.
+
+El **diseño detallado** del bloque del 25 % (plan exhaustivo de
+pruebas, guía de integración del lado del profesor, etc.) vive
+en la rama `coordinador-profesor`. El alumno no necesita
+consultarlo para preparar la entrega: los tests son la
+especificación operativa que debe cumplir.

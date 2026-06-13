@@ -1,127 +1,177 @@
-# =============================================================================
-# Configuración del Sistema de Emergencias — Villa Olivar (Nivel 3)
-# =============================================================================
-# Fichero de configuración unificado del proyecto. Centraliza todos los
-# parámetros del supervisor del profesor —el banco de pruebas que evalúa las
-# entregas de los grupos—: identidad, servidor web del panel, persistencia
-# SQLite, perfiles del registro central REST, cadencias de las tareas
-# periódicas y límites del panel.
+# config.yaml — Configuración centralizada del sistema multiagente
+# del grupo (Nivel 3 — A2A sobre HTTP).
 #
-# El supervisor del Nivel 3 no necesita perfil XMPP (todo el transporte es
-# HTTP/A2A) ni perfil LLM (no invoca al modelo por sí mismo; solo consulta
-# las API A2A de los grupos); por eso este fichero no incluye esos bloques.
+# Este fichero es la única fuente de verdad para los datos de
+# conexión: ningún módulo del grupo debe fijar literalmente en el
+# código una URL, un puerto o una ruta del registro REST. El
+# lanzador `main.py` lee este fichero junto con `agents.yaml` y
+# pasa los valores a la factoría de agentes.
 #
-# NUNCA se deben escribir directamente en el código URLs, puertos,
-# credenciales ni nombres de servidor: siempre leer de aquí.
-
-# ─── Identidad del supervisor ────────────────────────────────────────────────
-# Solo afecta a la cabecera del panel; no hay credenciales que validar
-# contra ningún servidor en el Nivel 3.
-identidad:
-  nombre_visible: "profesor_emergencias"
-
-# ─── Servidor web del panel del supervisor ──────────────────────────────────
-web:
-  puerto: 8000
-  host: "0.0.0.0"
-  abrir_navegador: true
-  # Autenticación HTTP Basic opcional. Si usuario y contraseña están
-  # vacíos, el panel queda abierto. Útil para sesiones compartidas
-  # del laboratorio.
-  auth_usuario: ""
-  auth_contrasena: ""
-
-# ─── Persistencia SQLite ─────────────────────────────────────────────────────
-# El supervisor guarda cada ejecución en una BD SQLite para que el modo
-# consulta pueda revisarla a posteriori. La BD se crea automáticamente
-# en la ruta indicada si no existe.
-persistencia:
-  ruta_db: "data/supervisor.db"
-  descripcion_sesion: ""
-
-# ─── Perfiles del registro central REST (Nivel 3) ───────────────────────────
-# El supervisor descubre los grupos consultando un registro REST cuya
-# ubicación depende del perfil activo. La elección del perfil es lo
-# único que cambia entre los entornos:
+# La estructura, los separadores y el estilo de las notas se
+# corresponden con `config/config.yaml` de la rama
+# `coordinador-profesor` para mantener una maquetación común entre
+# las dos series de validación.
 #
-#   - "docker"   → servicio REST de la pila Docker de
-#                  ssmmaa-infraestructura levantada en el ordenador
-#                  del profesor (puerto reenviado al anfitrión). Es
-#                  el perfil habitual para autoevaluación y
-#                  desarrollo.
-#   - "servidor" → servicio REST del laboratorio docente
-#                  (sinbad2.ujaen.es); el único utilizado el día
-#                  del examen.
+# USO:
+#   Cambiar `red.perfil_activo` para alternar entre el entorno de
+#   ensayo en el equipo del alumno (Docker local) y el aula real,
+#   sin modificar ningún fichero de código fuente.
+
+# ══════════════════════════════════════════════════════════════════
+# PERFILES DE RED — Registro REST y dirección publicada
+# ══════════════════════════════════════════════════════════════════
+# El registro REST del aula se documenta en
+# `doc/registro_rest_para_clientes.md`. Cada agente público se
+# inscribe allí al arrancar y mantiene una señal de vida; la
+# Centralita consulta `GET /agentes` para descubrir agentes
+# públicos de otros grupos (Hito 5).
 #
-# Detalles del cliente REST (alta, baja, heartbeats, autotoken) en
-# doc/registro_rest_para_clientes.md de la rama desarrollo-nivel3.
-perfiles_registro:
-  docker:
-    url_base: "http://localhost:8020"
-    proyecto: "villa-olivar"
-    timeout_descubrimiento: 5      # segundos
-  servidor:
-    url_base: "http://sinbad2.ujaen.es:8020"
-    proyecto: "villa-olivar"
-    timeout_descubrimiento: 5
+# `direccion_publicada` es la URL que cada agente declara en su
+# Agent Card. En el perfil `local` apunta a `localhost`; en el
+# perfil `servidor`, a la IP privada del PC del aula (el alumno la
+# completa el día del examen).
+#
+# PERFILES disponibles:
+#   - local:    Despliegue Docker local del repositorio de
+#               infraestructura de la asignatura. Permite **probar
+#               en casa** antes del examen sin acceso al aula
+#               (recomendado durante el desarrollo).
+#   - servidor: Aula real. El registro REST y la IP de publicación
+#               se ajustan a la red del aula.
 
-# Perfil activo (cambiar según el entorno de ejecución). El argumento
-# de línea de órdenes --perfil-registro de profesor_main.py sobrescribe
-# este valor para una ejecución concreta sin tocar el fichero.
-perfil_registro_activo: "docker"
+red:
+  perfil_activo: local    # "local" (en casa, Docker) | "servidor" (aula real)
 
-# ─── Cadencia de las tareas periódicas (segundos) ───────────────────────────
-# Valores conservadores (decisión D7 del plan §11). Pueden ajustarse al
-# alza si las sesiones reales muestran tasas de fallo por tiempo; nunca
-# a la baja sin validación empírica previa.
-cadencias:
-  # Cada cuántos segundos el supervisor consulta el registro REST para
-  # detectar grupos nuevos, caídos o reaparecidos.
-  redescubrimiento: 60
-  # Cada cuántos segundos sondea el estado A2A de los públicos
-  # descubiertos. F2 del plan §12 implementa el sondeo; F1 solo
-  # materializa el descubrimiento.
-  sondeo_grupo: 15
-  # Tiempo de espera de cada consulta A2A de estado (sondeo de un
-  # público).
-  timeout_consulta_estado: 5
-  # Tiempo de espera de cada tasks/send con AlertaEmergencia
-  # (escenario individual).
-  timeout_inyeccion: 180
-  # Ventana colaborativa máxima por defecto entre los tasks/send de un
-  # mismo escenario colaborativo (decisión D7: política conservadora,
-  # se prefiere garantizar el funcionamiento sobre la simulación
-  # realista de simultaneidad). Sobrescribible por escenario.
-  ventana_colaborativa: 10
-  # Tiempo de espera del InformeResolucion en escenarios colaborativos
-  # (un 33 % más que timeout_inyeccion individual porque la
-  # cooperación inter-grupo añade carga conversacional al LLM).
-  timeout_inyeccion_colaborativa: 240
+  perfiles:
+    local:
+      registro_central: "http://localhost:8020"
+      direccion_publicada: "localhost"
+      tiempo_espera_segundos: 30
 
-# ─── Inyección automática (opcional, gobernable desde el panel) ─────────────
-# En la primera etapa se deja desactivada: la inyección se gobierna
-# desde el botón "Probar escenario" del panel (plan §7.5 y §8).
-inyeccion:
-  intervalo_segundos: 30
-  automatica: false
+    servidor:
+      registro_central: "http://sinbad2.ujaen.es:8020"
+      direccion_publicada: ""    # Rellenar con la IP privada del PC del aula
+      tiempo_espera_segundos: 60
 
-# ─── Límites del panel del supervisor ───────────────────────────────────────
-# Tres topes que el profesor puede subir si la sesión es larga o bajar
-# si quiere reducir el consumo de memoria. La BD SQLite sigue teniendo
-# los eventos íntegramente persistidos.
-panel:
-  limites:
-    log_en_memoria: 500
-    log_recientes_panel: 200
-    cola_sse: 50
 
-# ─── Modo de arranque por defecto ────────────────────────────────────────────
-# Se puede sobreescribir desde la línea de órdenes de profesor_main.py.
-# Modos disponibles:
-# - "consulta": no se conecta al registro REST, abre el panel sobre la
-#   BD SQLite y siembra una ejecución de muestra si está vacía. Permite
-#   inspeccionar sesiones anteriores sin necesidad de infraestructura.
-# - "activo":   se conecta al registro REST del perfil activo, descubre
-#   grupos periódicamente, sondea sus públicos y acepta inyecciones de
-#   escenarios desde el panel.
-modo_arranque: "consulta"
+# ══════════════════════════════════════════════════════════════════
+# CAPA A2A — Parámetros comunes de los agentes
+# ══════════════════════════════════════════════════════════════════
+# Estos parámetros los aplica la factoría a todos los agentes salvo
+# que cada agente los redefina en `agents.yaml`.
+#
+# `host_por_defecto` es la interfaz de escucha de los servidores
+# aiohttp. En desarrollo basta con `127.0.0.1`; el día del examen,
+# usar `0.0.0.0` para exponerse en la IP del aula.
+
+a2a:
+  host_por_defecto: "0.0.0.0"
+  ruta_agent_card: "/.well-known/agent.json"
+
+
+# ══════════════════════════════════════════════════════════════════
+# CONFIGURACIÓN DEL LLM (Nivel 2 reutilizado)
+# ══════════════════════════════════════════════════════════════════
+# Los agentes Nivel 3 reutilizan el LLM del Nivel 2 a través de
+# ADK/SPADE-LLM. Esta sección replica la del nivel anterior para
+# mantener la compatibilidad de las `FunctionTool` existentes.
+#
+# PERFILES disponibles:
+#   - local:    Ollama local (Docker) descrito en el repositorio de
+#               infraestructura de la asignatura.
+#   - servidor: Servidor Ollama oficial de la asignatura.
+
+llm:
+  perfil_activo: local
+
+  perfiles:
+    local:
+      base_url: "http://localhost:11434"
+      modelo: "ollama/llama3.2:3b"
+      timeout_segundos: 120
+
+    servidor:
+      base_url: "http://sinbad2ia.ujaen.es:8050"
+      modelo: "ollama/qwen3.5:35b"   # Modelo más reciente del servidor del aula (mezcla de expertos)
+      timeout_segundos: 180
+
+
+# ══════════════════════════════════════════════════════════════════
+# PARÁMETROS GENERALES
+# ══════════════════════════════════════════════════════════════════
+# Reparto de puertos en el rango 81xx, coherente con la
+# planificación de la asignatura:
+#
+#   8110          Centralita 112 (siempre pública).
+#   8120, 8130    Especialistas públicos (el grupo decide cuáles).
+#   8140, 8150    Especialistas privados (el grupo decide cuáles).
+#   8009          Panel auxiliar de los tests de integración.
+#
+# El Coordinador del profesor usa el rango 80xx, de modo que un
+# alumno puede arrancar a la vez su sistema y, en modo simulación,
+# el Coordinador del profesor sin que los puertos se solapen.
+
+sistema:
+  nivel_log: "INFO"
+
+
+# ══════════════════════════════════════════════════════════════════
+# BLOQUE PARA LAS PRUEBAS DEL PROFESOR (DÍA DEL EXAMEN)
+# ══════════════════════════════════════════════════════════════════
+# Las pruebas de ``tests/profesor/integracion/`` necesitan conocer
+# las URL locales del sistema del grupo (Centralita, especialistas
+# públicos y privados) para poder ejercitar el contrato externo
+# en caja negra. Como la elección de qué especialistas son
+# públicos y cuáles privados es decisión de cada grupo, esa
+# información no puede fijarse en el código de las pruebas: el
+# grupo la declara aquí según el reparto consignado en
+# ``agents.yaml`` y en su entrega.
+#
+# Procedimiento que el alumno debe seguir:
+#
+#   1. Descomentar el bloque ``evaluacion:`` de más abajo.
+#   2. Ajustar las URL para que coincidan con su despliegue
+#      (típicamente ``http://localhost:<puerto>`` en el modo
+#      local y ``http://<ip-aula>:<puerto>`` el día del examen).
+#   3. Marcar exactamente DOS roles como públicos y DOS como
+#      privados (Hito 3). La Centralita es siempre pública.
+#   4. Ejecutar ``pytest tests/profesor/integracion/ -v`` desde
+#      la raíz para verificar el sistema.
+#
+# La URL del registro REST del aula no se duplica en este bloque:
+# las pruebas la reaprovechan automáticamente del perfil activo
+# de ``red.perfiles[<perfil_activo>].registro_central``.
+#
+# Las variables de entorno ``CENTRALITA_URL``,
+# ``URL_BOMBEROS_PUBLICOS``, ``URL_PRIVADO_PROHIBIDO`` y
+# ``REGISTRO_REST_URL`` siguen aceptándose como sustitución
+# puntual para integración continua; cuando están definidas
+# tienen precedencia sobre los valores declarados aquí.
+
+# evaluacion:
+#   centralita:
+#     url: "http://localhost:8110"
+#
+#   # Especialistas públicos: declarados en ``agents.yaml`` del
+#   # grupo como ``visibilidad: publico`` y registrados en el
+#   # directorio REST del aula. La clave es el rol (``bomberos``,
+#   # ``sanitario``, ``policia``, ``municipal``) y el valor es la
+#   # URL base del agente.
+#   publicos:
+#     bomberos: "http://localhost:8120"
+#     sanitario: "http://localhost:8130"
+#
+#   # Especialistas privados: NO registrados en el directorio
+#   # REST y NO alcanzables desde fuera del grupo. La URL local
+#   # se declara exclusivamente para que las pruebas del profesor
+#   # puedan verificar el aislamiento (un test intenta invocarlos
+#   # directamente y exige que la petición falle).
+#   #
+#   # Si el grupo opta por no exponer ninguna URL local para sus
+#   # privados (porque, por ejemplo, viven dentro del mismo
+#   # proceso que la Centralita), se puede dejar este bloque
+#   # vacío y la prueba de aislamiento directo se omitirá con
+#   # ``pytest.skip``.
+#   privados:
+#     policia: "http://localhost:8140"
+#     municipal: "http://localhost:8150"

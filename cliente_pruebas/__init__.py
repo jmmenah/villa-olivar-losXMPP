@@ -1,38 +1,23 @@
-"""Cliente A2A que la batería de pruebas del profesor invoca.
+"""Cliente A2A usado por la batería de pruebas del profesor.
 
-Este paquete contiene el cliente A2A asíncrono que el lanzador
-`coordinador_main.py` y los tests de `tests/profesor/integracion/`
-usan internamente para interactuar con la Centralita del grupo
-evaluado: descubrir agentes en el registro central, leer Agent
-Cards, enviar Tasks y consultar su estado.
+Este paquete contiene el cliente A2A asíncrono que la batería de
+pruebas de `tests/profesor/` invoca para enviar Tasks reales a la
+Centralita del grupo, leer Agent Cards y consultar el estado de
+las Tasks.
 
-El nombre del paquete (`cliente_pruebas`) describe su rol en el
-proyecto —cliente operado por la batería de pruebas—; la clase
-pública (`ClienteCoordinador`) describe a quién representa: el
-coordinador del profesor que ejecuta la evaluación.
-
-Es idéntico al `cliente_pruebas/` de la rama hermana
-`examen-alumno`, donde se publica para que el grupo pueda
-ejecutar la misma batería contra su propio sistema antes del
-examen.
+En la rama del alumno (`examen-alumno`) el paquete está incluido
+**solo para que los tests funcionen**: ni la factoría ni los
+agentes que el grupo escribe lo importan. Es la misma clase con
+la que el Coordinador del profesor evaluará a los grupos el día
+del examen; mantenerla aquí garantiza que las verificaciones
+previas del alumno y la evaluación oficial del profesor usen
+literalmente el mismo cliente.
 
 Las pruebas unitarias del cliente viven en
 `tests/profesor/cliente_pruebas/` y se ejecutan con mocks puros
 (`httpx.MockTransport`), sin conectar contra ningún sistema real.
 """
 
-from cliente_pruebas.cliente import (
-    ClienteCoordinador,
-    GrupoDescubierto,
-    NOMBRE_PROYECTO_POR_DEFECTO,
-    RespuestaTask,
-    agrupar_descriptores_por_grupo,
-)
+from cliente_pruebas.cliente import ClienteCoordinador, RespuestaTask
 
-__all__ = [
-    "ClienteCoordinador",
-    "GrupoDescubierto",
-    "NOMBRE_PROYECTO_POR_DEFECTO",
-    "RespuestaTask",
-    "agrupar_descriptores_por_grupo",
-]
+__all__ = ["ClienteCoordinador", "RespuestaTask"]
