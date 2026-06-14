@@ -9,6 +9,8 @@ pydantic>=2.0       # Modelos del contrato externo
 httpx>=0.24         # Cliente A2A asíncrono y respuestas SSE
 pyyaml>=6.0         # Lectura de config/config.yaml y config_evaluacion.yaml
 aiohttp>=3.9        # Dobles A2A en proceso para los tests de H5
+google-adk
+ollama
 
 # Pruebas
 pytest>=7.0
