@@ -42,9 +42,16 @@ class AgenteMunicipal(AgenteA2A):
 
     def _llm_agente(self) -> LlmAgent:
         if self._llm is None:
+
+            try:
+                with open("prompts/municipal.txt", "r", encoding="utf-8") as f:
+                    prompt = f.read()
+            except FileNotFoundError:
+                prompt = "Eres el especialista Municipal..." # Prompt en caso de que no se encuentre
+
             self._llm = LlmAgent(
                 name="municipal_villa_olivar",
-                instruction="Eres el especialista de Servicios Municipales. Actúa ante la alerta y devuelve un JSON con 'completado' (true/false) y 'observaciones'.",
+                instruction=prompt,
                 tools=herramientas_municipal,
                 model=self._obtener_modelo(),
             )

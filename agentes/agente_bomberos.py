@@ -35,9 +35,16 @@ class AgenteBomberos(AgenteA2A):
 
     def _llm_agente(self) -> LlmAgent:
         if self._llm is None:
+            # lectura del prompt
+            try:
+                with open("prompts/bomberos.txt", "r", encoding="utf-8") as f:
+                    prompt = f.read()
+            except FileNotFoundError:
+                prompt = "Eres el especialista Bomberos..." # Por defecto si no se encuentra el prompt
+
             self._llm = LlmAgent(
                 name="bomberos_villa_olivar",
-                instruction="Eres un bombero. Actúa ante la alerta y devuelve un JSON con 'completado' (true/false) y 'observaciones'.",
+                instruction=prompt, # <--- Se le pasa la variable prompt leída del TXT
                 tools=herramientas_bomberos,
                 model=self._obtener_modelo(),
             )
